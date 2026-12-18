@@ -68,7 +68,7 @@ def run():
         assert 'Inter' in page.locator('.tree').evaluate('(el)=>getComputedStyle(el).fontFamily')
         assert 'JetBrains' in page.locator('.cm-scroller').evaluate('(el)=>getComputedStyle(el).fontFamily')
         assert 'Obscure Seti' in page.locator('.tree .seti-glyph').first.evaluate('(el)=>getComputedStyle(el).fontFamily')
-        assert float(page.locator('.tree-item').first.evaluate('(el)=>getComputedStyle(el).fontSize').rstrip('px'))==12
+        assert float(page.locator('.tree-item').first.evaluate('(el)=>getComputedStyle(el).fontSize').rstrip('px'))==11.5
         assert all(r.startswith(url) for r in requests), requests
         assert len({r for r in requests if '.woff' in r})==3, requests
         def icon(name):
@@ -106,7 +106,7 @@ def run():
             pixels=[]
             for row in boxes:
                 assert abs(row['width']-20*ratio)<.2 and abs(row['height']-20*ratio)<.2,row
-                assert abs(row['gap']-8*ratio)<.2 and abs(row['font']-12)<.11 and row['center']<.6,row
+                assert abs(row['gap']-8*ratio)<.2 and abs(row['font']-(12 if row['tab'] else 11.5))<.11 and row['center']<.6,row
                 assert row['name'] in row['title'],row
                 # Verify rasterized Seti ink stays inside the square. The root's
                 # explorer scrollport may clip the later sample rows at 150%.
@@ -132,6 +132,6 @@ def run():
                 path=Path(screenshot)
                 path.with_stem(path.stem+'-'+str(scale)).write_bytes(shot)
         assert not errors,errors
-        print(f"PASS: {len(shapes)} distinct Seti glyphs, stable 20px/8px/12px icon-gap-label geometry, centered unclipped ink at 100/150%, same-origin fonts, full-name tooltip.")
+        print(f"PASS: {len(shapes)} distinct Seti glyphs, stable 20px/8px/11.5px icon-gap-label geometry, centered unclipped ink at 100/150%, same-origin fonts, full-name tooltip.")
         browser.close()
 if __name__=='__main__':run()

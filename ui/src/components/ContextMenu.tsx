@@ -52,7 +52,7 @@ export function ContextMenu({ title, position, actions, dismiss, kind }: {
   position: ContextPosition;
   actions: readonly MenuAction[];
   dismiss: () => void;
-  kind: "top" | "tree" | "overflow";
+  kind: "top" | "tree" | "overflow" | "terminal";
 }) {
   const menu = useRef<HTMLDivElement>(null);
   const origin = useRef<HTMLElement | null>(null);

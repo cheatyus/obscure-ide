@@ -1,13 +1,15 @@
-import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
-import type { ClipboardEvent, FormEvent, KeyboardEvent, PointerEvent, ReactNode } from "react";
+import { useEffect, useId, useRef, useState } from "react";
+import type { KeyboardEvent, PointerEvent, ReactNode } from "react";
 import {
   Activity, AlertCircle, ArrowDownToLine, ArrowRight, ArrowUpFromLine, Bug,
-  ChevronRight, CircleHelp, Pause, Play, Plug2, Plus,
-  RefreshCw, Square, Terminal as TerminalIcon, Trash2, X,
+  ChevronRight, CircleHelp, Filter, Maximize2, Minimize2, PanelBottom, Pause, Play, Plug2,
+  Search, Square, Trash2, X, Terminal as TerminalIcon,
 } from "lucide-react";
 import { useWorkbenchSessions } from "../workbenchSessions";
 import type { LocalDebugAction, SessionTools, WorkbenchSession } from "../workbenchSessions";
 import { WorkbenchPicker } from "./WorkbenchPicker";
+import { TerminalLog } from "./TerminalLog";
+import { TerminalPane, terminalMemory } from "./TerminalPane";
 import "./bottom-panel.css";
 
 const TABS = [
@@ -38,6 +40,18 @@ type Props = {
   onJump?: (line: number, column: number) => void;
   debugFile?: DebugFile | null;
   maxHeight?: number;
+  maximized?: boolean;
+  onToggleMaximized?: () => void;
+  onOpenTerminalSettings?: () => void;
+  activeFile?: DebugFile | null;
+  getSelectedText?: () => string;
+  workingFolders?: readonly { id: string; name: string }[];
+  defaultProfile?: string;
+  onSetDefaultProfile?: (id: string) => void;
+  onOpenInEditor?: () => void;
+  dockedInEditor?: boolean;
+  onOpenNewWindow?: (profile: string, folderId: string | null) => void;
+  launchRequest?: { profile: string; folderId: string | null; seq: number } | null;
 };
 
 const preferredMinHeight = 106;
@@ -111,55 +125,6 @@ function SessionStatus({ session }: { session: WorkbenchSession }) {
     {session.running ? "Em execução" : session.draining ? "Coletando saída final" : session.exitCode !== null ? "Encerrada · " + session.exitCode : "Encerrada"}
   </span>;
 }
-function LogPane({ session, resize }: { session: WorkbenchSession; resize?: SessionTools["resize"] }) {
-  const scroll = useRef<HTMLDivElement>(null);
-  const follow = useRef(true);
-  useLayoutEffect(() => {
-    const box = scroll.current;
-    follow.current = true;
-    if (box) box.scrollTop = box.scrollHeight;
-  }, [session.id]);
-  useLayoutEffect(() => {
-    const box = scroll.current;
-    if (box && follow.current) box.scrollTop = box.scrollHeight;
-  }, [session.logs]);
-  useEffect(() => {
-    const box = scroll.current;
-    if (!resize || !box || !session.running || session.transport !== "conpty") return;
-    const context = document.createElement("canvas").getContext("2d");
-    const fontFamily = getComputedStyle(box).getPropertyValue("--font-mono");
-    if (context) context.font = "12px " + fontFamily;
-    const columnWidth = Math.max(5, context?.measureText("M").width || 7.25);
-    let previous = "", timer = 0;
-    const change = () => {
-      window.clearTimeout(timer);
-      timer = window.setTimeout(() => {
-        if (!box.clientWidth || !box.clientHeight) return;
-        const cols = Math.max(20, Math.min(300, Math.floor((box.clientWidth - 26) / columnWidth)));
-        const rows = Math.max(4, Math.min(100, Math.floor((box.clientHeight - 16) / 18)));
-        const size = cols + "x" + rows;
-        if (size !== previous) {
-          previous = size;
-          void resize(session.id, cols, rows);
-        }
-      }, 120);
-    };
-    const observer = new ResizeObserver(change);
-    observer.observe(box);
-    return () => { observer.disconnect(); window.clearTimeout(timer); };
-  }, [resize, session.id, session.running, session.transport]);
-  return <div className="wb-log" ref={scroll} tabIndex={0} aria-label="Saída da sessão"
-    onScroll={event => {
-      const element = event.currentTarget;
-      follow.current = (element.scrollHeight - element.scrollTop - element.clientHeight) < 24;
-    }}>
-    {session.clipped && <div className="wb-log-note">A saída mais antiga foi descartada.</div>}
-    {session.logs.length
-      ? <pre>{session.logs.map(chunk => <span key={chunk.seq} className={chunk.stream === "stderr" ? "wb-stderr" : undefined}>{chunk.text}</span>)}</pre>
-      : <span className="wb-log-note">{session.running ? "Aguardando saída da sessão…" : "Não houve saída nesta sessão."}</span>}
-  </div>;
-}
-
 function SessionToolsBar({ session, shell }: { session: WorkbenchSession; shell: SessionTools }) {
   return <>
     <SessionStatus session={session} />
@@ -177,147 +142,72 @@ function SessionToolsBar({ session, shell }: { session: WorkbenchSession; shell:
   </>;
 }
 
-function TerminalPane({ shell, folderId, ready, selected, select }: {
-  shell: SessionTools;
-  folderId: string | null;
-  ready: boolean;
-  selected: string;
-  select: (id: string) => void;
-}) {
-  const sessions = shell.sessions.filter(session => session.kind !== "debug");
-  const [profile, setProfile] = useState("");
-  const [input, setInput] = useState("");
-  const [feedback, setFeedback] = useState("");
-  const command = useRef<HTMLInputElement>(null);
-  const recall = useRef(new Map<string, { items: string[]; index: number; draft: string }>());
-  const available = shell.profiles.find(p => p.id === profile && p.available)
-    || shell.profiles.find(p => p.available);
-  const session = sessions.find(s => s.id === selected) || sessions.at(-1);
-
-  useEffect(() => {
-    setInput("");
-    setFeedback("");
-    if (session?.running) command.current?.focus({ preventScroll: true });
-  }, [session?.id]);
-
-  async function start() {
-    if (!available) return;
-    const newSession = await shell.start(available.id, folderId);
-    if (newSession) select(newSession.id);
-  }
-  async function send(event: FormEvent) {
-    event.preventDefault();
-    if (!session?.running || shell.pending) return;
-    const line = input;
-    const target = session.id;
-    const reply = await shell.send(target, line);
-    if (!reply) return;
-    const h = recall.current.get(target) || { items: [], index: 0, draft: "" };
-    if (line.trim() && h.items.at(-1) !== line) h.items = [...h.items.slice(-49), line];
-    h.index = h.items.length;
-    h.draft = "";
-    recall.current.set(target, h);
-    setInput(prev => prev === line ? "" : prev);
-    setFeedback("");
-    command.current?.focus({ preventScroll: true });
-  }
-  function history(event: KeyboardEvent<HTMLInputElement>) {
-    if (!session || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
-    if (event.key !== "ArrowUp" && event.key !== "ArrowDown") return;
-    const h = recall.current.get(session.id);
-    if (!h?.items.length) return;
-    if (event.key === "ArrowUp" && h.index === h.items.length) h.draft = input;
-    h.index = Math.min(h.items.length, Math.max(0, h.index + (event.key === "ArrowUp" ? -1 : 1)));
-    setInput(h.items[h.index] ?? h.draft);
-    event.preventDefault();
-  }
-  function checkPaste(event: ClipboardEvent<HTMLInputElement>) {
-    if (/[\r\n\0]/.test(event.clipboardData.getData("text/plain"))) {
-      event.preventDefault();
-      setFeedback("A colagem tinha mais de uma linha. Envie uma linha por vez.");
-    }
-  }
-
-  return <>
-    <div className="wb-toolbar">
-      <WorkbenchPicker label="Perfil de terminal" value={available?.id ?? ""} onChange={setProfile}
-        icon={<TerminalIcon size={13} aria-hidden="true" />}
-        disabled={!ready || !shell.profiles.length || !!shell.pending}
-        placeholder={shell.profilesStatus === "loading" ? "Carregando perfis…" : "Sem perfil disponível"}
-        options={shell.profiles.map(profile => ({
-          value: profile.id,
-          label: profile.label,
-          group: /^(powershell|cmd|pwsh)/i.test(profile.id) ? "Shell do Windows" : "Ambientes interativos",
-          disabled: !profile.available,
-          detail: profile.available ? undefined : "Indisponível",
-        }))} />
-      <button type="button" className="wb-action" onClick={() => void start()}
-        disabled={!ready || !available || !!shell.pending}>
-        <Plus size={14} /> Nova sessão
-      </button>
-      <button type="button" className="wb-icon-button" aria-label="Atualizar perfis" title="Atualizar perfis"
-        disabled={!ready || shell.profilesStatus === "loading"} onClick={() => void shell.refresh()}>
-        <RefreshCw size={14} />
-      </button>
-      <span className="wb-spacer" />
-      <SessionChooser options={sessions} id={session?.id ?? ""} onSelect={select} />
-      {session && <SessionToolsBar session={session} shell={shell} />}
-    </div>
-    {session ? <>
-      <LogPane session={session} resize={shell.resize} />
-      {session.running && <form onSubmit={event => void send(event)} className="wb-command">
-        <ChevronRight size={15} aria-hidden="true" />
-        <input ref={command} type="text" aria-label="Comando da sessão" value={input}
-          placeholder="Digite uma linha e pressione Enter" autoComplete="off"
-          autoCapitalize="off" spellCheck={false} maxLength={4096}
-          onChange={event => { setInput(event.target.value); if (feedback) setFeedback(""); }}
-          onPaste={checkPaste} onKeyDown={history}
-        />
-        <button type="submit" className="wb-action" disabled={!!shell.pending}>Enviar</button>
-      </form>}
-      {feedback && <div role="status" className="wb-hint">{feedback}</div>}
-    </> : <Empty icon={<TerminalIcon size={21} />}>
-      {ready ? <><strong>Abra um terminal local</strong><p>Escolha um perfil e crie uma sessão. Use Enter para enviar e ↑/↓ para rever comandos. Programas de tela cheia não são suportados.</p></>
-        : <><strong>Conectando ao desktop…</strong><p>O terminal só está disponível no aplicativo.</p></>}
-    </Empty>}
-  </>;
-}
-
 function ProblemsPane({ diagnostics, busy, fileLabel, onJump }: {
   diagnostics?: readonly WorkbenchDiagnostic[];
   busy?: boolean;
   fileLabel?: string;
   onJump?: (line: number, column: number) => void;
 }) {
-  if (!fileLabel) return <Empty icon={<CircleHelp size={20} />}>
-    <strong>Nenhum arquivo ativo</strong><p>Abra um arquivo para ver os diagnósticos disponíveis.</p>
-  </Empty>;
-  if (busy) return <Empty icon={<Activity size={20} />}><strong>Analisando {fileLabel}…</strong></Empty>;
-  if (!diagnostics) return <Empty icon={<CircleHelp size={20} />}>
-    <strong>Sem analisador para este arquivo</strong><p>O editor continua disponível normalmente.</p>
-  </Empty>;
-  if (!diagnostics.length) return <Empty icon={<Activity size={21} />}>
-    <strong>Nenhum erro de sintaxe encontrado</strong><p>{fileLabel}</p>
-  </Empty>;
-  return <ul className="wb-items" aria-label="Lista de problemas">
-    {diagnostics.map((diagnostic, index) => {
-      const value = <>
-        <AlertCircle size={15} data-level={diagnostic.severity} />
-        <span className="wb-item-body">{diagnostic.message}
-          <small>{diagnostic.fileLabel || fileLabel} · linha {diagnostic.line}, coluna {diagnostic.column}
-            {diagnostic.source ? " · " + diagnostic.source : ""}</small>
-        </span>
-      </>;
-      return <li key={index}>{onJump
-        ? <button type="button" className="wb-row" onClick={() => onJump(diagnostic.line, diagnostic.column)}>{value}</button>
-        : <span className="wb-row">{value}</span>}</li>;
-    })}
-  </ul>;
+  const [query, filter] = useState("");
+  const [extension, setExtension] = useState("");
+  const [levels, setLevels] = useState({ error:true, warning:true, info:true });
+  const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(new Set());
+  const term = query.trim().toLocaleLowerCase();
+  const extensions = extension.toLocaleLowerCase().split(/[ ,;]+/).filter(Boolean).map(ext => ext.startsWith(".") ? ext : "." + ext);
+  const groups = new Map<string, WorkbenchDiagnostic[]>();
+  for (const item of diagnostics ?? []) {
+    const label = item.fileLabel ?? fileLabel ?? "";
+    if (!levels[item.severity] || (extensions.length && !extensions.some(ext=>label.toLocaleLowerCase().endsWith(ext)))) continue;
+    if (term && ![label,item.message,item.source??""].some(value=>value.toLocaleLowerCase().includes(term))) continue;
+    const rows=groups.get(label);
+    if (rows) rows.push(item);
+    else groups.set(label,[item]);
+  }
+  const controls = [
+    ["error","Mostrar erros"],["warning","Mostrar avisos"],["info","Mostrar informações"],
+  ] as const;
+  return <>
+    <div className="wb-toolbar wb-problems-toolbar">
+      <Search size={13} aria-hidden="true"/>
+      <input type="search" className="wb-field" aria-label="Filtro de problemas"
+        placeholder="Filtrar problemas" value={query} onChange={e=>filter(e.target.value)}/>
+      <input type="search" className="wb-field wb-ext-filter" aria-label="Filtrar por extensão"
+        placeholder=".ts, .json" value={extension} onChange={e=>setExtension(e.target.value)}/>
+      {controls.map(([level,label])=><button type="button" className="wb-icon-button wb-filter-level"
+        key={level} title={label} aria-label={label} aria-pressed={levels[level]} data-level={level}
+        onClick={()=>setLevels(previous=>({...previous,[level]:!previous[level]}))}><AlertCircle size={14}/></button>)}
+    </div>
+    {!fileLabel ? <Empty icon={<CircleHelp size={20} />}><strong>Nenhum arquivo ativo</strong><p>Abra um arquivo para ver os diagnósticos disponíveis.</p></Empty>
+      : busy ? <Empty icon={<Activity size={20} />}><strong>Analisando {fileLabel}…</strong></Empty>
+      : !diagnostics ? <Empty icon={<CircleHelp size={20} />}><strong>Sem analisador para este arquivo</strong></Empty>
+      : !diagnostics.length ? <Empty icon={<Activity size={21} />}><strong>Nenhum erro de sintaxe encontrado</strong><p>{fileLabel}</p></Empty>
+      : !groups.size ? <Empty icon={<Filter size={20} />}><strong>Nenhum problema corresponde aos filtros</strong><p>Os filtros se aplicam aos diagnósticos disponíveis do editor.</p></Empty>
+      : <ul className="wb-items" aria-label="Lista de problemas">
+        {[...groups].map(([label,rows])=><li key={label}>
+          <button type="button" className="wb-problem-group" aria-expanded={!collapsed.has(label)} onClick={()=>setCollapsed(old=>{
+            const next=new Set(old); if(next.has(label))next.delete(label);else next.add(label);return next;
+          })}><ChevronRight size={13}/>{label}<small>{rows.length}</small></button>
+          {!collapsed.has(label)&&<ul>{rows.map((diagnostic,index)=>{
+            const value=<>
+              <AlertCircle size={15} data-level={diagnostic.severity}/>
+              <span className="wb-item-body">{diagnostic.message}
+                <small>Linha {diagnostic.line}, coluna {diagnostic.column}{diagnostic.source?" · "+diagnostic.source:""}</small>
+              </span>
+            </>;
+            return <li key={index}>{onJump
+              ? <button type="button" className="wb-row" onClick={()=>onJump(diagnostic.line,diagnostic.column)}>{value}</button>
+              : <span className="wb-row">{value}</span>}</li>;
+          })}</ul>}
+        </li>)}
+      </ul>}
+  </>;
 }
 
 function OutputPane({ shell }: { shell: SessionTools }) {
   const [filter, setFilter] = useState("all");
-  const values = shell.events.filter(event => filter === "all" || event.channel === filter);
+  const [query, setQuery] = useState("");
+  const values = shell.events.filter(event => (filter === "all" || event.channel === filter)
+    && (!query.trim() || event.text.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase())));
   return <>
     <div className="wb-toolbar">
       <WorkbenchPicker label="Filtrar saída" value={filter} onChange={setFilter}
@@ -328,6 +218,8 @@ function OutputPane({ shell }: { shell: SessionTools }) {
           { value: "debug", label: "Depuração" },
           { value: "application", label: "Obscure" },
         ]} />
+      <input type="search" className="wb-field" aria-label="Buscar nos registros" placeholder="Buscar nos registros"
+        value={query} onChange={event=>setQuery(event.target.value)} />
       <span className="wb-spacer" />
       <button type="button" className="wb-action" disabled={!shell.events.length} onClick={shell.clearEvents}>
         <Trash2 size={14} /> Limpar registros
@@ -393,7 +285,7 @@ function DebugPane({ shell, file, ready, selected, select }: {
           {state?.paused && fileName && " · " + fileName + (state.line ? ":" + state.line : "")}
         </span>
       </div>}
-      <LogPane session={session} />
+      <TerminalLog session={session} />
     </> : <Empty icon={<Bug size={20} />}>
       <strong>Nenhuma sessão de depuração</strong>
       <p>{!available ? "O Node.js com suporte à depuração não está disponível neste ambiente."
@@ -426,6 +318,9 @@ function PortsPane({ sessions }: {sessions: readonly WorkbenchSession[]}) {
 export function BottomPanel({
   active, onTab, open, onToggle, ready = true, folderId = null,
   diagnostics, diagnosticsBusy, fileLabel, onJump, debugFile, maxHeight,
+  maximized, onToggleMaximized, onOpenTerminalSettings, activeFile, getSelectedText,
+  workingFolders = [], defaultProfile, onSetDefaultProfile, onOpenInEditor,
+  dockedInEditor, onOpenNewWindow, launchRequest,
 }: Props) {
   const [height, setHeight] = useState(195);
   const [viewportLimit, setViewportLimit] = useState(viewportHeightLimit);
@@ -434,12 +329,24 @@ export function BottomPanel({
     window.addEventListener("resize", measure);
     return () => window.removeEventListener("resize", measure);
   }, []);
-  const max = Math.max(1, Math.min(viewportLimit, maxHeight ?? viewportLimit));
+  const fill = maximized || dockedInEditor;
+  const max = Math.max(1, fill ? maxHeight ?? viewportLimit : Math.min(viewportLimit, maxHeight ?? viewportLimit));
   const min = Math.min(max, preferredMinHeight);
-  const actualHeight = Math.max(min, Math.min(height, max));
+  const actualHeight = fill ? max : Math.max(min, Math.min(height, max));
   const [terminalSelected, setTerminalSelected] = useState("");
   const [debugSelected, setDebugSelected] = useState("");
   const shell = useWorkbenchSessions(open, ready);
+  const [memory] = useState(terminalMemory);
+  const launched = useRef<number|null>(null);
+  useEffect(() => {
+    if (!ready || !launchRequest || shell.pending || launched.current === launchRequest.seq) return;
+    launched.current = launchRequest.seq;
+    void shell.start(launchRequest.profile, launchRequest.folderId).then(session=>{
+      if(session) { setTerminalSelected(session.id); onTab("terminal"); }
+    });
+  }, [ready, launchRequest, shell, onTab]);
+  const canLaunchDebug = !!debugFile && typeof window.pywebview?.api.session_debug_start === "function"
+    && shell.profiles.some(profile=>profile.id==="node"&&profile.available);
   const tabs = useRef<HTMLDivElement>(null);
   const id = useId();
   const diagnosticCount = diagnostics?.filter(entry => entry.severity !== "info").length;
@@ -458,9 +365,9 @@ export function BottomPanel({
     tabs.current?.querySelectorAll("button")[next]?.focus();
   }
   return <section aria-label="Painel inferior" className="workbench-bottom" hidden={!open}
-    style={{ height: actualHeight }}>
+    style={{ height: dockedInEditor ? "100%" : actualHeight }}>
     {open && <>
-      <PanelDivider height={actualHeight} min={min} max={max} setHeight={setHeight} />
+      {fill ? <div aria-hidden="true"/> : <PanelDivider height={actualHeight} min={min} max={max} setHeight={setHeight} />}
       <header className="wb-head">
         <div className="wb-tabs" role="tablist" ref={tabs} onKeyDown={navigate} aria-label="Ferramentas do painel">
           {TABS.map(([key, label]) => {
@@ -473,6 +380,11 @@ export function BottomPanel({
             </button>;
           })}
         </div>
+        {onToggleMaximized && <button type="button" className="wb-icon-button"
+          title={maximized?"Restaurar painel":"Maximizar painel"} aria-label={maximized?"Restaurar painel":"Maximizar painel"}
+          onClick={onToggleMaximized}>{maximized?<Minimize2 size={14}/>:<Maximize2 size={14}/>}</button>}
+        {dockedInEditor && onOpenInEditor && <button type="button" className="wb-icon-button" title="Mover para o painel"
+          aria-label="Mover para o painel" onClick={onOpenInEditor}><PanelBottom size={14}/></button>}
         <button type="button" className="wb-icon-button wb-close-panel" title="Ocultar painel inferior"
           aria-label="Ocultar painel inferior" onClick={onToggle}><X size={16} /></button>
       </header>
@@ -481,7 +393,14 @@ export function BottomPanel({
           <span>{shell.error}</span>
           <button type="button" className="wb-icon-button" aria-label="Dispensar mensagem" onClick={shell.dismissError}><X size={14} /></button>
         </div>}
-        {active === "terminal" && <TerminalPane shell={shell} folderId={folderId} ready={ready} selected={terminalSelected} select={setTerminalSelected} />}
+        {active === "terminal" && <TerminalPane shell={shell} folderId={folderId} ready={ready}
+          selected={terminalSelected} select={setTerminalSelected} memory={memory}
+          defaultProfile={defaultProfile} onSetDefaultProfile={onSetDefaultProfile} onOpenInEditor={onOpenInEditor}
+          dockedInEditor={dockedInEditor} onOpenNewWindow={onOpenNewWindow}
+          onOpenTerminalSettings={onOpenTerminalSettings} activeFile={activeFile} getSelectedText={getSelectedText}
+          workingFolders={workingFolders} launchDebug={canLaunchDebug && debugFile ? () => {
+            void shell.startDebug(debugFile.id).then(session=>{if(session){setDebugSelected(session.id);onTab("debug");}});
+          } : undefined}/>}
         {active === "problems" && <ProblemsPane diagnostics={diagnostics} busy={diagnosticsBusy} fileLabel={fileLabel} onJump={onJump} />}
         {active === "output" && <OutputPane shell={shell} />}
         {active === "debug" && <DebugPane shell={shell} file={debugFile} ready={ready} selected={debugSelected} select={setDebugSelected} />}

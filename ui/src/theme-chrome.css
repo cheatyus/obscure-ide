@@ -1,0 +1,90 @@
+/* Theme interactive chrome that used to tint controls lavender regardless of palette. */
+:root[data-theme] .cm-editor .cm-panel.cm-search.obscure-floating-find {
+  --find-line: var(--menu-border);
+  --find-control: var(--field);
+  --find-control-hover: var(--menu-focus);
+  --find-secondary: var(--menu-muted);
+  background: var(--menu-surface);
+  border-color: var(--menu-border);
+  color: var(--menu-text);
+}
+:root[data-theme] .cm-editor .cm-panel.cm-search.obscure-floating-find :is(.cm-textfield,.cm-button,button[name="close"],.obscure-find-handle,input[type="checkbox"]) {
+  background: var(--find-control);
+  border-color: var(--find-line);
+  color: var(--field-text);
+}
+:root[data-theme] .cm-editor .cm-panel.cm-search.obscure-floating-find :is(.cm-button,button[name="close"],.obscure-find-handle,input[type="checkbox"]):is(:hover,[data-dragging]) {
+  background: var(--find-control-hover);
+  border-color: var(--menu-focus-border);
+  color: var(--menu-focus-text);
+}
+:root[data-theme] .cm-editor .cm-panel.cm-search.obscure-floating-find input::placeholder {color: var(--theme-field-muted);}
+:root[data-theme] .cm-editor .cm-panel.cm-search.obscure-floating-find :is(.cm-textfield:focus,:focus-visible) {
+  outline: 1px solid var(--theme-focus);
+  outline-offset: 1px;
+}
+:root[data-theme] .cm-editor .cm-panel.cm-search.obscure-floating-find input[type="checkbox"]:checked {
+  background: var(--theme-check);
+  border-color: var(--theme-check);
+}
+:root[data-theme] .cm-editor .cm-panel.cm-search.obscure-floating-find input[type="checkbox"]:checked::after {border-color:var(--theme-check-ink);}
+:root[data-theme] .cm-editor .cm-panel.cm-search.obscure-floating-find label:hover {color:var(--menu-text);}
+
+:root[data-theme] .workbench-bottom :is(.wb-toolbar,.wb-command) {
+  background:var(--panel);
+  border-color:var(--line);
+}
+:root[data-theme] .workbench-bottom :is(.wb-picker,.wb-action,.wb-command input) {
+  background:var(--field);
+  border-color:var(--line);
+  color:var(--field-text);
+}
+:root[data-theme] :is(.workbench-bottom, .terminal-pane) :is(.wb-picker,.wb-action,.wb-icon-button):is(:hover:not(:disabled),[aria-expanded="true"]),
+:root[data-theme] :is(.workbench-bottom, .terminal-pane) :is(.wb-count,.wb-action-accent,.wb-tabs>button[aria-selected="true"]) {
+  background:var(--menu-focus);
+  border-color:var(--menu-focus-border);
+  color:var(--menu-focus-text);
+}
+:root[data-theme] .wb-command input:focus-visible {outline-color:var(--theme-focus);outline-offset:1px;}
+:root[data-theme] .wb-command input::placeholder {color:var(--theme-field-muted);}
+:root[data-theme] .wb-command svg,
+:root[data-theme] .wb-empty > svg {color:var(--accent);}
+:root[data-theme] .wb-picker-popup {
+  background:var(--menu-surface);
+  border-color:var(--menu-border);
+  color:var(--menu-text);
+}
+:root[data-theme] .wb-picker-popup .wb-picker-group + .wb-picker-group {border-color:var(--menu-separator);}
+:root[data-theme] .wb-picker-popup :is(.wb-picker-caption,.wb-picker-option-copy>small) {color:var(--menu-muted);}
+:root[data-theme] .wb-picker-popup .wb-picker-option:is([data-active],:hover:not([aria-disabled="true"])) {
+  background:var(--menu-focus);
+  color:var(--menu-focus-text);
+}
+:root[data-theme] .wb-picker-popup .wb-picker-option>svg {color:var(--menu-check);}
+:root[data-theme] :is(.wb-content,.wb-log,.wb-picker-popup,.tabs,.tree,.explorer-content,.cm-scroller,.cm-panel,.terminal-pane) {
+  scrollbar-color:var(--theme-thumb) var(--theme-track);
+}
+:root[data-theme] ::selection {background:var(--select);color:var(--selection-text);}
+:root[data-theme] .wb-log ::selection {background:var(--select);color:var(--selection-text);}
+:root[data-theme] .welcome .welcome-brand {color:var(--accent);}
+:root[data-theme] .welcome .welcome-brand i {background:var(--accent);}
+:root[data-theme] .welcome::before {background-image:radial-gradient(color-mix(in srgb,var(--accent) 17%,transparent) .7px,transparent 1px);}
+:root[data-theme] .welcome-watermark span {-webkit-text-stroke-color:var(--accent);}
+:root[data-theme] .welcome :is(.launch,.shortcut):is(:hover,:focus-visible) {
+  background:var(--menu-focus);
+  color:var(--menu-focus-text);
+  border-color:var(--menu-focus-border);
+}
+:root[data-theme] .welcome .shortcut-title i {background:var(--line);}
+:root[data-density] .statusbar:has(button[aria-label="Configurações"]) {
+  block-size:28px;
+  min-block-size:28px;
+}
+.statusbar button[aria-label="Configurações"] {min-inline-size:30px;min-block-size:26px;border-radius:4px;}
+.statusbar button[aria-label="Configurações"] svg {inline-size:15px;block-size:15px;}
+:root[data-contrast="high"] .cm-editor .cm-panel.cm-search.obscure-floating-find :is(.cm-textfield:focus,:focus-visible) {
+  outline-width:2px;
+}
+@media (forced-colors: active) {
+  :root[data-theme] .cm-editor .cm-panel.cm-search.obscure-floating-find input[type="checkbox"]:checked::after {content:none;}
+}

@@ -3,9 +3,10 @@ from __future__ import annotations
 
 from collections import deque
 import codecs
+import json
 from dataclasses import dataclass
 import os
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 from queue import Empty, Full, Queue
 import re
 import secrets
@@ -13,6 +14,7 @@ import subprocess
 import threading
 import time
 
+from preview import open_regular_readonly
 from workspace import linklike
 
 READ_SIZE = 4096
@@ -23,6 +25,11 @@ MAX_CHUNKS = 72
 POLL_CHUNKS = 20
 MAX_CURSOR = (1 << 53) - 1
 SCRIPT_SUFFIXES = frozenset((".js", ".cjs", ".mjs"))
+_RUN_PROFILES = {ext: "node" for ext in SCRIPT_SUFFIXES} | {
+    ".py": "python", ".ps1": "powershell", ".cmd": "cmd", ".bat": "cmd",
+}
+_TASK_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.:-]{0,79}\Z")
+MAX_TASK_MANIFEST = 256 * 1024
 _DISCONNECT = "Waiting for the debugger to disconnect..."
 _INSPECTOR = re.compile(r"Debugger listening on ws://127\.0\.0\.1:([0-9]{1,5})/[0-9a-f-]{36}\r?\n")
 _BASE_ENV = frozenset("""
@@ -122,6 +129,43 @@ def _local_directory(path):
         if str(resolved).startswith("\\\\") or drive_type(resolved.anchor) == 4:
             raise ValueError("A sessão só aceita uma pasta local.")
     return resolved
+
+
+def _command_for_batch(executable, script):
+    """Generate one fixed cmd /C invocation. No user argv or shell expansion."""
+    path = str(script)
+    win = PureWindowsPath(path)
+    if (not win.is_absolute() or not re.fullmatch(r"[A-Za-z]:", win.drive)
+            or any(ord(ch) < 32 or ord(ch) == 127 or ch in '&|<>^()%!"*?:' for ch in path[2:])):
+        raise ValueError("CMD só executa arquivos com caminho local sem caracteres especiais.")
+    # /S removes precisely the outer pair, leaving the quoted filename as the
+    # only command token. Disable registry AutoRun and delayed expansion.
+    return f'{subprocess.list2cmdline([str(executable)])} /D /Q /V:OFF /S /C ""{path}""'
+
+
+def _task_names(workspace):
+    manifest = workspace / "package.json"
+    try:
+        is_link = linklike(manifest)
+    except FileNotFoundError:
+        return ()
+    if is_link:
+        raise ValueError("Escolha uma pasta com um package.json local, não um link.")
+    with open_regular_readonly(manifest) as (file, size):
+        if size > MAX_TASK_MANIFEST:
+            raise ValueError("O package.json ultrapassa o limite de 256 KiB.")
+        data = file.read(MAX_TASK_MANIFEST + 1)
+    if len(data) > MAX_TASK_MANIFEST:
+        raise ValueError("O package.json ultrapassa o limite de 256 KiB.")
+    try:
+        root = json.loads(data.decode("utf-8-sig"))
+    except (ValueError, RecursionError):
+        raise ValueError("O package.json precisa conter JSON UTF-8 válido.") from None
+    scripts = root.get("scripts") if isinstance(root, dict) else None
+    if not isinstance(scripts, dict):
+        return ()
+    return tuple(sorted(name for name, body in scripts.items() if _TASK_NAME.fullmatch(name)
+                        and isinstance(body, str) and body.strip()))
 
 
 class _PlainOutput:
@@ -526,14 +570,74 @@ class LocalSessions:
             raise ValueError("Perfil de terminal inválido.")
         return self._start(profile, _local_directory(Path.home() if cwd is None else cwd))
 
-    def start_debug(self, path):
-        if (not isinstance(path, Path) or not path.is_absolute() or not path.is_file()
-                or path.suffix.casefold() not in SCRIPT_SUFFIXES or linklike(path)):
-            raise ValueError("Escolha um arquivo local .js, .mjs ou .cjs para inspecionar.")
-        cwd = _local_directory(path.parent)
-        return self._start("node", cwd, script=cwd / path.name)
+    @staticmethod
+    def file_profile(path):
+        if not isinstance(path, Path) or (profile := _RUN_PROFILES.get(path.suffix.casefold())) is None:
+            raise ValueError("A execução aceita .js, .mjs, .cjs, .py, .ps1, .cmd e .bat.")
+        return profile
 
-    def _start(self, profile, cwd, script=None):
+    @staticmethod
+    def _local_file(path):
+        if (not isinstance(path, Path) or not path.is_absolute() or not path.is_file()
+                or linklike(path)):
+            raise ValueError("Escolha um arquivo local disponível, não um link.")
+        return _local_directory(path.parent) / path.name
+
+    def start_file(self, profile, path, cwd=None):
+        """Start only the explicitly authorized saved file; no source/text/args accepted."""
+        supported = self.file_profile(path)
+        if profile is None:
+            profile = supported
+        if not isinstance(profile, str) or profile != supported:
+            raise ValueError("O perfil escolhido não é compatível com esse tipo de arquivo.")
+        script = self._local_file(path)
+        folder = script.parent if cwd is None else _local_directory(cwd)
+        exe = self._executable(profile)
+        if profile == "cmd":
+            return self._start(profile, folder, kind="run", label=script.name, exe=exe,
+                               commandline=_command_for_batch(exe, script))
+        flags = {
+            "node": ("--",),
+            "python": ("-E", "-s", "-X", "utf8", "-u"),
+            "powershell": ("-NoLogo", "-NoProfile", "-NonInteractive", "-File"),
+        }[profile]
+        return self._start(profile, folder, kind="run", label=script.name, exe=exe,
+                           flags=(*flags, str(script)))
+
+    def list_tasks(self, workspace):
+        return [{"id": name, "label": name} for name in _task_names(_local_directory(workspace))]
+
+    def start_task(self, workspace, script_name):
+        """Execute one declared package task; callers must confirm user intent first."""
+        cwd = _local_directory(workspace)
+        if (not isinstance(script_name, str) or not _TASK_NAME.fullmatch(script_name)
+                or script_name not in _task_names(cwd)):
+            raise ValueError("Escolha um script declarado no package.json dessa pasta.")
+        node = self._executable("node")
+        npm = node.parent / "node_modules" / "npm" / "bin" / "npm-cli.js"
+        if not npm.is_file() or linklike(npm):
+            raise ValueError("O npm não foi encontrado junto à instalação padrão do Node.js.")
+        shell = self._executable("cmd")
+        flags = (str(npm), "--prefix", str(cwd), "--workspaces=false", "--global=false",
+                 "--ignore-scripts", "--offline", "--script-shell", str(shell),
+                 "--userconfig", os.devnull,
+                 "run", script_name)
+        return self._start("node", cwd, kind="task", label=f"npm: {script_name}", exe=node, flags=flags)
+
+    def start_debug(self, path):
+        if not isinstance(path, Path) or path.suffix.casefold() not in SCRIPT_SUFFIXES:
+            raise ValueError("Escolha um arquivo local .js, .mjs ou .cjs para inspecionar.")
+        script = self._local_file(path)
+        return self._start("node", script.parent, kind="debug", label=f"Node Inspector • {script.name}",
+                           flags=("--inspect-brk=127.0.0.1:0", "--", str(script)))
+
+    def _executable(self, profile):
+        exe = self._resolve_executable(profile)
+        if exe is None or not exe.is_absolute():
+            raise ValueError("Esse executável não foi encontrado nos locais de instalação padrão.")
+        return exe
+
+    def _start(self, profile, cwd, *, kind="terminal", label=None, exe=None, flags=None, commandline=None):
         with self._lock:
             if self._closed:
                 raise RuntimeError("O editor está fechando.")
@@ -544,12 +648,9 @@ class LocalSessions:
                 if expired is None:
                     raise RuntimeError("Limite de sessões atingido.")
                 self._sessions.pop(expired)
-            exe = self._resolve_executable(profile)
-            if exe is None or not exe.is_absolute():
-                raise ValueError("Esse executável não foi encontrado nos locais de instalação padrão.")
-            kind = "debug" if script is not None else "terminal"
-            flags = ("--inspect-brk=127.0.0.1:0", "--", str(script)) if script is not None else _PROFILES[profile].flags
-            label = f"Node Inspector • {script.name}" if script is not None else _PROFILES[profile].label
+            exe = exe or self._executable(profile)
+            flags = _PROFILES[profile].flags if flags is None else flags
+            label = label or _PROFILES[profile].label
             env = _child_environment()
             encoding, conpty = "utf-8", False
             proc = None
@@ -559,10 +660,12 @@ class LocalSessions:
                 conpty = proc is not None
             if proc is None:
                 encoding = _encoding(profile, exe)
-                proc = self._spawn([str(exe), *flags], cwd=str(cwd), env=env,
-                                   shell=False, stdin=subprocess.DEVNULL if script is not None else subprocess.PIPE,
+                direct = {"executable": str(exe)} if commandline is not None else {}
+                proc = self._spawn(commandline if commandline is not None else [str(exe), *flags],
+                                   cwd=str(cwd), env=env, shell=False,
+                                   stdin=subprocess.PIPE if kind == "terminal" else subprocess.DEVNULL,
                                    stdout=subprocess.PIPE, stderr=subprocess.PIPE, bufsize=0,
-                                   creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+                                   creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0), **direct)
             try:
                 job = _WindowsJob(proc) if os.name == "nt" and proc.poll() is None else None
             except OSError:

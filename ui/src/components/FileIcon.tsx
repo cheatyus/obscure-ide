@@ -177,8 +177,8 @@ export function FileGlyph({
   const mark = style.glyph?.[0];
   const [centerX, centerY, box] =
     (mark && own(ink, mark)) || [0.5, 0.5, 0.7];
-  const fontSize = Math.min(28, 16.5 / box);
-  const vectorSize = Math.round(size * 0.8);
+  const fontSize = Math.min(26, 15 / box);
+  const vectorSize = Math.round(size * 0.75);
 
   return (
     <span

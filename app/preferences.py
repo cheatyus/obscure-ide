@@ -13,7 +13,8 @@ import tempfile
 CAP = 64 * 1024
 DEFAULT_PROFILE = "Padrão"
 DEFAULT_SETTINGS = dict(density="compact", fontSize=13, uiZoom=100, autoSave=False,
-                        primarySidebar=True, secondarySidebar=False, panel=False, theme="builtin")
+                        primarySidebar=True, secondarySidebar=False, panel=False, theme="builtin",
+                        terminalDefaultProfile="cmd")
 DEFAULT_BINDINGS = dict(newFile="Ctrl+N", openFile="Ctrl+O", openFolder="Ctrl+Shift+O",
                         save="Ctrl+S", saveAs="Ctrl+Shift+S", closeEditor="Ctrl+W",
                         palette="Ctrl+Shift+P", primarySidebar="Ctrl+B", panel="Ctrl+J", settings="Ctrl+,")
@@ -53,6 +54,8 @@ def validate(data):
             elif k in ("fontSize", "uiZoom"):
                 low, high = (10, 24) if k == "fontSize" else (80, 150)
                 valid = type(v) is int and low <= v <= high
+            elif k == "terminalDefaultProfile":
+                valid = v in ("cmd", "powershell", "python", "node")
             elif k == "theme":
                 valid = isinstance(v, str) and 1 <= len(v) <= 200 and v.isprintable()
             else:

@@ -92,6 +92,7 @@ interface Api {
   choose_folder(): Promise<Reply<Folder | null>>;
   new_editor_window(profile_name?: string | null): Promise<Reply<boolean>>;
   new_window?(): Promise<Reply<boolean>>;
+  new_terminal_window?(profile: string, folder_id: string | null): Promise<Reply<boolean>>;
   diagnose_text(
     language: string,
     text: string,
@@ -101,6 +102,10 @@ interface Api {
     profile: string,
     folder_id: string | null,
   ): Promise<Reply<LocalSession>>;
+  session_run_file?(profile: string | null, file_id: string): Promise<Reply<LocalSession | null>>;
+  session_run_selected?(id: string, text: string): Promise<Reply<{ written: number } | null>>;
+  session_list_tasks?(folder_id: string): Promise<Reply<Array<{ id: string; label: string }>>>;
+  session_run_task?(folder_id: string, script_name: string): Promise<Reply<LocalSession | null>>;
   session_input(id: string, text: string): Promise<Reply<{ written: number }>>;
   session_poll(id: string, after: number): Promise<Reply<LocalSnapshot>>;
   session_stop(id: string): Promise<Reply<{ stopped: boolean }>>;
@@ -179,6 +184,7 @@ declare global {
     pywebview?: { api: Api };
     obscureNeedsSave?: () => boolean;
     obscureReady?: boolean;
+    obscureOpenTerminal?: (request: { profile: string; folderId: string | null }) => void;
     obscureOpenEntries?: (entries: Entry[]) => Promise<void>;
   }
 }

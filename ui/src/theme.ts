@@ -1,5 +1,6 @@
 import themes from "./assets/themes/builtins.json";
 import "./theme-surfaces.css";
+import "./theme-chrome.css";
 
 type Colors = Record<string,string>;
 type Mode = "dark"|"light"|"contrast";
@@ -37,7 +38,7 @@ export function applyTheme(colors:Colors|null){
   const high=theme["obscure.contrast"]==="high";
   const target=high?7:4.5;
   const txt=legible(value("editor.foreground",light?"#24232a":"#e2e0ea"),editor,target);
-  const accent=legible(value("textLink.foreground",value("focusBorder",light?"#315a9d":"#b8a4f6")),editor,high?7:4.5);
+  const accent=legible(value("textLink.foreground",value("focusBorder",light?"#315a9d":"#3794ff")),editor,high?7:4.5);
   const shade=(bg:string,p:number)=>blend(bg,light?"#000000":"#ffffff",p);
   const side=value("sideBar.background",shade(editor,.055));
   const menu=value("menu.background",value("editorWidget.background",shade(editor,.08)));
@@ -46,6 +47,13 @@ export function applyTheme(colors:Colors|null){
   const panel=value("panel.background",editor);
   const active=value("tab.activeBackground",shade(editor,.09));
   const selected=blend(editor,accent,light?.16:.22);
+  const rawSelect=value("editor.selectionBackground",selected);
+  const a=rawSelect.length===9?Number.parseInt(rawSelect.slice(7),16)/255:1;
+  let selection=blend(editor,rawSelect,a);
+  if(ratio(selection,txt)<target) selection=selected;
+  const field=value("input.background",shade(menu,.035));
+  const check=legible(accent,field,3);
+  const focus=legible(value("focusBorder",accent),field,high?4.5:3);
   const line=value("contrastBorder","#"+(light?"000000":"ffffff")+(high?"a0":light?"30":"28"));
   const muted=legible(value("descriptionForeground",light?"#545767":"#a6a3b3"),editor,target);
   const marked=legible(value("errorForeground",light?"#ab202b":"#f6a3ad"),menu);
@@ -55,7 +63,12 @@ export function applyTheme(colors:Colors|null){
     "--text":txt,"--muted":muted,"--dim":muted,"--accent":accent,"--accent-bold":accent,
     "--line":line,"--hover":light?"#00000012":"#ffffff13",
     "--tab":value("tab.inactiveBackground",top),"--active-tab":active,
-    "--select":value("editor.selectionBackground",selected),
+    "--select":selection,
+    "--selection-text":legible(txt,selection,target),
+    "--theme-focus":focus,"--theme-check":check,
+    "--theme-check-ink":legible(light?"#ffffff":"#000000",check,high?7:4.5),
+    "--theme-track":shade(editor,.035),"--theme-thumb":legible(shade(editor,.24),editor,3),
+    "--theme-field-muted":legible(muted,field,target),
     "--gutter":legible(value("editorLineNumber.foreground",muted),editor),
     "--top-surface":top,"--top-text":legible(txt,top,target),
     "--side-text":legible(value("sideBar.foreground",txt),side,target),
@@ -70,7 +83,7 @@ export function applyTheme(colors:Colors|null){
     "--menu-focus-border":legible(accent,menu,3),"--menu-check":legible(accent,menu,high?7:4.5),
     "--menu-separator":line,"--menu-danger":marked,
     "--status-surface":status,"--status-text":statusText,
-    "--field":value("input.background",shade(menu,.035)),"--field-text":legible(txt,value("input.background",shade(menu,.035)),target),
+    "--field":field,"--field-text":legible(txt,field,target),
     "--theme-active":selected,"--theme-active-text":legible(txt,selected,target),
     "--theme-button":value("button.background",accent),
     "--theme-button-text":legible(value("button.foreground",light?"#ffffff":"#15131b"),value("button.background",accent),target),

@@ -174,6 +174,7 @@ function localFontFamily(value: string | undefined): string | undefined {
 export interface EditAPI {
   focus(): void;
   find(): void;
+  selectedText(): string;
   insert(text: string): void;
   jumpTo(line:number,column?:number):void;
 }
@@ -215,6 +216,12 @@ export const Editor = forwardRef<EditAPI, Props>(function Editor(
       focus: () => view.current?.focus(),
       find: () => {
         if (view.current) toggleFind(view.current);
+      },
+      selectedText: () => {
+        const state = view.current?.state;
+        const range = state?.selection.main;
+        return range && !range.empty && range.to - range.from <= 4096
+          ? state!.doc.sliceString(range.from, range.to) : "";
       },
       jumpTo: (line,column=1) => {
         const v=view.current;

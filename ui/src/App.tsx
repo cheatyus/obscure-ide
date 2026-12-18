@@ -8,6 +8,7 @@ import {
   ArrowLeft,
   ArrowRight,
   Boxes,
+  Settings,
   Settings2,
   Code2,
   Columns2,
@@ -72,9 +73,11 @@ import { Welcome } from "./components/Welcome";
 import { fileCommands } from "./components/FileMenu";
 import { ContextMenu, type MenuAction } from "./components/ContextMenu";
 import { useWorkspaceState } from "./workspace-state";
-import { matchCommand, usePreferences } from "./prefs";
+import { isTerminalProfile, matchCommand, usePreferences } from "./prefs";
 import { PreferencesPanel } from "./PreferencesPanel";
 import { BottomPanel, type BottomPanelTab } from "./components/BottomPanel";
+import { CommandPicker, PaletteTrigger } from "./components/CommandPicker";
+import { TerminalDock } from "./components/TerminalDock";
 import "./workbench-layout.css";
 import { readNpmScripts, useLocalDiagnostics } from "./workbench-local";
 import {
@@ -161,7 +164,7 @@ function rid() {
     Math.random().toString(36).slice(2) + Date.now()
   );
 }
-const DISPLAY_VERSION = "0.5.3";
+const DISPLAY_VERSION = "0.5.4";
 export function App() {
   const project = useWorkspaceState();
   const { workspace, setWorkspace, roots } = project;
@@ -172,11 +175,40 @@ export function App() {
     | "shortcuts"
     | "snippets"
     | "tasks"
+    | "terminal"
     | "themes"
     | "layout"
     | null
   >(null);
   const [bottomTab, setBottomTab] = useState<BottomPanelTab>("terminal");
+  const [dockMaximized, setDockMaximized] = useState(false);
+  const [terminalInEditor, setTerminalInEditor] = useState(false);
+  const [terminalEditorActive, setTerminalEditorActive] = useState(false);
+  const [startupPanelOpen, setStartupPanelOpen] = useState(false);
+  const [launchRequest, setLaunchRequest] = useState<{profile:string;folderId:string|null;seq:number}|null>(null);
+  const terminalSlots = { dock: useRef<HTMLDivElement>(null), editor: useRef<HTMLDivElement>(null) };
+  const panelOpen = startupPanelOpen || prefs.settings.panel;
+  const terminalEditorVisible = panelOpen && terminalInEditor && terminalEditorActive;
+  const terminalExpanded = terminalInEditor ? terminalEditorVisible : panelOpen && dockMaximized;
+  useEffect(() => {
+    if (!panelOpen) {
+      setTerminalEditorActive(false);
+      setDockMaximized(false);
+    }
+  }, [panelOpen]);
+  useEffect(() => {
+    window.obscureOpenTerminal = (request) => {
+      if (!isTerminalProfile(request?.profile) || !(request.folderId === null ||
+          (typeof request.folderId === "string" && request.folderId.length > 0 && request.folderId.length < 256))) return;
+      setBottomTab("terminal");
+      setStartupPanelOpen(true);
+      setTerminalInEditor(false);
+      setTerminalEditorActive(false);
+      setDockMaximized(true);
+      setLaunchRequest((before) => ({ ...request, seq: (before?.seq ?? 0) + 1 }));
+    };
+    return () => { delete window.obscureOpenTerminal; };
+  }, []);
   const [sideUid, setSideUid] = useState(""),
     [sideFocused, setSideFocused] = useState(false);
   const sideEditor = useRef<EditAPI>(null);
@@ -229,7 +261,6 @@ export function App() {
     [sidebar, showSidebar] = useState(true),
     [previewHidden, setPreviewHidden] = useState<Set<string>>(new Set()),
     [palette, setPalette] = useState(false),
-    [filter, setFilter] = useState(""),
     [menu, setMenu] = useState<{ name: string; anchor: HTMLButtonElement } | null>(null),
     [plugins, setPlugins] = useState<Plugin[]>([]),
     [ready, setReady] = useState(false),
@@ -341,9 +372,10 @@ export function App() {
     lastDirty = useRef<boolean | null>(null);
   const dirty = tabs.some((d) => d.saved !== d.text);
   const showPalette = () => {
-    setFilter("");
-    setPalette(true);
     setMenu(null);
+    setTreeMenu(null);
+    setTreeDialog(undefined);
+    setPalette(true);
   };
   const message = (e: unknown) =>
     notify(e instanceof Error ? e.message : String(e));
@@ -371,6 +403,7 @@ export function App() {
     { record = true, focus = true }: { record?: boolean; focus?: boolean } = {},
   ) {
     if (entry.kind !== "dir") return;
+    returnToEditor();
     const visit = { entry, workspace: root };
     if (record) history.record(visit);
     setFolderLocation(visit);
@@ -398,6 +431,7 @@ export function App() {
       reveal = false,
     }: { record?: boolean; reveal?: boolean } = {},
   ) {
+    returnToEditor();
     if (sideUid === tab.uid) setSideUid("");
     setSideFocused(false);
     setComparison(null);
@@ -476,6 +510,7 @@ export function App() {
   }
   openBridge.current = async (e) => openEntry(e);
   function placeSide(tab: Tab) {
+    returnToEditor();
     setComparison(null);
     if (active === tab.uid)
       setActive(docs.current.find((x) => x.uid !== tab.uid)?.uid || "");
@@ -497,6 +532,7 @@ export function App() {
     }
   }
   function newFile() {
+    returnToEditor();
     const uid = rid(),
       name = "Sem título " + ++count.current;
     setTabs((ts) => [
@@ -1008,6 +1044,7 @@ export function App() {
     notify("Adicionado ao rascunho local; nada enviado.");
   }
   async function compareEntry(entry: Entry) {
+    returnToEditor();
     if (!compareFrom || compareFrom.id === entry.id) return;
     const get = async (id: string) =>
       docs.current.find((t) => t.id === id && !t.readonlyMode)?.text ??
@@ -1082,9 +1119,43 @@ export function App() {
       await result(bridge().close_window());
     })();
   }
+  function returnToEditor() {
+    setTerminalEditorActive(false);
+    setDockMaximized(false);
+  }
+  function setLowerOpen(open: boolean) {
+    if (!open) {
+      setStartupPanelOpen(false);
+      returnToEditor();
+    }
+    if (prefs.settings.panel !== open && prefs.ready) {
+      try { void prefs.update({ panel: open }); } catch (error) { message(error); }
+    }
+  }
+  function toggleLower() {
+    if (panelOpen && terminalInEditor && !terminalEditorActive) {
+      setTerminalEditorActive(true);
+      return;
+    }
+    if (!panelOpen && terminalInEditor) setTerminalEditorActive(true);
+    setLowerOpen(!panelOpen);
+  }
   function chooseBottom(tab: BottomPanelTab) {
     setBottomTab(tab);
-    if (!prefs.settings.panel) void prefs.update({ panel: true });
+    if (tab !== "terminal") {
+      setTerminalInEditor(false);
+      setTerminalEditorActive(false);
+    } else if (terminalInEditor) {
+      setTerminalEditorActive(true);
+    }
+    if (!panelOpen) setLowerOpen(true);
+  }
+  function toggleTerminalPlacement() {
+    const inEditor = !terminalInEditor;
+    setTerminalInEditor(inEditor);
+    setTerminalEditorActive(inEditor);
+    setDockMaximized(false);
+    setBottomTab("terminal");
   }
   function jumpTo(line: number, column: number) {
     (sideFocused ? sideEditor.current : editor.current)?.jumpTo?.(line, column);
@@ -1284,7 +1355,7 @@ export function App() {
       { label: "Layout", run: () => setPreferenceSection("layout"), group: "Layout", icon: LayoutPanelLeft },
       menuCommand({ ...commands[8], label: "Barra lateral principal", key: prefs.bindings.primarySidebar }, "Layout", PanelLeftOpen),
       { label: "Painel inferior", key: prefs.bindings.panel, group: "Layout", icon: PanelBottom,
-        run: run(async () => { await prefs.update({ panel: !prefs.settings.panel }); }) },
+        run: toggleLower },
       menuCommand(commands[7], "Prévia", File),
       menuCommand(commands[11], "Prévia", Hash),
       { label: "Paleta de comandos", key: prefs.bindings.palette, run: showPalette, group: "Comandos", icon: Command },
@@ -1469,7 +1540,7 @@ export function App() {
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
       const element = e.target instanceof Element ? e.target : null;
-      if (element?.closest(".obs-preferences")) return;
+      if (element?.closest(".obs-preferences,.obscure-command-dialog")) return;
       if (element?.closest("[data-context-menu]") &&
           !e.altKey && !e.ctrlKey && !e.metaKey &&
           ["Escape", "Tab", "ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Home", "End", "Enter", " "].includes(e.key))
@@ -1519,11 +1590,11 @@ export function App() {
         gallery
       )
         return;
-      if (element?.closest(".workbench-bottom")) {
+      if (element?.closest(".workbench-bottom,[data-menu-kind=terminal]")) {
         if (matchCommand(e, prefs.bindings) === "panel") {
           e.preventDefault();
           e.stopPropagation();
-          void prefs.update({ panel: !prefs.settings.panel });
+          toggleLower();
         }
         return;
       }
@@ -1580,9 +1651,7 @@ export function App() {
           if (focused) requestClose(focused.uid);
         },
         primarySidebar: () => showPrimary(!sidebar),
-        panel: run(async () => {
-          await prefs.update({ panel: !prefs.settings.panel });
-        }),
+        panel: toggleLower,
         settings: () => setPreferenceSection("settings"),
       };
       let action = configurable ? tasks[configurable] : undefined;
@@ -1632,7 +1701,7 @@ export function App() {
     tabList.current
       .querySelector('[aria-selected="true"]')
       ?.scrollIntoView({ block: "nearest", inline: "nearest" });
-  }, [active, orderedTabs.map((t) => t.uid).join("|")]);
+  }, [active, terminalEditorVisible, orderedTabs.map((t) => t.uid).join("|")]);
   const confirmTab = tabs.find((t) => t.uid === confirm),
     snippets = plugins.flatMap((p) =>
       p.snippets.map((s) => ({ ...s, plugin: p.name })),
@@ -1691,15 +1760,7 @@ export function App() {
             <ArrowRight size={15} />
           </button>
         </div>
-        <button
-          className="command-button"
-          onClick={showPalette}
-          title="Paleta de comandos"
-        >
-          <Search size={13} />
-          <span>Buscar comando</span>
-          <kbd>Ctrl ⇧ P</kbd>
-        </button>
+        <PaletteTrigger shortcut={prefs.bindings.palette} expanded={palette} open={showPalette} />
         <div
           className="window-drag-region"
           aria-hidden="true"
@@ -1766,6 +1827,11 @@ export function App() {
             onClick={() => showPrimary(!sidebar)}
           >
             {sidebar ? <PanelLeftClose /> : <PanelLeftOpen />}
+          </button>
+          <button type="button" className="rail-settings" aria-label="Configurações"
+            title={"Configurações (" + prefs.bindings.settings + ")"}
+            onClick={() => setPreferenceSection("settings")}>
+            <Settings size={16} aria-hidden="true" />
           </button>
         </nav>
         {sidebar && (
@@ -2108,27 +2174,29 @@ export function App() {
             max={primaryCap}
           />
         )}
-        <section className="stage" ref={centerStage} aria-label="Coluna central">
-          {tabs.length > 0 && (
+        <section className="stage" ref={centerStage} aria-label="Coluna central"
+          data-terminal-full={terminalExpanded || undefined}
+          data-terminal-editor={terminalEditorVisible || undefined}>
+          {(tabs.length > 0 || terminalInEditor) && (
             <div className="tab-strip">
               <div
                 className="tabs"
                 ref={tabList}
                 role="tablist"
-                aria-label="Arquivos abertos"
+                aria-label={terminalInEditor ? "Editores abertos" : "Arquivos abertos"}
               >
                 {orderedTabs.map((t) => (
                   <div
                     className={
                       "tab " +
-                      (t.uid === active ? "selected " : "") +
+                      (t.uid === active && !terminalEditorVisible ? "selected " : "") +
                       (t.text !== t.saved ? "tab-dirty" : "")
                     }
                     key={t.uid}
                   >
                     <button
                       role="tab"
-                      aria-selected={t.uid === active}
+                      aria-selected={t.uid === active && !terminalEditorVisible}
                       title={t.name + " · " + fileStyle(t.name).type}
                       aria-description={fileStyle(t.name).type}
                       onClick={() => activateTab(t)}
@@ -2147,6 +2215,15 @@ export function App() {
                     </button>
                   </div>
                 ))}
+                {terminalInEditor && <div className={"tab terminal-filetab" + (terminalEditorVisible ? " selected" : "")}>
+                  <button type="button" role="tab" aria-label="Terminal no editor" title="Terminal no editor"
+                    aria-selected={terminalEditorVisible} onClick={() => chooseBottom("terminal")}>
+                    <SquareTerminal size={15} aria-hidden="true" /><span>Terminal</span>
+                  </button>
+                  <button type="button" className="tab-x" aria-label="Fechar aba Terminal"
+                    title="Fechar aba sem encerrar a sessão"
+                    onClick={() => { setTerminalInEditor(false); setLowerOpen(false); }}><X size={13} /></button>
+                </div>}
               </div>
               <button
                 title="Novo arquivo"
@@ -2339,26 +2416,50 @@ export function App() {
               )}
             </div>
           )}
-          <BottomPanel
-            maxHeight={centerPanelCap}
-            active={bottomTab}
-            onTab={chooseBottom}
-            open={prefs.settings.panel}
-            onToggle={() => void prefs.update({ panel: !prefs.settings.panel })}
-            folderId={workspace?.id}
-            ready={ready}
-            diagnostics={analyzed.diagnostics}
-            diagnosticsBusy={analyzed.busy}
-            fileLabel={focused?.name}
-            onJump={jumpTo}
-            debugFile={
-              focused?.id &&
-              /\.(js|cjs|mjs)$/i.test(focused.name) &&
-              focused.saved === focused.text
-                ? { id: focused.id, name: focused.name }
-                : null
-            }
-          />
+          <div className="terminal-slot" data-terminal-slot="editor" ref={terminalSlots.editor} hidden={!terminalEditorVisible} />
+          <div className="terminal-slot" data-terminal-slot="dock" ref={terminalSlots.dock} hidden={terminalInEditor} />
+          <TerminalDock dock={terminalSlots.dock} editor={terminalSlots.editor} inEditor={terminalInEditor}>
+            <BottomPanel
+              maxHeight={terminalExpanded ? layoutBox.height : centerPanelCap}
+              active={bottomTab}
+              onTab={chooseBottom}
+              open={terminalInEditor ? terminalEditorVisible : panelOpen}
+              onToggle={() => setLowerOpen(false)}
+              maximized={terminalExpanded}
+              onToggleMaximized={terminalInEditor ? undefined : () => setDockMaximized(value => !value)}
+              dockedInEditor={terminalInEditor}
+              onOpenInEditor={toggleTerminalPlacement}
+              launchRequest={launchRequest}
+              defaultProfile={prefs.settings.terminalDefaultProfile}
+              onSetDefaultProfile={(profile: string) => {
+                if (isTerminalProfile(profile)) run(() => prefs.update({ terminalDefaultProfile: profile }))();
+              }}
+              onOpenTerminalSettings={() => setPreferenceSection("terminal")}
+              onOpenNewWindow={window.pywebview?.api.new_terminal_window
+                ? (profile: string, folderId: string | null) => run(async () => { await result(bridge().new_terminal_window!(profile, folderId)); })()
+                : undefined}
+              activeFile={focused?.id && focused.saved === focused.text &&
+                /\.(?:[cm]?js|py|ps1|cmd|bat)$/i.test(focused.name)
+                ? {id: focused.id, name: focused.name} : null}
+              getSelectedText={() => focused && !focused.hexView && !focused.readonlyMode
+                ? (sideFocused ? sideEditor.current : editor.current)?.selectedText() || ""
+                : ""}
+              workingFolders={roots}
+              folderId={focused?.workspace?.id ?? workspace?.id}
+              ready={ready}
+              diagnostics={analyzed.diagnostics}
+              diagnosticsBusy={analyzed.busy}
+              fileLabel={focused?.name}
+              onJump={jumpTo}
+              debugFile={
+                focused?.id &&
+                /\.(js|cjs|mjs)$/i.test(focused.name) &&
+                focused.saved === focused.text
+                  ? { id: focused.id, name: focused.name }
+                  : null
+              }
+            />
+          </TerminalDock>
         </section>
         {prefs.settings.secondarySidebar && (
           <aside
@@ -2404,8 +2505,9 @@ export function App() {
         </span>
         <button
           aria-label="Alternar painel inferior"
+          aria-pressed={terminalInEditor ? terminalEditorVisible : panelOpen}
           title={"Painel (" + prefs.bindings.panel + ")"}
-          onClick={() => void prefs.update({ panel: !prefs.settings.panel })}
+          onClick={toggleLower}
         >
           <PanelBottom size={13} />
         </button>
@@ -2414,7 +2516,7 @@ export function App() {
           title={"Configurações (" + prefs.bindings.settings + ")"}
           onClick={() => setPreferenceSection("settings")}
         >
-          <Settings2 size={13} />
+          <Settings size={15} aria-hidden="true" />
         </button>
         <div className="flex-1" />
         {!!viewMode && (
@@ -2578,43 +2680,8 @@ export function App() {
         </div>
       )}
       {palette && (
-        <div className="backdrop" onMouseDown={() => setPalette(false)}>
-          <section
-            className="palette"
-            role="dialog"
-            aria-label="Paleta de comandos"
-            onMouseDown={(e) => e.stopPropagation()}
-          >
-            <div className="palette-input">
-              <Search size={17} />
-              <input
-                autoFocus
-                value={filter}
-                onChange={(e) => setFilter(e.target.value)}
-                placeholder="Buscar um comando…"
-              />
-              <kbd>Esc</kbd>
-            </div>
-            <div className="list-title">COMANDOS</div>
-            {paletteCommands
-              .filter((c) =>
-                c.label
-                  .toLocaleLowerCase()
-                  .includes(filter.toLocaleLowerCase()),
-              )
-              .map((c) => (
-                <button
-                  className="command-item"
-                  key={c.label}
-                  disabled={c.disabled}
-                  onClick={run(c.run)}
-                >
-                  {c.label}
-                  <kbd>{c.key}</kbd>
-                </button>
-              ))}
-          </section>
-        </div>
+        <CommandPicker commands={paletteCommands} close={() => setPalette(false)}
+          run={(command) => run(command.run)()} />
       )}
       {confirmTab && (
         <div className="backdrop">

@@ -214,6 +214,28 @@ export function useWorkbenchSessions(open: boolean, ready: boolean) {
     const session = await result(api.session_debug_start(id));
     return session ? add(session) : null;
   });
+  const runFile = (file: string) => perform("run-file", "terminal", async () => {
+    const api = bridge();
+    if (!api.session_run_file) throw Error("Execução de arquivo indisponível.");
+    const session = await result(api.session_run_file(null, file));
+    return session ? add(session) : null;
+  });
+  const runSelected = (id: string, text: string) => perform("run-selected", "terminal", async () => {
+    const api = bridge();
+    if (!api.session_run_selected) throw Error("Execução de seleção indisponível.");
+    return await result(api.session_run_selected(id, text));
+  });
+  const listTasks = (folder: string) => perform("list-tasks", "terminal", async () => {
+    const api = bridge();
+    if (!api.session_list_tasks) throw Error("Lista de tarefas indisponível.");
+    return await result(api.session_list_tasks(folder));
+  });
+  const runTask = (folder: string, id: string) => perform("run-task", "terminal", async () => {
+    const api = bridge();
+    if (!api.session_run_task) throw Error("Execução de tarefa indisponível.");
+    const session = await result(api.session_run_task(folder, id));
+    return session ? add(session) : null;
+  });
   const send = (id: string, text: string) => perform("send", "terminal", async () => {
     if (/[\r\n\0]/.test(text)) throw Error("Envie apenas uma linha por vez.");
     if (new TextEncoder().encode(text).length > 4096) throw Error("A linha excede 4096 bytes.");
@@ -327,7 +349,7 @@ export function useWorkbenchSessions(open: boolean, ready: boolean) {
 
   return {
     profiles, profilesStatus, sessions, events, error, pending, refresh,
-    start, startDebug, send, stop, remove, resize, debugAction,
+    start, startDebug, send, stop, remove, resize, debugAction, runFile, runSelected, listTasks, runTask,
     dismissError: () => setError(""),
     clearEvents: () => setEvents([]),
     clearLog: (id: string) => update((xs) => xs.map((item) => item.id === id ? { ...item, logs: [], clipped: false } : item)),

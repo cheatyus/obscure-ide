@@ -109,7 +109,7 @@ def run():
         top('Extensões').click();geometry('top');page.keyboard.press('Escape')
         device=page.context.new_cdp_session(page)
         device.send('Emulation.setPageScaleFactor',{'pageScaleFactor':1.45})
-        page.wait_for_function('visualViewport.scale>1.4')
+        page.wait_for_function('()=>visualViewport.scale>1.4')
         at('end');page.keyboard.press('Escape')
         top('Extensões').focus();page.keyboard.press('ArrowDown');geometry('top');page.keyboard.press('Escape')
         device.send('Emulation.setPageScaleFactor',{'pageScaleFactor':1})
@@ -135,7 +135,7 @@ def run():
         select_theme('Escuros','Dark+ (padrão)')
         page.locator('html[data-theme="dark"][data-contrast="normal"]').wait_for(state='attached')
         file.focus();page.keyboard.press('Control+c')
-        page.wait_for_function("window.calls.some(x=>x[0]==='copy'&&x[1]==='a1')")
+        page.wait_for_function("()=>window.calls.some(x=>x[0]==='copy'&&x[1]==='a1')")
         assert not errors,errors
         print('PASS: menus top/tree/overflow share 252px portal and 26px rows; hierarchy with no normal scrollbar, zoom/edges, shortcuts, real checkbox, keyboard/focus, click toggle and switching')
         browser.close()

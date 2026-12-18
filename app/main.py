@@ -18,7 +18,7 @@ from bridge import Api, NativeFiles
 from desktop_services import WorkbenchServices
 from win_chrome import WinChrome
 
-VERSION = "0.5.3"
+VERSION = "0.5.4"
 ROOT = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parents[1]))
 
 
@@ -151,6 +151,8 @@ def wire_guard(window, ready, dialogs):
 def main(argv=None):
     args = argparse.ArgumentParser(description="Obscure Project - WebView2")
     args.add_argument("--version", action="version", version="Obscure Project " + VERSION)
+    args.add_argument("--terminal", choices=("cmd","powershell","python","node"), help="Iniciar um perfil de terminal em nova janela")
+    args.add_argument("--terminal-folder", type=Path, help="Pasta de trabalho da nova janela")
     args.add_argument("--profile", metavar="PERFIL", help="Abre uma janela com um perfil local existente")
     args.add_argument("--self-check", type=Path, metavar="REPORT", help="Verificar o DOM e o bridge em uma janela de teste")
     args.add_argument("files", type=Path, nargs="*", help="Arquivos para abrir, escolhidos na linha de comando")
@@ -198,6 +200,14 @@ def launch(opt):
     wire_guard(win, ready, dialogs)
     result = {"ok":False, "version":VERSION, "renderer":"edgechromium"}
     choices = []
+    launch_terminal = None
+    if opt.terminal and not scratch:
+        launch_terminal = {"profile": opt.terminal, "folderId": None}
+        if opt.terminal_folder:
+            folder = native.grant(opt.terminal_folder.absolute())
+            if folder["kind"] != "dir":
+                args.error("A pasta do terminal não existe.")
+            launch_terminal["folderId"] = folder["id"]
     for path in opt.files if not scratch else ():
         try:
             choices.append(native.grant(path.absolute()))
@@ -364,6 +374,8 @@ def launch(opt):
                 time.sleep(.12)
             else:
                 raise RuntimeError("A interface React ou o bridge não ficou pronto.")
+            if launch_terminal:
+                win.run_js("window.obscureOpenTerminal?.(" + json.dumps(launch_terminal, ensure_ascii=True) + ")")
             if choices:
                 win.run_js("window.obscureOpenEntries?.(" + json.dumps(choices,ensure_ascii=True) + ")")
             if scratch:
@@ -401,7 +413,7 @@ def launch(opt):
                 win.destroy()
     engine.start()
     try:
-        webview.start(await_ui if (choices or scratch) else None, gui="edgechromium", debug=False,
+        webview.start(await_ui if (choices or scratch or launch_terminal) else None, gui="edgechromium", debug=False,
                       private_mode=True)
     finally:
         bridge._close_services()

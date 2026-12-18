@@ -41,3 +41,14 @@
 .tree .tree-item:has(> .file-icon) {
   font-weight: 450;
 }
+/* Keep the box at 20px (change only ink and Explorer labels, not tab layout). */
+:root[data-density="compact"] :is(.tree-item.tree-item, .open-editor > button:first-child):has(> .file-icon) {
+  font-size: calc(11.5px * var(--obs-ui-scale, 1));
+  gap: 8px;
+}
+:root :is(.tree-item.tree-item, .open-editor > button:first-child):has(> .file-icon) > span:not(.file-icon) {
+  text-decoration: none;
+}
+:root[data-density="compact"] .tree-item:not(.workspace-root-row > .tree-item):has(> .file-icon) {
+  min-height: max(22px,calc(22px * var(--obs-ui-scale, 1)));
+}

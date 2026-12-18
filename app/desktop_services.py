@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from functools import partial
+from hashlib import sha256
 from pathlib import Path
 import os
 import subprocess
@@ -13,6 +14,20 @@ from diagnostics import diagnose_text as inspect_text
 from preferences import Preferences, valid_name
 from node_inspector import Controller
 from sessions import LocalSessions
+
+
+SHELL_PROFILES = {"cmd", "powershell", "python", "node"}
+
+
+def _desktop(args):
+    cmd = [sys.executable]
+    if not getattr(sys, "frozen", False):
+        cmd.append(str(Path(__file__).resolve().with_name("main.py")))
+    flags = subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0
+    workdir = Path(sys.executable).resolve().parent if getattr(sys, "frozen", False) else Path(__file__).resolve().parent
+    subprocess.Popen([*cmd, *args], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                     stderr=subprocess.DEVNULL, creationflags=flags, cwd=workdir, shell=False)
+    return True
 
 
 class WorkbenchServices:
@@ -46,18 +61,70 @@ class WorkbenchServices:
 
     def new_editor_window(self, profile_name=None):
         def launch():
-            args = [sys.executable]
-            if not getattr(sys, "frozen", False):
-                args.append(str(Path(__file__).resolve().with_name("main.py")))
+            args = []
             if profile_name is not None:
                 if not valid_name(profile_name) or profile_name not in self._settings.load()["profiles"]:
                     raise ValueError("Perfil não encontrado.")
                 args += ["--profile", profile_name]
-            flags = subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0
-            subprocess.Popen(args, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
-                             stderr=subprocess.DEVNULL, creationflags=flags, cwd=Path(__file__).resolve().parent,
-                             shell=False)
-            return True
+            return _desktop(args)
+        return self._reply(launch)
+
+    def new_terminal_window(self, profile, folder_id=None):
+        def launch():
+            if not isinstance(profile, str) or profile not in SHELL_PROFILES:
+                raise ValueError("Perfil de terminal desconhecido.")
+            if not any(p["id"] == profile and p["available"] for p in self._sessions.profiles()):
+                raise ValueError("Esse perfil não está disponível neste computador.")
+            args = ["--terminal", profile]
+            if folder_id is not None:
+                path = self._native.entry(folder_id, "dir").path
+                args += ["--terminal-folder", str(path)]
+            return _desktop(args)
+        return self._reply(launch)
+
+    def session_run_file(self, profile, file_id):
+        def launch():
+            entry = self._native.entry(file_id, "file")
+            path = entry.path
+            effective = self._sessions.file_profile(path)
+            if profile is not None and profile != effective:
+                raise ValueError("O perfil escolhido não corresponde à extensão do arquivo.")
+            if entry.original_hash is not None:
+                current = self._native.bytes_of(path)
+                if sha256(current).digest() != entry.original_hash:
+                    raise ValueError("O arquivo mudou no disco. Reabra antes de executar.")
+            if not self._native.dialogs.confirm("Executar arquivo",
+                    f"Executar a versão salva de {path.name} com {effective}?"):
+                return None
+            return self._sessions.start_file(effective, path, path.parent)
+        return self._reply(launch)
+
+    def session_run_selected(self, id, text):
+        def run():
+            if (not isinstance(text, str) or not text.strip() or len(text) > 4096
+                    or any(ord(c) < 32 or ord(c) == 127 for c in text)):
+                raise ValueError("Selecione uma única linha de comando, sem quebras de linha.")
+            snippet = text.strip()[:180] + ("…" if len(text.strip()) > 180 else "")
+            self._sessions.poll(id, 0)
+            if not self._native.dialogs.confirm("Executar seleção",
+                    "Enviar esta seleção ao terminal ativo?\n\n" + snippet):
+                return None
+            return self._sessions.input(id, text)
+        return self._reply(run)
+
+    def session_list_tasks(self, folder_id):
+        return self._reply(lambda: self._sessions.list_tasks(self._native.entry(folder_id, "dir").path))
+
+    def session_run_task(self, folder_id, script_name):
+        def launch():
+            path = self._native.entry(folder_id, "dir").path
+            if not isinstance(script_name, str) or not any(
+                    item["id"] == script_name for item in self._sessions.list_tasks(path)):
+                raise ValueError("O script não consta no package.json dessa pasta.")
+            if not self._native.dialogs.confirm("Executar tarefa NPM",
+                    f"Executar npm run {script_name} em {path.name}?"):
+                return None
+            return self._sessions.start_task(path, script_name)
         return self._reply(launch)
 
     def session_profiles(self):

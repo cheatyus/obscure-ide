@@ -10,11 +10,21 @@ export const commands = {
 export type CommandId = keyof typeof commands;
 export type Bindings = Record<CommandId,string>;
 export const defaultBindings = Object.fromEntries(Object.entries(commands).map(([id,[, combo]])=>[id,combo])) as Bindings;
+export const terminalProfiles = [
+  {id:"cmd",label:"Prompt de Comando"},
+  {id:"powershell",label:"PowerShell"},
+  {id:"python",label:"Python"},
+  {id:"node",label:"Node.js"},
+] as const;
+export type TerminalProfileId = typeof terminalProfiles[number]["id"];
+export const isTerminalProfile = (id:unknown): id is TerminalProfileId =>
+  terminalProfiles.some(profile => profile.id === id);
+
 export type Settings = {
   density:"compact"|"comfortable"; fontSize:number; uiZoom:number; autoSave:boolean;
-  primarySidebar:boolean; secondarySidebar:boolean; panel:boolean; theme:string;
+  primarySidebar:boolean; secondarySidebar:boolean; panel:boolean; theme:string; terminalDefaultProfile:TerminalProfileId;
 };
-export const defaults:Settings={density:"compact",fontSize:13,uiZoom:100,autoSave:false,primarySidebar:true,secondarySidebar:false,panel:false,theme:"builtin"};
+export const defaults:Settings={density:"compact",fontSize:13,uiZoom:100,autoSave:false,primarySidebar:true,secondarySidebar:false,panel:false,theme:"builtin",terminalDefaultProfile:"cmd"};
 const baseName="Padrão", localKey="obscure.preferences.v1";
 type Profile={settings:Settings;bindings:Bindings};
 type Store={version:1;activeProfile:string;profiles:Record<string,Profile>};
@@ -27,6 +37,7 @@ const cleanSettings=(data:unknown):Settings=>{
   return {density:s.density==="comfortable"?"comfortable":"compact",
     fontSize:clamp(s.fontSize,defaults.fontSize,10,24),uiZoom:clamp(s.uiZoom,100,80,150),
     autoSave:s.autoSave===true,primarySidebar:s.primarySidebar!==false,secondarySidebar:s.secondarySidebar===true,panel:s.panel===true,
+    terminalDefaultProfile:isTerminalProfile(s.terminalDefaultProfile)?s.terminalDefaultProfile:defaults.terminalDefaultProfile,
     theme:typeof s.theme==="string"&&s.theme.length>0&&s.theme.length<=200?s.theme:"builtin"};
 };
 export const fixedShortcuts:Record<string,string>={

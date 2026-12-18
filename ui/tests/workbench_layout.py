@@ -62,8 +62,8 @@ def run():
         page.keyboard.press('End')
         assert_regions(page)
         page.set_viewport_size({'width':478,'height':311})
-        page.wait_for_function("document.querySelector('.workbench-bottom').getBoundingClientRect().height <= document.querySelector('.stage').getBoundingClientRect().height*.45+2")
-        page.wait_for_function("document.querySelector('.stage').getBoundingClientRect().width > 130")
+        page.wait_for_function("()=>document.querySelector('.workbench-bottom').getBoundingClientRect().height <= document.querySelector('.stage').getBoundingClientRect().height*.45+2")
+        page.wait_for_function("()=>document.querySelector('.stage').getBoundingClientRect().width > 130")
         narrow=assert_regions(page)
         assert narrow['editor']['height']>=30 and narrow['center']['width']>130,narrow
         page.get_by_role('button',name='Alternar barra lateral',exact=True).click()

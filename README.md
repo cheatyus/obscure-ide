@@ -1,4 +1,4 @@
-# Obscure Project 0.5.3 — WebView2
+# Obscure Project 0.5.4 — WebView2
 
 A interface desktop é feita com React, TypeScript e Tailwind, compilada pelo Vite. No Windows, o pywebview abre a interface local no WebView2. O app final não roda Node/Vite em segundo plano, não baixa scripts de CDN e não leva Electron. O WebView2 Runtime é um requisito do Windows.
 
@@ -76,3 +76,7 @@ Use **Visualizar → Layout** para mostrar ou ocultar cada região e restaurar o
 Os menus da barra superior e do clique direito compartilham dimensões e estilos. Grupos e submenus mantêm as listas curtas, com rolagem de segurança apenas quando não há espaço na janela. Salvamento automático mostra um ícone de confirmação e estado acessível no menu Arquivo. A atualização deve substituir só a pasta ativa `Obscure Project` depois de testar e preservar a versão anterior em ZIP.
 
 Em **Configurações → Temas** você encontra Dark+, Dark Modern, Abyss, Monokai, Solarized Dark, Light Modern, Solarized Light e dois temas de alto contraste (claro e escuro). São paletas locais; não precisam de internet. A escolha fica no perfil, e temas declarativos importados continuam disponíveis.
+
+### Alterações 0.5.4
+
+O botão **+** inicia o perfil padrão; a seta ao lado oferece perfil, divisão e nova janela. **Ações do terminal** dá acesso à busca da saída, ao histórico, à limpeza, à personalização e à execução explícita de arquivos e tarefas. Configurações também abrem pela engrenagem junto da barra lateral. Veja a lista e as limitações em **docs/TERMINAL-0.5.4.md**.

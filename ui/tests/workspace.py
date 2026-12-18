@@ -65,7 +65,7 @@ def run():
         side.locator('.cm-content').click();page.keyboard.press('Control+End');page.keyboard.type(' right')
         assert 'right' not in page.locator('.edit-area .cm-content').inner_text()
         side.get_by_role('button',name='Salvar editor lateral').click()
-        page.wait_for_function("window.calls.some(x=>x[0]==='save'&&x[1]==='a2')")
+        page.wait_for_function("()=>window.calls.some(x=>x[0]==='save'&&x[1]==='a2')")
         side.get_by_role('button',name='Fechar divisão').click()
 
         root_a=explorer.get_by_role('button',name='Projeto A',exact=True)
@@ -92,12 +92,12 @@ def run():
         page.get_by_role('alertdialog').get_by_role('button',name='Cancelar').click()
         assert page.evaluate("!window.calls.some(x=>x[0]==='delete')")
         item.focus();page.keyboard.press('Control+c')
-        page.wait_for_function("window.calls.some(x=>x[0]==='copy'&&x[2]===false)")
+        page.wait_for_function("()=>window.calls.some(x=>x[0]==='copy'&&x[2]===false)")
         folder_b.focus();page.keyboard.press('Control+v')
         explorer.get_by_role('button',name='copied.txt',exact=True).wait_for()
         assert page.evaluate("window.calls.some(x=>x[0]==='paste'&&x[1]==='b')")
         item.focus();page.keyboard.press('Control+x')
-        page.wait_for_function("window.calls.some(x=>x[0]==='copy'&&x[2]===true)")
+        page.wait_for_function("()=>window.calls.some(x=>x[0]==='copy'&&x[2]===true)")
         page.locator('.edit-area .cm-content').focus();len_before=page.evaluate("window.calls.length")
         page.keyboard.press('Control+c')
         assert page.evaluate("window.calls.length")==len_before

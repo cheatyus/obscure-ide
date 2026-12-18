@@ -1,10 +1,10 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { Braces, Check, FileCode2, Keyboard, LayoutDashboard, Palette, Settings2, Users, X } from "lucide-react";
-import { commands, comboOf, fixedShortcuts, type CommandId, type Prefs } from "./prefs";
+import { Braces, Check, FileCode2, Keyboard, LayoutDashboard, Palette, Settings2, SquareTerminal, Users, X } from "lucide-react";
+import { commands, comboOf, fixedShortcuts, isTerminalProfile, terminalProfiles, type CommandId, type Prefs } from "./prefs";
 import "./compact.css";
 
 const pages = {
-  settings: {name:"Configurações",icon:Settings2}, layout:{name:"Layout",icon:LayoutDashboard},
+  settings: {name:"Configurações",icon:Settings2}, terminal:{name:"Terminal",icon:SquareTerminal}, layout:{name:"Layout",icon:LayoutDashboard},
   profiles:{name:"Perfis",icon:Users}, shortcuts:{name:"Atalhos",icon:Keyboard},
   themes:{name:"Temas",icon:Palette}, snippets:{name:"Snippets",icon:Braces}, tasks:{name:"Tarefas",icon:FileCode2},
 } as const;
@@ -53,6 +53,13 @@ export function PreferencesPanel({prefs,section,onClose,onOpenSnippets,onOpenTas
         <Line label="Fonte do código" hint="Tamanho dos caracteres no editor, em pixels."><select aria-label="Fonte do código" value={s.fontSize} onChange={e=>attempt(()=>update({fontSize:Number(e.target.value)}))}>{Array.from({length:15},(_,i)=>i+10).map(n=><option key={n} value={n}>{n} px</option>)}</select></Line>
         <Line label="Escala da interface" hint="Ajusta menus, abas e linhas do explorador."><select aria-label="Escala da interface" value={s.uiZoom} onChange={e=>attempt(()=>update({uiZoom:Number(e.target.value)}))}>{[...new Set([80,90,100,110,125,150,s.uiZoom])].sort((a,b)=>a-b).map(n=><option key={n} value={n}>{n}%</option>)}</select></Line>
         {toggle("autoSave","Salvar automaticamente","Quando ativado, salva alterações em arquivos já nomeados.")}
+      </>}
+      {page==="terminal"&&<>
+        <Line label="Perfil padrão do terminal" hint="Aplica-se a novas sessões; sessões abertas não são alteradas.">
+          <select aria-label="Perfil padrão do terminal" value={s.terminalDefaultProfile} onChange={e=>{const id=e.target.value;if(isTerminalProfile(id))attempt(()=>update({terminalDefaultProfile:id}));}}>
+            {terminalProfiles.map(p=><option key={p.id} value={p.id}>{p.label}</option>)}
+          </select>
+        </Line>
       </>}
       {page==="layout"&&<>
         {toggle("primarySidebar","Barra lateral principal","Explorador de arquivos e extensões.")}

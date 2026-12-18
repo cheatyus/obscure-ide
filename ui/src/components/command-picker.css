@@ -1,0 +1,87 @@
+.command-button.obscure-command-trigger {
+  gap: 7px;
+  height: 26px;
+}
+.obscure-command-trigger > svg { flex: none; }
+.obscure-key-hint {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  white-space: nowrap;
+  font: 500 10px/1.1 var(--font-sans);
+}
+.obscure-key-hint > svg { flex: none; }
+.obscure-command-trigger .obscure-key-hint {
+  border-radius: 3px;
+  padding: 2px 4px;
+  color: var(--muted);
+  background: color-mix(in srgb, currentColor 8%, transparent);
+}
+dialog.obscure-command-dialog {
+  position: fixed;
+  inset: min(12vh,70px) auto auto 50%;
+  transform: translateX(-50%);
+  box-sizing: border-box;
+  margin: 0;
+  width: min(468px, calc(100vw - 24px));
+  max-height: min(490px, calc(100dvh - min(12vh,70px) - 12px));
+  padding: 5px;
+  overflow: hidden;
+}
+dialog.obscure-command-dialog[open] { display: flex; flex-direction: column; }
+dialog.obscure-command-dialog::backdrop { background: #11101868; }
+.obscure-command-dialog .palette-input {
+  flex: none;
+  gap: 8px;
+  margin-bottom: 4px;
+  padding: 2px 5px 6px;
+  min-height: 35px;
+}
+.obscure-command-dialog .palette-input input { min-width: 0; font-size: 13px; }
+.obscure-command-dialog .palette-input button { width: 28px; height: 28px; border-radius: 4px; color: var(--menu-muted); }
+.obscure-command-results { min-height: 0; overflow: auto; overscroll-behavior: contain; }
+.obscure-command-results > p { margin: 8px; color: var(--menu-muted); font-size: 12px; }
+.obscure-command-results > .command-item {
+  min-height: 28px;
+  gap: 6px;
+  color: var(--menu-text);
+}
+.obscure-command-results > .command-item > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.obscure-command-results > .command-item[data-command-highlight],
+.obscure-command-results > .command-item:focus-visible {
+  background: var(--menu-focus);
+  color: var(--menu-focus-text);
+  outline: 1px solid var(--menu-focus-border);
+  outline-offset: -1px;
+}
+:root[data-density] .obscure-command-results .command-item > .obscure-key-hint {
+  font-size: 10px;
+  margin-inline: 6px 0;
+}
+.rail .rail-settings svg { width: 16px; height: 16px; }
+@media (max-width: 650px) {
+  .obscure-command-trigger .obscure-key-hint { display: none; }
+}
+/* Keep Close reachable at the native minimum width, even at 150% UI scale.
+   History remains available by Alt+Left/Right; overflowed menu triggers can scroll. */
+@media (max-width: 670px) {
+  .topbar .history-nav { display: none; }
+  .topbar .menus {
+    flex: 0 1 auto;
+    min-width: 0;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+  .topbar .menu-slot { flex: none; }
+  .topbar .obscure-command-trigger {
+    flex: 0 0 27px;
+    justify-content: center;
+    padding-inline: 0;
+  }
+  .topbar .obscure-command-trigger > :is(span,kbd) { display: none; }
+}
