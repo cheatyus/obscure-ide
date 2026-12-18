@@ -3,109 +3,18 @@ from __future__ import annotations
 
 import argparse
 from dataclasses import dataclass
-from io import StringIO
-import json
-import keyword
 from pathlib import Path
-import re
 import sys
-import tempfile
 import tkinter as tk
 from tkinter import filedialog, font, messagebox, ttk
-import token
-import tokenize
 
-VERSION = "0.1.0"
-SOURCE_THEME = Path(__file__).resolve().parents[1] / "code-oss/extensions/theme-defaults/themes/dark_plus.json"
-FALLBACK = {
-    "editor.background": "#1e1e1e",
-    "editor.foreground": "#d4d4d4",
-    "editor.selectionBackground": "#264f78",
-    "editorLineNumber.foreground": "#858585",
-    "sideBar.background": "#252526",
-    "statusBar.background": "#007acc",
-    "statusBar.foreground": "#ffffff",
-    "tab.inactiveBackground": "#2d2d2d",
-    "tab.activeBackground": "#1e1e1e",
-}
-SYNTAX = {"comment": "#6a9955", "string": "#ce9178", "keyword": "#569cd6", "number": "#b5cea8"}
-_JSONC = re.compile(r'("(?:\\.|[^"\\])*")|(/\*.*?\*/|//[^\n]*)', re.S)
-_TRAILING_COMMA = re.compile(r'("(?:\\.|[^"\\])*")|,(?=\s*[}\]])')
+from file_io import detected_format, write_text
+from plugin_ui import PluginMenu
+from syntax import SYNTAX, python_tokens, source_kind, syntax_pattern
+from themes import FALLBACK, SOURCE_THEME, choose_theme, load_theme
+from workspace import PAGE, folder_page, in_workspace, linklike
 
-
-def load_theme(path: Path, seen: frozenset[Path] = frozenset()) -> dict[str, str]:
-    """Load VS Code's palette (including parent theme links), not its runtime."""
-    path = path.resolve()
-    if path in seen:
-        raise ValueError("Theme include cycle")
-    raw = path.read_text(encoding="utf-8-sig")
-    content = _JSONC.sub(lambda m: m[1] if m[1] else " ", raw)
-    data = json.loads(_TRAILING_COMMA.sub(lambda m: m[1] or "", content))
-    if not isinstance(data, dict):
-        raise ValueError("Expected a theme object")
-    include = data.get("include")
-    palette = load_theme(path.parent / include, seen | {path}) if isinstance(include, str) else {}
-    for key, value in data.get("colors", {}).items():
-        if isinstance(value, str) and re.fullmatch(r"#[\da-fA-F]{6}(?:[\da-fA-F]{2})?", value):
-            palette[key] = value[:7]  # Tk does not accept alpha.
-    return palette
-
-
-def choose_theme() -> tuple[dict[str, str], bool]:
-    try:
-        return {**FALLBACK, **load_theme(SOURCE_THEME)}, True
-    except (OSError, ValueError, TypeError, AttributeError):
-        return FALLBACK.copy(), False
-
-
-def detected_format(data: bytes) -> tuple[str, str, str]:
-    encoding = "utf-8-sig" if data.startswith(b"\xef\xbb\xbf") else "utf-8"
-    text = data.decode(encoding)
-    if "\0" in text:
-        raise ValueError("Arquivo binário não suportado.")
-    crlf = text.count("\r\n")
-    lf = text.count("\n") - crlf
-    cr = text.count("\r") - crlf
-    newline = "\r\n" if crlf > lf and crlf >= cr else "\r" if cr > lf else "\n"
-    return text.replace("\r\n", "\n").replace("\r", "\n"), encoding, newline
-
-
-def write_text(path: Path, text: str, encoding: str, newline: str) -> None:
-    """Stage the save beside the target so a failed write preserves the original."""
-    destination = path.resolve()
-    contents = text.replace("\n", newline).encode(encoding)
-    scratch: Path | None = None
-    try:
-        with tempfile.NamedTemporaryFile(prefix=".obscure-", dir=destination.parent, delete=False) as handle:
-            scratch = Path(handle.name)
-            handle.write(contents)
-        if destination.exists():
-            scratch.chmod(destination.stat().st_mode & 0o777)
-        scratch.replace(destination)
-    finally:
-        if scratch is not None:
-            scratch.unlink(missing_ok=True)
-
-
-def python_tokens(text: str):
-    try:
-        for entry in tokenize.generate_tokens(StringIO(text).readline):
-            tag = {tokenize.COMMENT: "comment", token.STRING: "string", token.NUMBER: "number"}.get(entry.type)
-            if entry.type == token.NAME and keyword.iskeyword(entry.string):
-                tag = "keyword"
-            if tag:
-                yield tag, entry.start, entry.end
-    except (tokenize.TokenError, SyntaxError):
-        pass
-
-
-GENERIC = re.compile(
-    r'(?P<comment>//[^\n]*|/\*[\s\S]*?\*/)|'
-    r'(?P<string>"(?:\\.|[^"\\\n])*"|\'(?:\\.|[^\'\\\n])*\'|`(?:\\.|[^`\\])*`)|'
-    r'(?P<keyword>\b(?:async|await|break|case|class|const|continue|default|else|enum|export|false|fn|for|function|if|impl|import|let|match|mod|mut|null|pub|return|struct|switch|trait|true|type|use|var|while)\b)|'
-    r'(?P<number>\b(?:0[xX][0-9A-Fa-f]+|\d+(?:\.\d+)?)\b)'
-)
-GENERIC_TYPES = {".js", ".jsx", ".ts", ".tsx", ".json", ".jsonc", ".rs", ".java", ".cs", ".c", ".cpp", ".h", ".go", ".rt"}
+VERSION = "0.2.0"
 
 
 @dataclass
@@ -124,6 +33,8 @@ class App:
     def __init__(self, root: tk.Tk):
         self.root = root
         self.colors, self.upstream = choose_theme()
+        self.plugins = PluginMenu(self)
+        self.colors.update(self.plugins.palette())
         self.docs: dict[str, Document] = {}
         root.title("Obscure Project")
         root.geometry("1050x680")
@@ -140,17 +51,51 @@ class App:
         style.configure("TNotebook.Tab", padding=(12, 6), background=self.colors["tab.inactiveBackground"], foreground=self.colors["editor.foreground"])
         style.map("TNotebook.Tab", background=[("selected", self.colors["tab.activeBackground"])])
         style.configure("Vertical.TScrollbar", background=self.colors["sideBar.background"], troughcolor=self.colors["editor.background"])
-        self.tabs = ttk.Notebook(root)
+        self.style = style
+        self.panes = ttk.Panedwindow(root, orient="horizontal")
+        self.panes.pack(fill="both", expand=True)
+        side = ttk.Frame(self.panes, width=220)
+        main = ttk.Frame(self.panes)
+        self.panes.add(side, weight=0)
+        self.panes.add(main, weight=1)
+        head = ttk.Frame(side)
+        head.pack(fill="x")
+        ttk.Label(head, text="EXPLORADOR", padding=(6,4)).pack(side="left")
+        ttk.Button(head, text="Abrir pasta", command=self.open_folder).pack(side="right")
+        style.configure("Obscure.Treeview", background=self.colors["sideBar.background"],
+                        fieldbackground=self.colors["sideBar.background"], foreground=self.colors["editor.foreground"])
+        self.tree = ttk.Treeview(side, style="Obscure.Treeview", show="tree", selectmode="browse")
+        self.tree.column("#0", width=210, stretch=True)
+        tree_scroll = ttk.Scrollbar(side, command=self.tree.yview)
+        tree_scroll.pack(side="right", fill="y")
+        self.tree.configure(yscrollcommand=tree_scroll.set)
+        self.tree.pack(fill="both", expand=True)
+        self.tree.bind("<<TreeviewOpen>>", self.expand_node)
+        self.tree.bind("<Double-1>", self.activate_node)
+        self.tree.bind("<Return>", self.activate_node)
+        self.workspace = None
+        self.nodes = {}
+        self.findbar = ttk.Frame(main)
+        ttk.Label(self.findbar, text="Localizar:").pack(side="left", padx=4)
+        self.query = tk.StringVar()
+        self.find_entry = ttk.Entry(self.findbar, textvariable=self.query)
+        self.find_entry.pack(side="left", fill="x", expand=True)
+        self.find_entry.bind("<Return>", lambda _e: (self.find_next(), "break")[1])
+        self.find_entry.bind("<Escape>", lambda _e: (self.hide_find(), "break")[1])
+        ttk.Button(self.findbar, text="Próxima", command=self.find_next).pack(side="left")
+        ttk.Button(self.findbar, text="Fechar", command=self.hide_find).pack(side="left")
+        self.tabs = ttk.Notebook(main)
         self.tabs.pack(fill="both", expand=True)
         self.tabs.bind("<<NotebookTabChanged>>", self.on_tab)
         self.tabs.bind("<Button-2>", self.middle_close)
         self.status = tk.StringVar()
         tk.Label(root, textvariable=self.status, anchor="e", padx=10, pady=3, background=self.colors["statusBar.background"], foreground=self.colors["statusBar.foreground"]).pack(fill="x")
-        menu = tk.Menu(root)
+        menu = self.menu = tk.Menu(root)
         filemenu = tk.Menu(menu, tearoff=False)
         actions = (
             ("Novo arquivo", "Ctrl+N", "<Control-n>", self.new),
             ("Abrir…", "Ctrl+O", "<Control-o>", self.open),
+            ("Abrir pasta…", "Ctrl+Shift+O", "<Control-Shift-O>", self.open_folder),
             ("Salvar", "Ctrl+S", "<Control-s>", self.save),
             ("Salvar como…", "Ctrl+Shift+S", "<Control-Shift-S>", self.save_as),
             ("Fechar aba", "Ctrl+W", "<Control-w>", self.close),
@@ -160,7 +105,110 @@ class App:
             filemenu.add_command(label=label, accelerator=shortcut, command=action)
             root.bind(binding, lambda _event, action=action: (action(), "break")[1])
         menu.add_cascade(label="Arquivo", menu=filemenu)
+        editmenu = tk.Menu(menu, tearoff=False)
+        editmenu.add_command(label="Localizar…", accelerator="Ctrl+F", command=self.show_find)
+        editmenu.add_command(label="Localizar próxima", accelerator="F3", command=self.find_next)
+        menu.add_cascade(label="Editar", menu=editmenu)
+        root.bind("<Control-f>", lambda _e: (self.show_find(), "break")[1])
+        root.bind("<F3>", lambda _e: (self.find_next(), "break")[1])
+        self.plugins.attach(menu)
         root.config(menu=menu)
+
+    def show_find(self):
+        if not self.current():
+            return
+        self.findbar.pack(before=self.tabs, fill="x")
+        self.find_entry.focus_set()
+        self.find_entry.selection_range(0, "end")
+
+    def hide_find(self):
+        self.findbar.pack_forget()
+        if self.current():
+            self.current().editor.focus_set()
+
+    def find_next(self):
+        doc, query = self.current(), self.query.get()
+        if not doc or not query:
+            self.show_find()
+            return False
+        text = doc.editor
+        start = str(text.tag_ranges("sel")[-1]) if text.tag_ranges("sel") else text.index("insert")
+        end = "end-1c"
+        index = text.search(query, start, stopindex=end, exact=True, nocase=True)
+        if not index:
+            index = text.search(query, "1.0", stopindex=end, exact=True, nocase=True)
+        if not index:
+            self.status.set("Nenhuma ocorrência encontrada.")
+            return False
+        finish = f"{index}+{len(query)} chars"
+        text.tag_remove("sel", "1.0", "end")
+        text.tag_add("sel", index, finish)
+        text.mark_set("insert", finish)
+        text.see(index)
+        return True
+
+    def open_folder(self, path=None):
+        if path is None:
+            name = filedialog.askdirectory(parent=self.root, title="Abrir pasta")
+            if not name:
+                return
+            path = Path(name)
+        try:
+            if linklike(path):
+                raise ValueError("Escolha a pasta original, não um link.")
+            folder = path.resolve(strict=True)
+            if not folder.is_dir():
+                raise ValueError("Selecione uma pasta.")
+        except (OSError, ValueError, RuntimeError) as exc:
+            messagebox.showerror("Não foi possível abrir a pasta", str(exc), parent=self.root)
+            return
+        self.workspace = folder
+        for child in self.tree.get_children():
+            self.tree.delete(child)
+        self.nodes.clear()
+        node = self.tree.insert("", "end", text=folder.name or str(folder), open=True)
+        self.nodes[node] = ("dir", folder, 0)
+        self.load_branch(node, folder)
+
+    def load_branch(self, node, path, offset=0):
+        try:
+            rows, more = folder_page(path, self.workspace, offset)
+        except (OSError, ValueError) as exc:
+            self.status.set(f"Não foi possível listar: {exc}")
+            return
+        for kind, child in rows:
+            new = self.tree.insert(node, "end", text=child.name + (" ↗" if kind == "link" else ""))
+            self.nodes[new] = (kind, child, 0)
+            if kind == "dir":
+                self.tree.insert(new, "end", text="…", tags=("pending",))
+        if more:
+            new = self.tree.insert(node, "end", text="Mostrar mais…")
+            self.nodes[new] = ("more", path, offset + PAGE)
+
+    def expand_node(self, _event=None):
+        node = self.tree.focus()
+        children = self.tree.get_children(node)
+        if children and "pending" in self.tree.item(children[0], "tags"):
+            self.tree.delete(children[0])
+            self.load_branch(node, self.nodes[node][1])
+
+    def activate_node(self, event):
+        node = self.tree.identify_row(event.y) if getattr(event, "num", None) == 1 else self.tree.focus()
+        if node not in self.nodes:
+            return
+        kind, path, offset = self.nodes[node]
+        if kind == "dir":
+            return
+        if kind == "more":
+            parent = self.tree.parent(node)
+            self.nodes.pop(node)
+            self.tree.delete(node)
+            self.load_branch(parent, path, offset)
+        elif kind == "file" and in_workspace(path, self.workspace):
+            self.new(path)
+        elif kind == "link":
+            self.status.set("Link não seguido pelo explorador.")
+        return "break"
 
     def current(self) -> Document | None:
         return self.docs.get(self.tabs.select())
@@ -255,8 +303,8 @@ class App:
         if extension in (".py", ".pyw"):
             for tag, start, end in python_tokens(text):
                 editor.tag_add(tag, f"{start[0]}.{start[1]}", f"{end[0]}.{end[1]}")
-        elif extension in GENERIC_TYPES:
-            for match in GENERIC.finditer(text):
+        elif (pattern := syntax_pattern(doc.path)) is not None:
+            for match in pattern.finditer(text):
                 editor.tag_add(match.lastgroup, f"1.0+{match.start()} chars", f"1.0+{match.end()} chars")
 
     @staticmethod
@@ -274,7 +322,7 @@ class App:
         if doc:
             row, col = doc.editor.index("insert").split(".")
             kind = {"\n": "LF", "\r\n": "CRLF", "\r": "CR"}[doc.newline]
-            language = "Rattle    " if doc.path and doc.path.suffix.lower() == ".rt" else ""
+            language = source_kind(doc.path) + "    "
             self.status.set(f"Ln {row}, Col {int(col) + 1}    {language}{doc.encoding.upper()}    {kind}")
             self.root.title(f"{self.label(doc)} | Obscure Project")
         else:
@@ -351,6 +399,7 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Editor de código leve")
     parser.add_argument("--version", action="version", version=f"Obscure Project {VERSION}")
     parser.add_argument("--theme-status", action="store_true", help="Verificar a origem do tema sem abrir a janela")
+    parser.add_argument("--self-check", type=Path, metavar="RELATORIO", help="Verificar a interface e gravar um relatório de teste")
     parser.add_argument("files", nargs="*", type=Path)
     args = parser.parse_args(argv)
     if args.theme_status:
@@ -364,9 +413,22 @@ def main(argv: list[str] | None = None) -> int:
         return 1
     app = App(root)
     for path in args.files:
-        app.new(path)
+        if path.is_dir():
+            app.open_folder(path)
+        else:
+            app.new(path)
     if not app.docs:
         app.new()
+    if args.self_check is not None:
+        try:
+            root.update_idletasks()
+            root.update()
+            report = f"Obscure Project {VERSION}\nCode - OSS: {app.upstream}\nAbas: {len(app.tabs.tabs())}\n"
+            with args.self_check.open("x", encoding="utf-8") as stream:
+                stream.write(report)
+        finally:
+            root.destroy()
+        return 0 if app.upstream else 1
     root.mainloop()
     return 0
 

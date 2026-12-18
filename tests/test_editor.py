@@ -9,7 +9,8 @@ import tempfile
 import tkinter as tk
 import unittest
 
-from editor import App, FALLBACK, SOURCE_THEME, detected_format, load_theme, python_tokens, write_text
+from editor import (App, FALLBACK, SOURCE_THEME, detected_format, load_theme, python_tokens, write_text,
+                    folder_page, in_workspace, source_kind, syntax_pattern)
 
 
 class FileTests(unittest.TestCase):
@@ -60,15 +61,85 @@ class FileTests(unittest.TestCase):
         tokens = list(python_tokens('return "# not a comment"  # comment\n'))
         self.assertEqual([item[0] for item in tokens], ["keyword", "string", "comment"])
 
+    def test_language_names_and_syntax(self):
+        for filename, name, source, token in (("README", "Markdown", "# Olá", "keyword"),
+                ("notes.md", "Markdown", "`foo`", "string"),
+                ("doc.xml", "XML", "<root/>", "keyword"),
+                ("info.json", "JSON", "true", "keyword"),
+                ("app.js", "JavaScript", "const n = 2", "keyword")):
+            with self.subTest(filename=filename):
+                path = Path(filename)
+                self.assertEqual(source_kind(path), name)
+                self.assertIn(token, [m.lastgroup for m in syntax_pattern(path).finditer(source)])
+        self.assertIsNone(syntax_pattern(Path("generic.unknown")))
+
+    def test_pages_only_cover_requested_directory(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp).resolve()
+            sub = root / "src"
+            sub.mkdir()
+            (sub / "not-indexed.txt").touch()
+            for name in ("one", "two", "three", "four"):
+                (root / name).touch()
+            first, more = folder_page(root, root, limit=3)
+            second, after = folder_page(root, root, offset=3, limit=3)
+            self.assertTrue(more)
+            self.assertFalse(after)
+            self.assertEqual({p.name for _,p in first+second}, {"src", "one", "two", "three", "four"})
+            self.assertFalse(in_workspace(root.parent, root))
+            with self.assertRaises(ValueError):
+                folder_page(root.parent, root)
+
+    def test_symlinks_are_listed_but_not_followed(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp).resolve()
+            external = root / "other"
+            external.mkdir()
+            workspace = root / "project"
+            workspace.mkdir()
+            link = workspace / "alias"
+            try:
+                link.symlink_to(external, target_is_directory=True)
+            except OSError:
+                self.skipTest("OS does not permit creating symlinks")
+            self.assertEqual(folder_page(workspace, workspace)[0], [("link", link)])
+            self.assertFalse(in_workspace(link, workspace))
+            with self.assertRaises(ValueError):
+                folder_page(link, workspace)
+
     def test_command_entrypoint(self):
-        entrypoint = Path(__file__).with_name("editor.py")
+        entrypoint = Path(__file__).resolve().parents[1] / "app" / "editor.py"
         result = subprocess.run([sys.executable, str(entrypoint), "--version"],
                                 capture_output=True, text=True, check=True)
-        self.assertEqual(result.stdout.strip(), "Obscure Project 0.1.0")
+        self.assertEqual(result.stdout.strip(), "Obscure Project 0.2.0")
 
 
 @unittest.skipUnless(os.environ.get("DISPLAY") or sys.platform in {"win32", "darwin"}, "GUI display not available")
 class GuiTests(unittest.TestCase):
+    def test_explorer_and_find(self):
+        with tempfile.TemporaryDirectory() as temp:
+            folder = Path(temp).resolve()
+            (folder / "sub").mkdir()
+            source = folder / "sub" / "README.md"
+            source.write_text("# Find test\nword WORD", encoding="utf-8")
+            root = tk.Tk()
+            self.addCleanup(root.destroy)
+            app = App(root)
+            app.open_folder(folder)
+            node = app.tree.get_children(app.tree.get_children("")[0])[0]
+            self.assertEqual(app.tree.item(node, "text"), "sub")
+            self.assertEqual(app.tree.item(app.tree.get_children(node)[0], "text"), "…")
+            app.tree.focus(node)
+            app.expand_node()
+            child = app.tree.get_children(node)[0]
+            self.assertEqual(app.tree.item(child, "text"), "README.md")
+            doc = app.new(source)
+            app.query.set("word")
+            self.assertTrue(app.find_next())
+            self.assertEqual(str(doc.editor.tag_ranges("sel")[0]), "2.0")
+            self.assertTrue(app.find_next())
+            self.assertEqual(str(doc.editor.tag_ranges("sel")[0]), "2.5")
+
     def test_multi_file_edit_save_and_highlight(self):
         with tempfile.TemporaryDirectory() as temp:
             a = Path(temp) / "main.py"

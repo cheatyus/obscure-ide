@@ -1,19 +1,20 @@
 @echo off
 setlocal
 pushd "%~dp0"
-where py >nul 2>&1
-if not errorlevel 1 (
-  py -3 app\editor.py %*
-) else (
-  where python >nul 2>&1
-  if errorlevel 1 (
-    echo Instale o Python 3 com Tcl/Tk antes de abrir o Obscure.
-    popd
-    pause
-    exit /b 1
-  )
-  python app\editor.py %*
-)
+py -3 -B -c "import tkinter" >nul 2>&1
+if not errorlevel 1 goto usepy
+python -B -c "import tkinter" >nul 2>&1
+if not errorlevel 1 goto usepython
+echo Nao encontrei um Python 3 com Tcl/Tk. Revise a instalacao e o PATH.
+popd
+pause
+exit /b 1
+:usepy
+py -3 -B app\editor.py %*
+goto finished
+:usepython
+python -B app\editor.py %*
+:finished
 set "obscure_exit=%errorlevel%"
 popd
 if not "%obscure_exit%"=="0" pause

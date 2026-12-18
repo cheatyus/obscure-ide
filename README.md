@@ -1,28 +1,34 @@
-# Obscure Project
+# Obscure Project 0.2
 
-Protótipo de editor de código em Python com Tk, sem Electron. A interface e o editor são uma implementação nova, não um fork completo do VS Code. O primeiro componente que vem do **Code - OSS** é o tema Dark+, incluído com sua licença original.
+Editor de código em Python com Tk, sem Electron. Tem abas, explorador de pastas com carregamento sob demanda, busca local, edição e salvamento de arquivos de texto e a paleta Dark+ oficial do Code - OSS.
 
-## Rodar no Windows
+## Usar no Windows
 
-1. Extraia a pasta `Obscure Project` na Área de Trabalho.
-2. Use uma instalação do Python 3 que inclua Tcl/Tk. Para checar: `py -3 -m tkinter` deve abrir uma janela de teste.
-3. Abra `Abrir Obscure.cmd` ou execute `py -3 app\editor.py` na pasta do projeto.
+- Com Python 3 e Tcl/Tk já instalados, abra **Abrir Obscure.cmd**.
+- Se o executável estiver incluído, abra **dist\Obscure\Obscure.exe**. Mantenha a pasta inteira de distribuição junto do executável.
+- **Ctrl+Shift+O** abre uma pasta no explorador. Expanda pastas e dê dois cliques em um arquivo. **Ctrl+F** busca no arquivo atual e **F3** avança.
+- O editor abre arquivos de texto mesmo que a extensão seja desconhecida. O destaque é básico e só se aplica a formatos reconhecidos, como Markdown/README, XML, JSON, JavaScript e Python. Binários e codificações sem suporte são recusados em vez de serem alterados.
 
-## Fonte original
+## Extensões
 
-O tema vem da extensão `extensions/theme-defaults` do [Code - OSS](https://github.com/microsoft/vscode), commit `0ca9a840038e2bf4805f87f38b7dcf47fe2f4147`. Este pacote inclui somente os arquivos upstream necessários para o tema. A licença MIT da Microsoft acompanha esses arquivos em `code-oss/LICENSE.txt`.
+No menu **Extensões**, importe um arquivo VSIX que contribua com temas ou snippets, ou um pacote nativo .obscure-plugin. Escolha um tema e reabra o app para aplicá-lo. Use **Inserir snippet** para colocar o texto no arquivo atual. Campos dinâmicos e tabstops do VS Code não são expandidos. **Exportar extensão** gera um pacote só dos dados reconhecidos; não copia o VSIX original.
 
-O checkout inteiro da fonte não é necessário para rodar. Quem quiser consultar o repositório completo pode clonar em outra pasta, por exemplo:
+A importação lê apenas dados do pacote. Não executa código do VSIX e não suporta plugins do Codex, servidor de linguagem, depurador, terminal, Marketplace nem a API de extensões do VS Code. Se um VSIX contiver código junto com um tema, somente os dados do tema/snippets serão importados.
 
-```powershell
-git clone https://github.com/microsoft/vscode.git code-oss-upstream
-git -C code-oss-upstream checkout 0ca9a840038e2bf4805f87f38b7dcf47fe2f4147
-```
+## Organização do fonte
 
-## O que ainda não é
+- **app/**: interface do editor, acesso a arquivos, sintaxe, explorador, temas e extensões em módulos separados.
+- **tests/**: testes automatizados de arquivos, busca, explorador e plugins.
+- **tools/**: empacotamento opcional para Windows.
+- **code-oss/**: arquivos originais da paleta Dark+ e respectiva licença MIT. Fonte oficial: https://github.com/microsoft/vscode/tree/0ca9a840038e2bf4805f87f38b7dcf47fe2f4147/extensions/theme-defaults
+- **dist/**: build local, quando gerada. Não é necessária para editar o fonte.
 
-Não inclui o runtime de extensões, o Marketplace, o terminal integrado nem o depurador do VS Code. A meta é abrir rápido e consumir menos memória, mas ainda não há medições comparativas no Windows. Para medir, use o mesmo projeto em ambos os editores, desative extensões no VS Code e compare a mediana de cinco inicializações e o uso de memória em repouso.
+## Desenvolver e empacotar
 
-## Rattle (experimental)
+No PowerShell, dentro da pasta do projeto:
 
-O [Rattle](https://github.com/anthropics/rattle) é uma linguagem parecida com Rust e voltada à verificação formal. Não é dependência deste editor. Arquivos `.rt` podem ser abertos e editados com realce básico de sintaxe, mas o pacote não inclui compilação, verificação nem execução. As [instruções oficiais](https://github.com/anthropics/rattle/blob/main/rattle/README.md) descrevem apenas Linux x86-64 e informam que compilar a ferramenta do zero requer 32 GiB de RAM.
+    $env:PYTHONPATH = "app"
+    python -B -m unittest discover -s tests
+    powershell -NoProfile -File .\tools\build-windows.ps1
+
+O empacotador instala o PyInstaller somente em um ambiente isolado **.build-venv/** para gerar o executável. Não é necessário para rodar pelo atalho Python. Não inclui Rattle, Electron ou indexadores em segundo plano. A comparação de velocidade e memória com VS Code/Sublime depende de medir no mesmo PC, com os mesmos arquivos.
