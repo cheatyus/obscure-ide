@@ -1,0 +1,26 @@
+.explorer-root-header {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  padding-inline-end: 6px;
+}
+.explorer-root-header > .tree-item {
+  flex: 1;
+  min-width: 0;
+}
+.explorer-order-grip {
+  flex: 0 0 21px;
+  min-width: 21px;
+  height: 22px;
+  border-radius: 4px;
+  color: var(--muted);
+  cursor: grab;
+  touch-action: none;
+}
+.explorer-order-grip:is(:hover,:focus-visible) {
+  background: var(--hover);
+  color: var(--text);
+}
+.explorer-order-grip:active { cursor: grabbing; }
+[data-explorer-order-drop="before"] { box-shadow: inset 0 2px var(--accent); }
+[data-explorer-order-drop="after"] { box-shadow: inset 0 -2px var(--accent); }

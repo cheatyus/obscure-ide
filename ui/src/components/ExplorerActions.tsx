@@ -110,21 +110,24 @@ export function ExplorerSectionBox({
   toggle,
   children,
   extra,
+  order,
 }: {
   section: ExplorerSection;
   open: boolean;
   toggle: () => void;
   children: ReactNode;
   extra?: ReactNode;
+  order?: {attrs: Record<string, string | undefined>; grip: ReactNode};
 }) {
   return (
     <div className="explorer-section">
-      <div className="explorer-section-header">
+      <div className="explorer-section-header" {...order?.attrs}>
         <button type="button" aria-expanded={open} onClick={toggle}>
           {open ? <ChevronDown size={13} /> : <ChevronRight size={13} />}
           <span>{sections[section]}</span>
         </button>
         {extra}
+        {order?.grip}
       </div>
       {open && children}
     </div>

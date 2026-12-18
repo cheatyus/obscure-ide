@@ -12,9 +12,12 @@ import tempfile
 
 CAP = 64 * 1024
 DEFAULT_PROFILE = "Padrão"
+EXPLORER_SECTIONS = ("editors", "folders", "outline", "timeline", "npm", "chat")
+EXPLORER_DIGEST = re.compile(r"[0-9a-f]{24}")
 DEFAULT_SETTINGS = dict(density="compact", fontSize=13, uiZoom=100, autoSave=False,
                         primarySidebar=True, secondarySidebar=False, panel=False, theme="builtin",
-                        terminalDefaultProfile="cmd", minimap=True)
+                        terminalDefaultProfile="cmd", minimap=True,
+                        explorerSections=list(EXPLORER_SECTIONS), explorerRoots={})
 DEFAULT_BINDINGS = dict(newFile="Ctrl+N", openFile="Ctrl+O", openFolder="Ctrl+Shift+O",
                         save="Ctrl+S", saveAs="Ctrl+Shift+S", closeEditor="Ctrl+W",
                         palette="Ctrl+Shift+P", primarySidebar="Ctrl+B", panel="Ctrl+J", settings="Ctrl+,")
@@ -23,7 +26,7 @@ DENIED_NAMES = {"__proto__", "constructor", "prototype"}
 
 def defaults():
     return {"version": 1, "revision": 0, "activeProfile": DEFAULT_PROFILE,
-            "profiles": {DEFAULT_PROFILE: {"settings": DEFAULT_SETTINGS.copy(), "bindings": DEFAULT_BINDINGS.copy()}}}
+            "profiles": {DEFAULT_PROFILE: {"settings": copy.deepcopy(DEFAULT_SETTINGS), "bindings": DEFAULT_BINDINGS.copy()}}}
 
 
 def valid_name(name):
@@ -46,7 +49,7 @@ def validate(data):
         settings, bindings = profile.get("settings", {}), profile.get("bindings", {})
         if not isinstance(settings, dict) or not isinstance(bindings, dict):
             raise ValueError("Preferências inválidas.")
-        s, b = DEFAULT_SETTINGS.copy(), DEFAULT_BINDINGS.copy()
+        s, b = copy.deepcopy(DEFAULT_SETTINGS), DEFAULT_BINDINGS.copy()
         for k in s.keys() & settings.keys():
             v = settings[k]
             if k == "density":
@@ -56,6 +59,18 @@ def validate(data):
                 valid = type(v) is int and low <= v <= high
             elif k == "terminalDefaultProfile":
                 valid = v in ("cmd", "powershell", "python", "node")
+            elif k == "explorerSections":
+                valid = (isinstance(v, list) and len(v) <= len(EXPLORER_SECTIONS)
+                         and all(x in EXPLORER_SECTIONS for x in v) and len(set(v)) == len(v))
+                if valid:
+                    v = v + [x for x in EXPLORER_SECTIONS if x not in v]
+            elif k == "explorerRoots":
+                def hex_id(x):
+                    return isinstance(x, str) and EXPLORER_DIGEST.fullmatch(x) is not None
+                valid = (isinstance(v, dict) and len(v) <= 4
+                         and all(hex_id(scope) and isinstance(order, list) and len(order) <= 16
+                                 and all(hex_id(item) for item in order)
+                                 and len(set(order)) == len(order) for scope, order in v.items()))
             elif k == "theme":
                 valid = isinstance(v, str) and 1 <= len(v) <= 200 and v.isprintable()
             else:

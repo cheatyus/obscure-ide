@@ -84,6 +84,7 @@ import { Welcome } from "./components/Welcome";
 import { fileCommands } from "./components/FileMenu";
 import { ContextMenu, type MenuAction } from "./components/ContextMenu";
 import { useWorkspaceState } from "./workspace-state";
+import { useExplorerOrder } from "./components/ExplorerOrder";
 import { isTerminalProfile, matchCommand, usePreferences } from "./prefs";
 import { PreferencesPanel } from "./PreferencesPanel";
 import { BottomPanel, type BottomPanelTab } from "./components/BottomPanel";
@@ -238,6 +239,7 @@ export function App() {
       new Set<ExplorerSection>(),
     );
   const [collapsedRoots, setCollapsedRoots] = useState(new Set<string>());
+  const explorerOrder = useExplorerOrder(prefs, roots, sectionSet, (text) => notify(text));
   const [workspaceDialog, setWorkspaceDialog] = useState<
     null | "recent" | "revert"
   >(null);
@@ -2237,8 +2239,14 @@ export function App() {
             </div>
             {panel === "explorer" ? (
               <div className="explorer-content">
-                {sectionSet.has("editors") && (
+                {explorerOrder.visibleSections.map((section) => {
+                  const order = {attrs: explorerOrder.attrs("section", section),
+                                 grip: explorerOrder.grip("section", section, sections[section])};
+                  switch (section) {
+                    case "editors": return (
                   <ExplorerSectionBox
+                    key={section}
+                    order={order}
                     section="editors"
                     open={!collapsedSections.has("editors")}
                     toggle={() => toggleSection("editors")}
@@ -2259,9 +2267,11 @@ export function App() {
                       close={requestClose}
                     />
                   </ExplorerSectionBox>
-                )}
-                {sectionSet.has("folders") && (
+                    );
+                    case "folders": return (
                   <ExplorerSectionBox
+                    key={section}
+                    order={order}
                     section="folders"
                     open={!collapsedSections.has("folders")}
                     toggle={() => toggleSection("folders")}
@@ -2280,13 +2290,16 @@ export function App() {
                         {project.name}
                       </p>
                     )}
-                    {roots.length ? (
+                    {explorerOrder.rootsPending && roots.length > 1 ? (
+                      <p className="explorer-hint" role="status">Carregando ordem das pastas…</p>
+                    ) : roots.length ? (
                       <div className="workspace-roots">
-                        {roots.map((root) => {
+                        {explorerOrder.roots.map((root) => {
                           const folder = asDirectory(root),
                             open = !collapsedRoots.has(root.id);
                           return (
                             <div className="workspace-root-row" key={root.id}>
+                              <div className="explorer-root-header" {...explorerOrder.attrs("root", root.id)}>
                               <button
                                 className="tree-item"
                                 aria-expanded={open}
@@ -2325,6 +2338,8 @@ export function App() {
                                 />
                                 <span>{root.name}</span>
                               </button>
+                              {explorerOrder.grip("root", root.id, root.name)}
+                              </div>
                               {open && (
                                 <div
                                   className="tree"
@@ -2381,9 +2396,11 @@ export function App() {
                       </div>
                     )}
                   </ExplorerSectionBox>
-                )}
-                {sectionSet.has("outline") && (
+                    );
+                    case "outline": return (
                   <ExplorerSectionBox
+                    key={section}
+                    order={order}
                     section="outline"
                     open={!collapsedSections.has("outline")}
                     toggle={() => toggleSection("outline")}
@@ -2405,9 +2422,11 @@ export function App() {
                       )}
                     </div>
                   </ExplorerSectionBox>
-                )}
-                {sectionSet.has("timeline") && (
+                    );
+                    case "timeline": return (
                   <ExplorerSectionBox
+                    key={section}
+                    order={order}
                     section="timeline"
                     open={!collapsedSections.has("timeline")}
                     toggle={() => toggleSection("timeline")}
@@ -2431,9 +2450,11 @@ export function App() {
                   >
                     <TimelineList events={events} />
                   </ExplorerSectionBox>
-                )}
-                {sectionSet.has("npm") && (
+                    );
+                    case "npm": return (
                   <ExplorerSectionBox
+                    key={section}
+                    order={order}
                     section="npm"
                     open={!collapsedSections.has("npm")}
                     toggle={() => toggleSection("npm")}
@@ -2463,9 +2484,11 @@ export function App() {
                       )}
                     </div>
                   </ExplorerSectionBox>
-                )}
-                {sectionSet.has("chat") && (
+                    );
+                    case "chat": return (
                   <ExplorerSectionBox
+                    key={section}
+                    order={order}
                     section="chat"
                     open={!collapsedSections.has("chat")}
                     toggle={() => toggleSection("chat")}
@@ -2491,7 +2514,9 @@ export function App() {
                       ))}
                     </div>
                   </ExplorerSectionBox>
-                )}
+                    );
+                  }
+                })}
               </div>
             ) : (
               <div className="extensions">
