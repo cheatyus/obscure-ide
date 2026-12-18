@@ -1,0 +1,169 @@
+/* Scoped after the CodeMirror base theme; no typographic changes to the editor. */
+.cm-editor .cm-panel.cm-search.obscure-floating-find {
+  --find-line: #a99bb34d;
+  --find-control: #211f28;
+  --find-control-hover: #3c3449;
+  --find-secondary: #c7c0d1;
+  container-type: inline-size;
+  display: grid;
+  grid-auto-rows: max-content;
+  gap: 7px;
+  padding: 8px;
+  overflow: auto;
+  overscroll-behavior: contain;
+  border: 1px solid #a297b568;
+  background: #292631;
+  font: 450 12px/1.4 var(--font-sans);
+}
+.obscure-find-title,
+.obscure-find-row,
+.obscure-find-options,
+.obscure-find-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.obscure-find-options {
+  flex-wrap: wrap;
+  column-gap: 11px;
+  row-gap: 2px;
+}
+.obscure-find-actions {
+  flex: 0 0 202px;
+  flex-wrap: wrap;
+}
+.cm-editor .cm-panel.cm-search.obscure-floating-find :is(button, input, label) {
+  margin: 0;
+  font: inherit;
+  letter-spacing: normal;
+}
+.cm-editor .cm-panel.cm-search.obscure-floating-find .obscure-find-handle {
+  flex: 1;
+  min-width: 0;
+  width: auto;
+  height: 30px;
+  padding: 0 8px;
+  font-weight: 620;
+}
+.cm-editor .cm-panel.cm-search.obscure-floating-find .obscure-find-grip {
+  margin-right: 2px;
+}
+.cm-editor .cm-panel.cm-search.obscure-floating-find button[name="close"] {
+  position: relative;
+  inset: auto;
+  isolation: isolate;
+  flex: 0 0 30px;
+  width: 30px;
+  height: 30px;
+  border: 1px solid var(--find-line);
+  border-radius: 5px;
+  background: #ffffff07;
+  color: var(--text);
+  font-size: 0;
+}
+.cm-editor .cm-panel.cm-search.obscure-floating-find button[name="close"]::before,
+.cm-editor .cm-panel.cm-search.obscure-floating-find button[name="close"]::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  width: 14px;
+  height: 2px;
+  margin: auto;
+  border-radius: 1px;
+  background: currentColor;
+  transform: rotate(45deg);
+}
+.cm-editor .cm-panel.cm-search.obscure-floating-find button[name="close"]::after {
+  transform: rotate(-45deg);
+}
+.cm-editor .cm-panel.cm-search.obscure-floating-find button[name="close"]:hover {
+  border-color: var(--accent-bold);
+  background: var(--find-control-hover);
+}
+.cm-editor .cm-panel.cm-search.obscure-floating-find .cm-textfield {
+  flex: 1 1 100px;
+  min-width: 0;
+  width: auto;
+  height: 30px;
+  padding: 4px 8px;
+  border: 1px solid var(--find-line);
+  border-radius: 5px;
+  background: var(--find-control);
+}
+.cm-editor .cm-panel.cm-search.obscure-floating-find .cm-textfield::placeholder {
+  color: #a8a0b5;
+  opacity: 1;
+}
+.cm-editor .cm-panel.cm-search.obscure-floating-find .cm-textfield:focus {
+  outline: 1px solid var(--accent);
+  outline-offset: -1px;
+}
+.cm-editor .cm-panel.cm-search.obscure-floating-find .cm-button {
+  min-height: 30px;
+  padding: 4px 8px;
+  border: 1px solid var(--find-line);
+  border-radius: 5px;
+  background: #ffffff08;
+  white-space: nowrap;
+}
+.cm-editor .cm-panel.cm-search.obscure-floating-find .cm-button:hover {
+  background: var(--find-control-hover);
+}
+.cm-editor .cm-panel.cm-search.obscure-floating-find label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 25px;
+  color: var(--find-secondary);
+  white-space: nowrap;
+  cursor: pointer;
+}
+.cm-editor .cm-panel.cm-search.obscure-floating-find input[type="checkbox"] {
+  appearance: none;
+  box-sizing: border-box;
+  display: grid;
+  place-content: center;
+  flex: 0 0 15px;
+  width: 15px;
+  height: 15px;
+  margin: 0;
+  border: 1px solid #93869f;
+  border-radius: 4px;
+  background: var(--find-control);
+  cursor: pointer;
+}
+.cm-editor .cm-panel.cm-search.obscure-floating-find input[type="checkbox"]:checked {
+  border-color: var(--accent);
+  background: var(--accent);
+}
+.cm-editor .cm-panel.cm-search.obscure-floating-find input[type="checkbox"]:checked::after {
+  width: 8px;
+  height: 4px;
+  border: solid #21172d;
+  border-width: 0 0 2px 2px;
+  content: "";
+  transform: translateY(-1px) rotate(-45deg);
+}
+@container (max-width: 320px) {
+  .obscure-find-row {
+    align-items: stretch;
+    flex-direction: column;
+  }
+  .obscure-find-actions,
+  .cm-editor .cm-panel.cm-search.obscure-floating-find .cm-textfield {
+    flex: none;
+  }
+}
+@media (forced-colors: active) {
+  .cm-editor .cm-panel.cm-search.obscure-floating-find input[type="checkbox"] {
+    appearance: auto;
+  }
+  .cm-editor .cm-panel.cm-search.obscure-floating-find button[name="close"] {
+    font-size: 18px;
+  }
+  .cm-editor .cm-panel.cm-search.obscure-floating-find button[name="close"]::before,
+  .cm-editor .cm-panel.cm-search.obscure-floating-find button[name="close"]::after {
+    content: none;
+  }
+}

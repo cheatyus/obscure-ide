@@ -114,7 +114,7 @@ function rid() {
     Math.random().toString(36).slice(2) + Date.now()
   );
 }
-const DISPLAY_VERSION = "0.4.3";
+const DISPLAY_VERSION = "0.4.4";
 export function App() {
   const [tabs, setTabs] = useState<Tab[]>([]),
     [active, setActive] = useState(""),
@@ -143,6 +143,14 @@ export function App() {
     [mutation, setMutation] = useState<Mutation | null>(null),
     [mutationBusy, setMutationBusy] = useState(false),
     [mutationError, setMutationError] = useState("");
+  useEffect(() => {
+    const onWindowState = (event: Event) => {
+      const state = (event as CustomEvent<{ maximized?: unknown }>).detail;
+      if (typeof state?.maximized === "boolean") setMaximized(state.maximized);
+    };
+    window.addEventListener("obscure-window-state", onWindowState);
+    return () => window.removeEventListener("obscure-window-state", onWindowState);
+  }, []);
   const history = useNavigation();
   const workspaceRef = useRef<Workspace | null>(null);
   workspaceRef.current = workspace;
@@ -875,8 +883,16 @@ export function App() {
           <kbd>Ctrl ⇧ P</kbd>
         </button>
         <div
-          className="window-drag-region pywebview-drag-region"
+          className="window-drag-region"
           aria-hidden="true"
+          onMouseDown={(event) => {
+            if (event.button !== 0 || event.target !== event.currentTarget || !ready)
+              return;
+            event.preventDefault();
+            run(async () => {
+              await result(bridge().begin_title_drag());
+            })();
+          }}
         />
         <WindowControls
           maximized={maximized}

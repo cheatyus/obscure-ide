@@ -11,6 +11,7 @@ import threading
 
 from file_actions import recoverable_move, rename_no_replace, validate_filename
 from file_io import detected_format, write_text
+from hex_search import find_bytes_in_file
 from plugins import export_plugin, load_plugin
 from preview import hex_page, image_preview
 from syntax import source_kind
@@ -194,6 +195,9 @@ class NativeFiles:
     def read_hex(self, handle, offset):
         return hex_page(self.entry(handle, "file").path, offset)
 
+    def find_bytes(self, handle, query, mode, offset, direction):
+        return find_bytes_in_file(self.entry(handle, "file").path, query, mode, offset, direction)
+
     def read_image(self, handle):
         return image_preview(self.entry(handle, "file").path)
 
@@ -293,6 +297,9 @@ class Api:
 
     def read_hex(self, id, offset=0):
         return self._reply(partial(self._native.read_hex, id, offset))
+
+    def find_bytes(self, id, query, mode, offset, direction):
+        return self._reply(partial(self._native.find_bytes, id, query, mode, offset, direction))
 
     def read_image(self, id):
         return self._reply(partial(self._native.read_image, id))

@@ -1,5 +1,6 @@
 import { searchPanelOpen } from "@codemirror/search";
 import { EditorView, ViewPlugin, type ViewUpdate } from "@codemirror/view";
+import "./find-panel.css";
 
 type Point = { x: number; y: number };
 type Drag = Point & { id: number; left: number; top: number };
@@ -8,7 +9,55 @@ const CENTER = 0.5;
 const INSET = 8;
 let position: Point = { x: CENTER, y: CENTER };
 
-// CodeMirror owns the query and search actions; this plugin only positions its panel.
+// Restyle the stock search controls without replacing their query or key handlers.
+function organizeFindPanel(panel: HTMLElement, handle: HTMLButtonElement) {
+  const doc = panel.ownerDocument;
+  const search = panel.querySelector<HTMLInputElement>('input[name="search"]');
+  const replace = panel.querySelector<HTMLInputElement>('input[name="replace"]');
+  const close = panel.querySelector<HTMLButtonElement>('button[name="close"]');
+  if (!search || !close) {
+    panel.prepend(handle);
+    return;
+  }
+  const active = doc.activeElement;
+  const focusedField = active === search ? search : active === replace ? replace : null;
+  const selection = focusedField && [focusedField.selectionStart, focusedField.selectionEnd] as const;
+  const options = Array.from(panel.querySelectorAll("label"));
+  const row = (className: string) => {
+    const wrapper = doc.createElement("div");
+    wrapper.className = "obscure-find-" + className;
+    return wrapper;
+  };
+  const controls = (input: HTMLInputElement, buttons: string[]) => {
+    const line = row("row");
+    const actions = row("actions");
+    for (const name of buttons) {
+      const button = panel.querySelector('button[name="' + name + '"]');
+      if (button) actions.append(button);
+    }
+    line.append(input, actions);
+    return line;
+  };
+
+  const title = row("title");
+  close.title = "Fechar busca (Esc)";
+  title.append(handle, close);
+  const settings = row("options");
+  settings.append(...options);
+  const query = controls(search, ["next", "prev", "select"]);
+  const replacement = replace ? controls(replace, ["replace", "replaceAll"]) : null;
+  panel.replaceChildren(title, query, settings, ...(replacement ? [replacement] : []));
+  panel.setAttribute("role", "search");
+  panel.setAttribute("aria-label", "Localizar e substituir no arquivo");
+  if (focusedField && selection) {
+    focusedField.focus({ preventScroll: true });
+    if (selection[0] !== null && selection[1] !== null) {
+      focusedField.setSelectionRange(selection[0], selection[1]);
+    }
+  }
+}
+
+// CodeMirror owns the query and search actions; this plugin decorates and positions its panel.
 export const floatingFindPanel = ViewPlugin.fromClass(
   class {
     private panel: HTMLElement | null = null;
@@ -55,7 +104,7 @@ export const floatingFindPanel = ViewPlugin.fromClass(
       grip.className = "obscure-find-grip";
       grip.setAttribute("aria-hidden", "true");
       handle.append(grip, "Localizar no arquivo");
-      panel.prepend(handle);
+      organizeFindPanel(panel, handle);
       // Feed the stock search query for mouse/touch paste and autofill too.
       panel.addEventListener("input", this.onInput);
       panel.classList.add("obscure-floating-find");

@@ -15,8 +15,9 @@ import time
 
 from assets import BundledUI, LocalFrontend, permitted_page
 from bridge import Api, NativeFiles
+from win_chrome import WinChrome
 
-VERSION = "0.4.3"
+VERSION = "0.4.4"
 ROOT = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parents[1]))
 
 
@@ -24,6 +25,7 @@ class Dialogs:
     def __init__(self, webview):
         self.webview = webview
         self.window = None
+        self.chrome = None
 
     def pick_folder(self):
         return self.window.create_file_dialog(self.webview.FileDialog.FOLDER) or ()
@@ -66,29 +68,44 @@ class Dialogs:
         return True
 
 
-def native_resize_border(window):
-    """Give a frameless WinForms window standard resize hit targets, without a caption."""
-    user32 = ctypes.WinDLL("user32", use_last_error=True)
-    handle = wintypes.HWND(int(window.native.Handle.ToInt64()))
-    get_style = user32.GetWindowLongW
-    get_style.argtypes = [wintypes.HWND, ctypes.c_int]
-    get_style.restype = ctypes.c_long
-    set_style = user32.SetWindowLongW
-    set_style.argtypes = [wintypes.HWND, ctypes.c_int, ctypes.c_long]
-    set_style.restype = ctypes.c_long
-    frame_changed = user32.SetWindowPos
-    frame_changed.argtypes = [wintypes.HWND, wintypes.HWND, ctypes.c_int, ctypes.c_int,
-                              ctypes.c_int, ctypes.c_int, wintypes.UINT]
-    frame_changed.restype = wintypes.BOOL
-    STYLE, CAPTION, SIZE, MAXIMIZE, MINIMIZE = -16, 0xC00000, 0x40000, 0x10000, 0x20000
-    style = get_style(handle, STYLE)
-    ctypes.set_last_error(0)
-    prior = set_style(handle, STYLE, (style | SIZE | MAXIMIZE | MINIMIZE) & ~CAPTION)
-    if (prior == 0 and ctypes.get_last_error()) or not frame_changed(handle, None, 0, 0, 0, 0, 0x37):
-        raise ctypes.WinError(ctypes.get_last_error())
+class ChromeApi(Api):
+    def begin_title_drag(self):
+        def start():
+            chrome = self._native.dialogs.chrome
+            if chrome is None:
+                raise RuntimeError("A área de arraste da janela não está disponível.")
+            return chrome.request_title_drag()
+        return self._reply(start)
 
 
-def wire_guard(window, ready):
+def inspect_work_area(window, chrome):
+    """Smoke test the real area of this isolated instance, without touching OS settings."""
+    if chrome is None:
+        return {"chrome": False, "resize": False, "workarea": False,
+                "normal_client": False, "restore_bounds": False}
+    normal = chrome.inspect()
+    window.maximize()
+    deadline = time.monotonic() + 2
+    maximum = chrome.inspect()
+    while time.monotonic() < deadline and (not maximum["maximized"] or maximum["client"] != maximum["work"]):
+        time.sleep(.05)
+        maximum = chrome.inspect()
+    window.restore()
+    deadline = time.monotonic() + 2
+    restored = chrome.inspect()
+    while time.monotonic() < deadline and restored["maximized"]:
+        time.sleep(.05)
+        restored = chrome.inspect()
+    return {"chrome": bool(window.frameless and not normal["caption"]),
+            "resize": bool(normal["resize"] and not normal["failed"]),
+            "workarea": bool(maximum["maximized"] and maximum["client"] == maximum["work"]
+                             and maximum["outer"] == maximum["work"]),
+            "normal_client": normal["client"] == normal["outer"],
+            "restore_bounds": not restored["maximized"] and restored["outer"] == normal["outer"],
+            "window_geometry": {"normal": normal, "maximized": maximum, "restored": restored}}
+
+
+def wire_guard(window, ready, dialogs):
     """Only the one local editor document may navigate in the bridge-enabled view."""
     def before_show():
         view = window.native.webview
@@ -104,13 +121,26 @@ def wire_guard(window, ready):
             # The external-drop setting may be unavailable before initialization;
             # NavigationStarting above still blocks any non-app destination.
             pass
+        chrome = WinChrome(int(window.native.Handle.ToInt64()))
+        dialogs.chrome = chrome  # Hold callback lifetime until WM_NCDESTROY.
         try:
-            native_resize_border(window)
+            chrome.install()
         except OSError:
-            # Keep the editor usable if the host refuses optional native resize borders.
-            pass
+            chrome.failed = True
+            # Keep the editor usable if Windows refuses the optional native resize hints.
         ready.set()
+
+    def report_max_state(maximized):
+        value = "true" if maximized else "false"
+        try:
+            window.run_js("window.dispatchEvent(new CustomEvent('obscure-window-state',"
+                          "{detail:{maximized:" + value + "}}))")
+        except Exception:
+            pass
+
     window.events.before_show += before_show
+    window.events.maximized += lambda: report_max_state(True)
+    window.events.restored += lambda: report_max_state(False)
 
 
 def main(argv=None):
@@ -150,7 +180,7 @@ def launch(opt):
     testdir = Path(scratch.name) if scratch else None
     preferences = testdir or Path(os.environ.get("LOCALAPPDATA", str(Path.home()))) / "ObscureProject"
     native = NativeFiles(dialogs, preferences)
-    bridge = Api(native, ready.is_set)
+    bridge = ChromeApi(native, ready.is_set)
     engine = LocalFrontend(BundledUI(ROOT / "ui" / "dist"))
     win = webview.create_window("Obscure Project", url=engine.url, js_api=bridge,
                                 width=1180, height=760, min_size=(580, 360),
@@ -159,7 +189,7 @@ def launch(opt):
                                 localization={"global.quitConfirmation":
                                   "Existem alterações não salvas. Deseja sair sem salvá-las?"})
     dialogs.window = win
-    wire_guard(win, ready)
+    wire_guard(win, ready, dialogs)
     result = {"ok":False, "version":VERSION, "renderer":"edgechromium"}
     choices = []
     for path in opt.files if not scratch else ():
@@ -188,6 +218,7 @@ def launch(opt):
             const theme=await api.builtin_theme();
             const doc=await api.read_file(%s);
             const bytes=await api.read_hex(%s);
+            const find=await api.find_bytes(%s,'23 20 4f 62','hex',0,'next');
             const image=await api.read_image(%s);
             const files=await api.list_folder(%s);
             const nested=files.ok && files.data.items.find(item=>item.name==='nested');
@@ -230,13 +261,14 @@ def launch(opt):
             window.obscureSmoke={bridge:!!theme.ok && !!theme.data['editor.background'],
               input:doc.ok && doc.data.text.startsWith('# Obscure smoke'),
               hex:bytes.ok && bytes.data.hex.startsWith('23204f62'),
+              hex_search:find.ok && find.data.offset===0 && find.data.length===4,
               image:decoded && image.data.width===1 && image.data.height===1,
               dotfiles:files.ok && files.data.items.some(file=>file.name==='.env'),
               markdown:Array.from(document.querySelectorAll('h1')).some(h=>h.textContent==='Obscure smoke'),
               fonts:fonts.every(Boolean), ancestry, rename, recovery,
               dom:document.querySelector('#root')?.childElementCount||0};
           } catch (err) {window.obscureSmoke={bridge:false,input:false,dom:0,error:String(err)}}
-        })();""" % (*[json.dumps(e["id"]) for e in (sample, sample, sample_image, sample_folder)], json.dumps(sample))
+        })();""" % (*[json.dumps(e["id"]) for e in (sample, sample, sample, sample_image, sample_folder)], json.dumps(sample))
 
     def await_ui():
         try:
@@ -255,18 +287,13 @@ def launch(opt):
                     details = win.run_js("window.obscureSmoke || null")
                     if isinstance(details, dict):
                         result.update(details)
-                        hwnd = wintypes.HWND(int(win.native.Handle.ToInt64()))
-                        get_style = ctypes.WinDLL("user32").GetWindowLongW
-                        get_style.argtypes = [wintypes.HWND, ctypes.c_int]
-                        get_style.restype = ctypes.c_long
-                        style = get_style(hwnd, -16)
-                        result["chrome"] = bool(win.frameless and not style & 0xC00000)
-                        result["resize"] = bool(style & 0x40000)
+                        result.update(inspect_work_area(win, dialogs.chrome))
                         restored = list((testdir / "Recovery").glob("*/files/changed.txt"))
                         result["recovery"] = bool(details.get("recovery") and len(restored) == 1
                                                    and restored[0].read_text("utf-8") == "safe synthetic fixture")
-                        result["ok"] = all(result.get(x) for x in ("dom", "bridge", "input", "hex", "image", "dotfiles",
-                                                                  "markdown", "fonts", "ancestry", "rename", "recovery", "chrome", "resize"))
+                        result["ok"] = all(result.get(x) for x in ("dom", "bridge", "input", "hex", "hex_search", "image", "dotfiles",
+                                                                  "markdown", "fonts", "ancestry", "rename", "recovery", "chrome", "resize",
+                                                                  "workarea", "normal_client", "restore_bounds"))
                         if not result["ok"] and "error" not in result:
                             result["error"] = "Uma ou mais verificações da janela WebView2 falharam."
                         break

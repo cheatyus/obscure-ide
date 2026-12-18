@@ -41,6 +41,12 @@ export interface HexPage {
   hex: string;
   next_offset: number | null;
 }
+export interface HexSearch {
+  offset: number | null;
+  length: number;
+  next_offset: number | null;
+  scanned: number;
+}
 export interface ImageRead {
   mime: "image/png";
   base64: string;
@@ -64,11 +70,13 @@ interface Api {
   choose_files(): Promise<Reply<Entry[]>>;
   read_file(id: string): Promise<Reply<Read>>;
   read_hex(id: string, offset: number): Promise<Reply<HexPage>>;
+  find_bytes(id: string, query: string, mode: "text" | "hex", offset: number, direction: "next" | "prev"): Promise<Reply<HexSearch>>;
   read_image(id: string): Promise<Reply<ImageRead>>;
   rename_entry(id: string, name: string): Promise<Reply<Entry>>;
   trash_entry(id: string): Promise<Reply<{ trashed: true }>>;
   minimize_window(): Promise<Reply<boolean>>;
   toggle_maximize(): Promise<Reply<{ maximized: boolean }>>;
+  begin_title_drag(): Promise<Reply<boolean>>;
   close_window(): Promise<Reply<boolean>>;
   save_file(id: string, text: string): Promise<Reply<Folder>>;
   save_as(name: string, text: string): Promise<Reply<Folder | null>>;

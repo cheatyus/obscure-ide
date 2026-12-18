@@ -1,4 +1,4 @@
-# Obscure Project 0.4.3 — WebView2
+# Obscure Project 0.4.4 — WebView2
 
 A interface desktop é feita com React, TypeScript e Tailwind, compilada pelo Vite. No Windows, o pywebview abre a interface local no WebView2. O app final não roda Node/Vite em segundo plano, não baixa scripts de CDN e não leva Electron. O WebView2 Runtime é um requisito do Windows.
 
@@ -45,3 +45,9 @@ Use os botões voltar/avançar ou Alt+setas para navegar entre arquivos. O camin
 Ctrl+F abre e fecha a busca do arquivo. Arraste a alça do painel flutuante para reposicionar a busca, ou feche com Esc. O topo tem uma única barra integrada, com os controles de janela do Obscure.
 
 O clique direito nos arquivos do projeto oferece renomear e mover para recuperação. O app não exclui permanentemente: guarda a cópia e um manifesto da origem em %LOCALAPPDATA%\ObscureProject\Recovery. Se não puder mover com segurança, mantém o original. Salve ou feche os arquivos com alterações antes de mover ou renomear a pasta que os contém.
+
+### Procurar no hexadecimal
+
+No painel Hex, escolha **Hex** para buscar pares de dígitos (por exemplo 4D 5A ou 00 FF) ou **Texto UTF-8** para buscar a sequência literal de bytes de um texto. Use anterior/próxima para navegar. O painel mostra o endereço, a grade de bytes e a coluna ASCII com destaque sincronizado. O comando **Ir para endereço** aceita decimal ou hexadecimal no modo indicado. A pesquisa trabalha em blocos e o painel não altera o arquivo.
+
+Em janela maximizada, a área de arraste do cabeçalho restaura o tamanho normal. Maximizar respeita a área útil do monitor e mantém a barra de tarefas visível.

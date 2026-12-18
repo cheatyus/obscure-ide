@@ -24,7 +24,7 @@ _PASSES = ((0, 0, 8, 8), (4, 0, 8, 8), (0, 4, 4, 8), (2, 0, 4, 4),
 
 
 @contextmanager
-def _open_regular(path):
+def open_regular_readonly(path):
     flags = os.O_RDONLY | getattr(os, "O_BINARY", 0) | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
     with os.fdopen(os.open(path, flags), "rb") as handle:
         st = os.fstat(handle.fileno())
@@ -36,7 +36,7 @@ def _open_regular(path):
 def hex_page(path, offset):
     if type(offset) is not int or not 0 <= offset <= (1 << 53) - 1:
         raise ValueError("Posição inválida para a visualização hexadecimal.")
-    with _open_regular(path) as (file, size):
+    with open_regular_readonly(path) as (file, size):
         if offset > size:
             raise ValueError("Posição fora do arquivo.")
         file.seek(offset)
@@ -133,7 +133,7 @@ def validated_png(raw):
 
 
 def image_preview(path):
-    with _open_regular(path) as (file, size):
+    with open_regular_readonly(path) as (file, size):
         if size > IMAGE_LIMIT:
             raise ValueError("A prévia PNG aceita arquivos até 6 MiB. Use Hex para ver os bytes.")
         raw = file.read(IMAGE_LIMIT + 1)
