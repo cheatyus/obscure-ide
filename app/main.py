@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import argparse
+from base64 import b64decode
 import json
 import os
 from pathlib import Path
@@ -13,7 +14,7 @@ import time
 from assets import BundledUI, LocalFrontend, permitted_page
 from bridge import Api, NativeFiles
 
-VERSION = "0.4.0"
+VERSION = "0.4.1"
 ROOT = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parents[1]))
 
 
@@ -109,15 +110,37 @@ def main(argv=None):
         fixture = testdir / "sample.md"
         fixture.write_text("# Obscure smoke\n", encoding="utf-8")
         sample = native.grant(fixture)
+        dot = testdir / ".env"
+        dot.write_text("OBSCURE_FIXTURE=yes\n", encoding="utf-8")
+        image = testdir / "fixture.png"
+        image.write_bytes(b64decode(
+            "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4z9AAAAOBAYCirZaBAAAAAElFTkSuQmCC"
+        ))
+        sample_image = native.grant(image)
+        sample_folder = native.grant(testdir)
         jscheck = """(async()=>{
           try {
             const api=window.pywebview.api;
             const theme=await api.builtin_theme();
             const doc=await api.read_file(%s);
+            const bytes=await api.read_hex(%s);
+            const image=await api.read_image(%s);
+            const files=await api.list_folder(%s);
+            let decoded=false;
+            if (image.ok && image.data.mime==='image/png'){
+                const raster=new Image();
+                raster.src='data:image/png;base64,'+image.data.base64;
+                await raster.decode();
+                decoded=raster.naturalWidth===1 && raster.naturalHeight===1;
+            }
             window.obscureSmoke={bridge:!!theme.ok && !!theme.data['editor.background'],
-              input:doc.ok && doc.data.text.startsWith('# Obscure smoke'), dom:document.querySelector('#root')?.childElementCount||0};
+              input:doc.ok && doc.data.text.startsWith('# Obscure smoke'),
+              hex:bytes.ok && bytes.data.hex.startsWith('23204f62'),
+              image:decoded && image.data.width===1 && image.data.height===1,
+              dotfiles:files.ok && files.data.items.some(file=>file.name==='.env'),
+              dom:document.querySelector('#root')?.childElementCount||0};
           } catch (_e) {window.obscureSmoke={bridge:false,input:false,dom:0}}
-        })();""" % json.dumps(sample["id"])
+        })();""" % tuple(json.dumps(e["id"]) for e in (sample, sample, sample_image, sample_folder))
 
     def await_ui():
         try:
@@ -136,7 +159,7 @@ def main(argv=None):
                     details = win.run_js("window.obscureSmoke || null")
                     if isinstance(details, dict):
                         result.update(details)
-                        result["ok"] = bool(details.get("dom") and details.get("bridge") and details.get("input"))
+                        result["ok"] = all(details.get(x) for x in ("dom", "bridge", "input", "hex", "image", "dotfiles"))
                         break
                     time.sleep(.08)
         except Exception as exc:

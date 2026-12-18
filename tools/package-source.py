@@ -1,5 +1,6 @@
 """Generate and validate the source/bundled-frontend ZIP; excludes build caches."""
 from pathlib import Path
+import re
 import sys
 from zipfile import ZIP_DEFLATED, ZipFile
 
@@ -10,10 +11,11 @@ REQUIRED = ("app/main.py", "app/requirements.txt", "ui/package-lock.json", "ui/d
 
 
 def main() -> int:
-    output = Path(sys.argv[1]) if len(sys.argv) > 1 else ROOT.parent / "Obscure Project 0.4.0.zip"
     for file in REQUIRED:
         if not (ROOT / file).is_file():
             raise SystemExit(f"Faltando {file}")
+    version = re.search(r'^VERSION = "([0-9.]+)"$', (ROOT / "app/main.py").read_text(), re.M)[1]
+    output = Path(sys.argv[1]) if len(sys.argv) > 1 else ROOT.parent / f"Obscure Project {version}.zip"
     with ZipFile(output, "x", ZIP_DEFLATED) as archive:
         for source in sorted(ROOT.rglob("*")):
             rel = source.relative_to(ROOT)

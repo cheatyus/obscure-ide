@@ -1,0 +1,29 @@
+.markdown-divider{position:relative;z-index:2;flex:0 0 7px;cursor:col-resize;touch-action:none;user-select:none;background:var(--editor);outline:0}
+.markdown-divider::after{content:"";position:absolute;inset:0 3px;background:var(--line)}
+.markdown-divider:is(:hover,:focus-visible,.is-dragging)::after{inset:0 2px;background:var(--accent)}
+.md-preview.md-reader{border-left:none;min-height:0;overflow:hidden}
+.md-reader .preview-head{flex:0 0 auto}
+.md-preview.md-reader article{min-height:0;flex:1 1 auto;overflow:auto;overscroll-behavior:contain;padding:18px clamp(12px,2vw,28px) 36px;line-height:1.62;overflow-wrap:anywhere;user-select:text}
+.md-reader article>:first-child{margin-top:0}
+.md-reader article :is(h1,h2,h3,h4,h5,h6){font-weight:650;line-height:1.28;margin:1.25em 0 .52em;letter-spacing:-.02em}
+.md-reader article h1{font-size:1.8em;border-bottom:1px solid var(--line);padding-bottom:.28em}
+.md-reader article h2{font-size:1.45em;border-bottom:1px solid var(--line);padding-bottom:.2em}
+.md-reader article h3{font-size:1.22em}
+.md-reader article h4{font-size:1.05em}
+.md-reader article :is(h5,h6){font-size:.95em}
+.md-reader article :is(ul,ol){padding-left:1.6em;margin:.65em 0}
+.md-reader article ul{list-style:disc outside}
+.md-reader article ul ul{list-style:circle}
+.md-reader article ol{list-style:decimal outside}
+.md-reader article li> :is(ul,ol,p){margin:.15em 0}
+.md-reader article .task-list-item{list-style:none}
+.md-reader article input[type=checkbox]{appearance:auto;margin-right:.45em;accent-color:var(--accent)}
+.md-reader article pre{white-space:pre;overflow-x:auto;overflow-wrap:normal;max-width:100%;padding:.9em 1em;border:1px solid var(--line);border-radius:6px;margin:.85em 0}
+.md-reader article :not(pre)>code{padding:.08em .32em}
+.md-reader article pre code{background:none;padding:0}
+.md-reader article hr{border:0;border-top:1px solid var(--line);margin:1.3em 0}
+.md-reader article table{display:block;max-width:100%;overflow:auto;border-spacing:0;border-collapse:collapse;margin:.8em 0}
+.md-reader article :is(td,th){border:1px solid var(--line);padding:.30em .65em}
+.md-reader article th{background:color-mix(in srgb,var(--editor),var(--accent) 8%);font-weight:650}
+.md-reader article .md-link{color:var(--accent);text-decoration:underline;text-underline-offset:2px}
+.md-reader article .md-image,.md-reader article .md-limit{color:var(--muted);font-size:.92em}

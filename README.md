@@ -1,4 +1,4 @@
-# Obscure Project 0.4 — WebView2
+# Obscure Project 0.4.1 — WebView2
 
 A interface desktop é feita com React, TypeScript e Tailwind, compilada pelo Vite. No Windows, o pywebview abre a interface local no WebView2. O app final não roda Node/Vite em segundo plano, não baixa scripts de CDN e não leva Electron. O WebView2 Runtime é um requisito do Windows.
 
@@ -22,6 +22,14 @@ O Obscure é um editor próprio. A aparência usa convenções de editores de c�
 
 ### Atalhos e limites
 
-Use Ctrl+Shift+O para abrir uma pasta, Ctrl+O para arquivos, Ctrl+N para rascunho, Ctrl+S para salvar, Ctrl+W para fechar a aba, Ctrl+F para buscar e Ctrl+Shift+M para prévia Markdown. O app abre um arquivo por clique no explorador e não abre uma aba vazia ao iniciar. Rascunhos alterados pedem confirmação ao fechar. O limite por arquivo é de 16 MiB.
+Use Ctrl+Shift+O para abrir uma pasta, Ctrl+O para arquivos, Ctrl+N para rascunho, Ctrl+S para salvar, Ctrl+W para fechar a aba, Ctrl+F para buscar e Ctrl+Shift+M para prévia Markdown. O app abre um arquivo por clique no explorador e não abre uma aba vazia ao iniciar. Rascunhos alterados pedem confirmação ao fechar. O limite da edição de texto é de 16 MiB por arquivo.
 
 O conteúdo do editor não vira HTML ativo. Comandos PowerShell/CMD são editados como texto, e o host acessa somente arquivos escolhidos pelo seletor nativo ou arquivos de uma pasta que você abriu. O pacote não depende de conexão com internet para abrir a interface. Para rodar os testes do host, use PYTHONPATH=app e python -m unittest discover -s app/tests.
+
+### Ícones, arquivos com ponto e formatos não textuais
+
+O explorador lista arquivos e pastas com ponto (como .env e .gitignore) quando você abre a pasta deles. Ícones no explorador e nas abas distinguem linguagens e configurações comuns. PNG reconhecido abre em visualização de imagem; arquivos binários podem ser inspecionados em páginas de 4 KiB com deslocamento, bytes hexadecimais e ASCII. Os dois painéis são somente leitura. Arquivos desconhecidos continuam com ícone genérico.
+
+### Markdown
+
+README e arquivos Markdown abrem com editor e prévia lado a lado. Arraste o divisor ou use as setas quando ele estiver focado. Para fechar ou reabrir a prévia, use **Ctrl+Shift+M**. O renderizador CommonMark/GFM reconhece títulos, blocos de código, listas aninhadas, tabelas, citações e listas de tarefas. HTML cru, imagens externas e navegação externa não são executados na prévia.

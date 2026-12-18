@@ -29,7 +29,7 @@ try {
     $options = @('--noconfirm','--onedir','--windowed','--name','Obscure',
         '--collect-all','webview','--exclude-module','PyQt5','--exclude-module','PyQt6',
         '--exclude-module','PySide2','--exclude-module','PySide6','--exclude-module','cefpython3',
-        '--add-data','ui\dist:ui/dist','--add-data','code-oss:code-oss',
+        '--add-data','ui\dist:ui/dist','--add-data','code-oss:code-oss','--add-data','notices:notices',
         'app\main.py')
     & $buildPython -m PyInstaller @options
     if ($LASTEXITCODE -ne 0) { throw "Falha criando Obscure.exe." }

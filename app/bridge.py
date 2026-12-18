@@ -11,6 +11,7 @@ import threading
 
 from file_io import detected_format, write_text
 from plugins import export_plugin, load_plugin
+from preview import hex_page, image_preview
 from syntax import source_kind
 from themes import choose_theme
 from workspace import PAGE, folder_page, in_workspace, linklike
@@ -112,6 +113,12 @@ class NativeFiles:
                 "newline": {"\r\n": "CRLF", "\n": "LF", "\r": "CR"}[eol],
                 "language": source_kind(entry.path)}
 
+    def read_hex(self, handle, offset):
+        return hex_page(self.entry(handle, "file").path, offset)
+
+    def read_image(self, handle):
+        return image_preview(self.entry(handle, "file").path)
+
     @staticmethod
     def valid_text(text):
         if not isinstance(text, str) or len(text.encode("utf-8")) > MAX_FILE or "\x00" in text:
@@ -199,6 +206,12 @@ class Api:
 
     def read_file(self, id):
         return self._reply(partial(self._native.read_file, id))
+
+    def read_hex(self, id, offset=0):
+        return self._reply(partial(self._native.read_hex, id, offset))
+
+    def read_image(self, id):
+        return self._reply(partial(self._native.read_image, id))
 
     def save_file(self, id, text):
         return self._reply(partial(self._native.save_file, id, text))

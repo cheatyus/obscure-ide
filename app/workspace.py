@@ -34,6 +34,7 @@ def folder_page(path, root, offset=0, limit=PAGE):
     """Read only one page of a single directory; never recursively scan a project."""
     if not in_workspace(path, root):
         raise ValueError("O caminho não pertence à pasta aberta, ou é um link.")
+    # Keep dotfiles and Windows hidden attributes visible; listing never opens file contents.
     with os.scandir(path) as directory:
         entries = list(islice(directory, offset, offset + limit + 1))
     rows = []
