@@ -1,6 +1,11 @@
 @echo off
 setlocal
 pushd "%~dp0"
+if "%~1"=="" if exist "dist\Obscure\Obscure.exe" (
+  start "" "dist\Obscure\Obscure.exe"
+  popd
+  exit /b 0
+)
 py -3 -B -c "import tkinter" >nul 2>&1
 if not errorlevel 1 goto usepy
 python -B -c "import tkinter" >nul 2>&1

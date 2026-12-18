@@ -1,13 +1,31 @@
 """Decode and save supported source text, preserving its newline style."""
 from __future__ import annotations
 
+from codecs import BOM_UTF16_BE, BOM_UTF16_LE, BOM_UTF8
 from pathlib import Path
 import tempfile
 
 
-def detected_format(data: bytes) -> tuple[str, str, str]:
-    encoding = "utf-8-sig" if data.startswith(b"\xef\xbb\xbf") else "utf-8"
-    text = data.decode(encoding)
+WINDOWS_SCRIPT_SUFFIXES = {".bat", ".cmd", ".ps1", ".psm1", ".psd1"}
+UTF16_BOMS = {"utf-16-le": BOM_UTF16_LE, "utf-16-be": BOM_UTF16_BE}
+
+
+def detected_format(data: bytes, *, suffix: str = "") -> tuple[str, str, str]:
+    for codec, bom in UTF16_BOMS.items():
+        if data.startswith(bom):
+            encoding = codec
+            text = data[len(bom):].decode(encoding)
+            break
+    else:
+        encoding = "utf-8-sig" if data.startswith(BOM_UTF8) else "utf-8"
+        try:
+            text = data.decode(encoding)
+        except UnicodeDecodeError:
+            if encoding != "utf-8" or suffix.lower() not in WINDOWS_SCRIPT_SUFFIXES:
+                raise
+            # Classic scripts may still use the Western Windows code page.
+            encoding = "cp1252"
+            text = data.decode(encoding)
     if "\0" in text:
         raise ValueError("Arquivo binário não suportado.")
     crlf = text.count("\r\n")
@@ -20,7 +38,7 @@ def detected_format(data: bytes) -> tuple[str, str, str]:
 def write_text(path: Path, text: str, encoding: str, newline: str) -> None:
     """Stage the save beside the target so a failed write preserves the original."""
     destination = path.resolve()
-    contents = text.replace("\n", newline).encode(encoding)
+    contents = UTF16_BOMS.get(encoding, b"") + text.replace("\n", newline).encode(encoding)
     scratch: Path | None = None
     try:
         with tempfile.NamedTemporaryFile(prefix=".obscure-", dir=destination.parent, delete=False) as handle:

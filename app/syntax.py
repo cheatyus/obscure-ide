@@ -8,7 +8,7 @@ import token
 import tokenize
 
 
-SYNTAX = {"comment": "#6a9955", "string": "#ce9178", "keyword": "#569cd6", "number": "#b5cea8"}
+SYNTAX = {"comment": "#6a9955", "string": "#ce9178", "keyword": "#569cd6", "number": "#b5cea8", "variable": "#9cdcfe"}
 
 def python_tokens(text: str):
     try:
@@ -33,6 +33,33 @@ GENERIC_TYPES = {".js", ".jsx", ".ts", ".tsx", ".json", ".jsonc", ".rs", ".java"
 
 MARKDOWN = re.compile(r"(?P<keyword>^ {0,3}#{1,6}(?=[ \t])[^\n]*)|(?P<string>`[^`\n]*`)|(?P<number>^\s*[-*+]\s+)", re.M)
 XML = re.compile(r'(?P<comment><!--[\s\S]*?-->)|(?P<string>"[^"]*"|\'[^\']*\')|(?P<keyword></?[\w:.-]+|<\?[\w:.-]+|/?>)')
+
+BATCH = re.compile(
+    r'(?P<comment>^[ \t]*@?(?:rem(?:[ \t]|$)|::)[^\n]*)|'
+    r'(?P<string>"[^"\n]*")|'
+    r'(?P<variable>%~[a-z]*\d|%\d|%[\w()]+%|![\w()]+!)|'
+    r'(?P<keyword>\b(?:call|cd|cls|copy|echo|endlocal|exit|for|goto|if|pause|set|setlocal|start)\b)|'
+    r'(?P<number>\b\d+\b)',
+    re.I | re.M,
+)
+POWERSHELL = re.compile(
+    r'(?P<comment><#[\s\S]*?#>|\#[^\n]*)|'
+    r"""(?P<string>"(?:`[^\n]|[^"`\n])*"|'(?:''|[^'\n])*')|"""
+    r'(?P<variable>\$\{[^}\n]+\}|\$[\w:]+)|'
+    r'(?P<keyword>\b(?:begin|break|catch|class|continue|data|do|else|elseif|end|filter|finally|'
+    r'for|foreach|function|if|in|param|process|return|switch|throw|trap|try|using|while|'
+    r'(?:add|clear|compare|copy|convertto|export|format|get|import|invoke|join|move|new|'
+    r'read|remove|rename|select|set|sort|split|start|stop|test|write)-[\w]+)\b)|'
+    r'(?P<number>\b(?:0x[\da-f]+|\d+(?:\.\d+)?)\b)',
+    re.I,
+)
+POSTSCRIPT = re.compile(
+    r'(?P<comment>%[^\n]*)|(?P<string>\((?:\\.|[^()\\])*\))|'
+    r'(?P<keyword>/[^\s()<>{}\[\]/%]+|\b(?:def|moveto|lineto|show|stroke|fill|showpage)\b)|'
+    r'(?P<number>\b\d+(?:\.\d+)?\b)'
+)
+
+
 def source_kind(path):
     if path is None:
         return "Texto"
@@ -42,11 +69,19 @@ def source_kind(path):
     return {".xml":"XML", ".xsd":"XML", ".svg":"XML", ".html":"HTML", ".htm":"HTML",
             ".json":"JSON", ".jsonc":"JSONC", ".js":"JavaScript", ".jsx":"JSX", ".mjs":"JavaScript",
             ".cjs":"JavaScript", ".ts":"TypeScript", ".py":"Python", ".pyw":"Python",
-            ".rt":"Rattle", ".rs":"Rust"}.get(ext, ext[1:].upper() or "Texto")
+            ".rt":"Rattle", ".rs":"Rust", ".cmd":"CMD", ".bat":"CMD",
+            ".ps1":"PowerShell", ".psm1":"PowerShell", ".psd1":"PowerShell",
+            ".ps":"PostScript", ".psi":"Texto"}.get(ext, ext[1:].upper() or "Texto")
 
 
 def syntax_pattern(path):
     language = source_kind(path)
+    if language == "CMD":
+        return BATCH
+    if language == "PowerShell":
+        return POWERSHELL
+    if language == "PostScript":
+        return POSTSCRIPT
     if language == "Markdown":
         return MARKDOWN
     if language in ("XML", "HTML"):

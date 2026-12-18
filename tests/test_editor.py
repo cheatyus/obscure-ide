@@ -8,6 +8,7 @@ import sys
 import tempfile
 import tkinter as tk
 import unittest
+from unittest.mock import patch
 
 from editor import (App, FALLBACK, SOURCE_THEME, detected_format, load_theme, python_tokens, write_text,
                     folder_page, in_workspace, source_kind, syntax_pattern)
@@ -33,7 +34,7 @@ class FileTests(unittest.TestCase):
             self.assertEqual(path.read_bytes(), b"original")
 
     def test_invalid_text_is_rejected(self):
-        for payload in (b"a\0b", b"\xff\xfe",):
+        for payload in (b"a\0b", b"\xff\xfe\x00",):
             with self.subTest(payload=payload), self.assertRaises(ValueError):
                 detected_format(payload)
 
@@ -111,7 +112,7 @@ class FileTests(unittest.TestCase):
         entrypoint = Path(__file__).resolve().parents[1] / "app" / "editor.py"
         result = subprocess.run([sys.executable, str(entrypoint), "--version"],
                                 capture_output=True, text=True, check=True)
-        self.assertEqual(result.stdout.strip(), "Obscure Project 0.2.0")
+        self.assertEqual(result.stdout.strip(), "Obscure Project 0.3.0")
 
 
 @unittest.skipUnless(os.environ.get("DISPLAY") or sys.platform in {"win32", "darwin"}, "GUI display not available")
@@ -139,6 +140,65 @@ class GuiTests(unittest.TestCase):
             self.assertEqual(str(doc.editor.tag_ranges("sel")[0]), "2.0")
             self.assertTrue(app.find_next())
             self.assertEqual(str(doc.editor.tag_ranges("sel")[0]), "2.5")
+
+    def test_click_file_evicts_only_untouched_startup_tab(self):
+        with tempfile.TemporaryDirectory() as temp:
+            folder = Path(temp).resolve()
+            source = folder / "abc.txt"
+            source.write_text("opened")
+            root = tk.Tk()
+            self.addCleanup(root.destroy)
+            app = App(root)
+            automatic = app.new(placeholder=True)
+            intentional = app.new()
+            app.open_folder(folder)
+            root.update()
+            root_iid = app.tree.get_children()[0]
+            file_iid = app.tree.get_children(root_iid)[0]
+            x, y, width, height = app.tree.bbox(file_iid)
+            app.tree.event_generate("<ButtonRelease-1>", x=x + width // 2, y=y + height // 2)
+            root.update()
+            self.assertEqual(app.current().path, source)
+            self.assertNotIn(str(automatic.frame), app.docs)
+            self.assertIn(str(intentional.frame), app.docs)
+            self.assertEqual(len(app.tabs.tabs()), 2)
+
+    def test_editing_startup_tab_protects_draft_when_opening_file(self):
+        with tempfile.TemporaryDirectory() as temp:
+            source = Path(temp) / "folder.txt"
+            source.write_text("from disk")
+            root = tk.Tk()
+            self.addCleanup(root.destroy)
+            app = App(root)
+            draft = app.new(placeholder=True)
+            draft.editor.insert("1.0", "rascunho")
+            app.new(source)
+            self.assertEqual(draft.editor.get("1.0", "end-1c"), "rascunho")
+            self.assertIn(str(draft.frame), app.tabs.tabs())
+
+    def test_close_icon_respects_unsaved_cancel_and_closes_last_tab(self):
+        root = tk.Tk()
+        self.addCleanup(root.destroy)
+        app = App(root)
+        draft = app.new(placeholder=True)
+        draft.editor.insert("1.0", "rascunho")
+        root.update()
+        hits = ((x, y) for y in range(min(app.tabs.winfo_height(), 60))
+                for x in range(min(app.tabs.winfo_width(), 260))
+                if str(app.tabs.identify(x, y)).split(".")[-1] == "close")
+        center = next(hits, None)
+        self.assertIsNotNone(center, "Expected a clickable close element")
+        x, y = center
+        with patch("editor.messagebox.askyesnocancel", side_effect=[None, False]) as prompt:
+            app.tabs.event_generate("<ButtonPress-1>", x=x, y=y)
+            app.tabs.event_generate("<ButtonRelease-1>", x=x, y=y)
+            self.assertIs(app.current(), draft)
+            self.assertEqual(draft.editor.get("1.0", "end-1c"), "rascunho")
+            app.tabs.event_generate("<ButtonPress-1>", x=x, y=y)
+            app.tabs.event_generate("<ButtonRelease-1>", x=x, y=y)
+            self.assertIsNone(app.current())
+            self.assertEqual(app.tabs.tabs(), ())
+            self.assertEqual(prompt.call_count, 2)
 
     def test_multi_file_edit_save_and_highlight(self):
         with tempfile.TemporaryDirectory() as temp:

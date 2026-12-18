@@ -8,13 +8,15 @@ import sys
 import tkinter as tk
 from tkinter import filedialog, font, messagebox, ttk
 
+from design import Workbench
 from file_io import detected_format, write_text
 from plugin_ui import PluginMenu
+from markdown_preview import MarkdownPreview, is_markdown
 from syntax import SYNTAX, python_tokens, source_kind, syntax_pattern
 from themes import FALLBACK, SOURCE_THEME, choose_theme, load_theme
 from workspace import PAGE, folder_page, in_workspace, linklike
 
-VERSION = "0.2.0"
+VERSION = "0.3.0"
 
 
 @dataclass
@@ -27,6 +29,7 @@ class Document:
     newline: str = "\n"
     dirty: bool = False
     highlight_after: str | None = None
+    startup_placeholder: bool = False
 
 
 class App:
@@ -44,52 +47,35 @@ class App:
         system_fixed = font.nametofont("TkFixedFont")
         self.font = system_fixed.copy()
         self.font.configure(size=12)
-        style = ttk.Style(root)
-        style.theme_use("clam")
-        style.configure("TFrame", background=self.colors["editor.background"])
-        style.configure("TNotebook", background=self.colors["sideBar.background"], borderwidth=0)
-        style.configure("TNotebook.Tab", padding=(12, 6), background=self.colors["tab.inactiveBackground"], foreground=self.colors["editor.foreground"])
-        style.map("TNotebook.Tab", background=[("selected", self.colors["tab.activeBackground"])])
-        style.configure("Vertical.TScrollbar", background=self.colors["sideBar.background"], troughcolor=self.colors["editor.background"])
-        self.style = style
-        self.panes = ttk.Panedwindow(root, orient="horizontal")
-        self.panes.pack(fill="both", expand=True)
-        side = ttk.Frame(self.panes, width=220)
-        main = ttk.Frame(self.panes)
-        self.panes.add(side, weight=0)
-        self.panes.add(main, weight=1)
-        head = ttk.Frame(side)
-        head.pack(fill="x")
-        ttk.Label(head, text="EXPLORADOR", padding=(6,4)).pack(side="left")
-        ttk.Button(head, text="Abrir pasta", command=self.open_folder).pack(side="right")
-        style.configure("Obscure.Treeview", background=self.colors["sideBar.background"],
-                        fieldbackground=self.colors["sideBar.background"], foreground=self.colors["editor.foreground"])
-        self.tree = ttk.Treeview(side, style="Obscure.Treeview", show="tree", selectmode="browse")
-        self.tree.column("#0", width=210, stretch=True)
-        tree_scroll = ttk.Scrollbar(side, command=self.tree.yview)
-        tree_scroll.pack(side="right", fill="y")
-        self.tree.configure(yscrollcommand=tree_scroll.set)
-        self.tree.pack(fill="both", expand=True)
+        self.ui = Workbench(root, self.colors, open_folder=self.open_folder,
+                            show_find=self.show_find, new_file=self.new, open_file=self.open)
+        self.style = self.ui.style
+        self._close_images = self._make_close_element()
+        self._pressed_close: Document | None = None
+        self.panes, self.tree = self.ui.panes, self.ui.tree
         self.tree.bind("<<TreeviewOpen>>", self.expand_node)
-        self.tree.bind("<Double-1>", self.activate_node)
+        self.tree.bind("<ButtonRelease-1>", self.activate_node)
         self.tree.bind("<Return>", self.activate_node)
         self.workspace = None
         self.nodes = {}
-        self.findbar = ttk.Frame(main)
-        ttk.Label(self.findbar, text="Localizar:").pack(side="left", padx=4)
+        self.findbar = self.ui.findbar
+        ttk.Label(self.findbar, text="Localizar:", padding=(8, 0)).pack(side="left")
         self.query = tk.StringVar()
-        self.find_entry = ttk.Entry(self.findbar, textvariable=self.query)
+        self.find_entry = ttk.Entry(self.findbar, textvariable=self.query, style="Obscure.TEntry")
         self.find_entry.pack(side="left", fill="x", expand=True)
         self.find_entry.bind("<Return>", lambda _e: (self.find_next(), "break")[1])
         self.find_entry.bind("<Escape>", lambda _e: (self.hide_find(), "break")[1])
-        ttk.Button(self.findbar, text="Próxima", command=self.find_next).pack(side="left")
-        ttk.Button(self.findbar, text="Fechar", command=self.hide_find).pack(side="left")
-        self.tabs = ttk.Notebook(main)
-        self.tabs.pack(fill="both", expand=True)
+        ttk.Button(self.findbar, text="Próxima", command=self.find_next, style="Obscure.TButton").pack(side="left", padx=(6, 2))
+        ttk.Button(self.findbar, text="Fechar", command=self.hide_find, style="Obscure.TButton").pack(side="left", padx=(2, 8))
+        self.tabs = self.ui.tabs
+        self.tabs.configure(style="Obscure.TNotebook")
+        self.tabs.enable_traversal()
         self.tabs.bind("<<NotebookTabChanged>>", self.on_tab)
         self.tabs.bind("<Button-2>", self.middle_close)
-        self.status = tk.StringVar()
-        tk.Label(root, textvariable=self.status, anchor="e", padx=10, pady=3, background=self.colors["statusBar.background"], foreground=self.colors["statusBar.foreground"]).pack(fill="x")
+        self.tabs.bind("<ButtonPress-1>", self.press_close)
+        self.tabs.bind("<ButtonRelease-1>", self.release_close)
+        self.status = self.ui.status
+        self.markdown = MarkdownPreview(self.tabs, self.colors)
         menu = self.menu = tk.Menu(root)
         filemenu = tk.Menu(menu, tearoff=False)
         actions = (
@@ -109,10 +95,70 @@ class App:
         editmenu.add_command(label="Localizar…", accelerator="Ctrl+F", command=self.show_find)
         editmenu.add_command(label="Localizar próxima", accelerator="F3", command=self.find_next)
         menu.add_cascade(label="Editar", menu=editmenu)
+        view = tk.Menu(menu, tearoff=False)
+        view.add_command(label="Prévia Markdown", accelerator="Ctrl+Shift+M", command=self.preview_markdown)
+        menu.add_cascade(label="Visualizar", menu=view)
+        root.bind("<Control-Shift-M>", lambda _event: (self.preview_markdown(), "break")[1])
         root.bind("<Control-f>", lambda _e: (self.show_find(), "break")[1])
         root.bind("<F3>", lambda _e: (self.find_next(), "break")[1])
         self.plugins.attach(menu)
         root.config(menu=menu)
+
+    def preview_markdown(self):
+        doc = self.current()
+        if doc is None or not is_markdown(doc.path):
+            self.status.set("Abra um README ou arquivo Markdown para ver a prévia.")
+        elif self.markdown.visible:
+            self.markdown.close()
+        else:
+            self.markdown.show(doc)
+
+    def _make_close_element(self):
+        image = tk.PhotoImage(master=self.root, width=17, height=13)
+        hover = tk.PhotoImage(master=self.root, width=17, height=13)
+        hover.put(self.colors["editor.selectionBackground"], to=(0, 0, 17, 13))
+        for i in range(7):
+            for x in (5 + i, 11 - i):
+                for icon in (image, hover):
+                    icon.put(self.colors["editor.foreground"], to=(x, 3 + i, x + 1, 4 + i))
+
+        self.style.element_create("ObscureNotebook.close", "image", image,
+                                  ("active", hover), sticky="")
+        self.style.layout("Obscure.TNotebook.Tab", [
+            ("Notebook.tab", {"sticky": "nswe", "children": [
+                ("Notebook.padding", {"side": "top", "sticky": "nswe", "children": [
+                    ("Notebook.focus", {"side": "top", "sticky": "nswe", "children": [
+                        ("Notebook.label", {"side": "left", "sticky": ""}),
+                        ("ObscureNotebook.close", {"side": "left", "sticky": ""}),
+                    ]}),
+                ]}),
+            ]}),
+        ])
+        return image, hover  # Tk photos must stay live while tabs use them.
+
+    def tab_at(self, x: int, y: int) -> Document | None:
+        try:
+            index = self.tabs.index(f"@{x},{y}")
+            return self.docs[self.tabs.tabs()[index]] if index is not None else None
+        except (tk.TclError, IndexError, KeyError):
+            return None
+
+    def close_at(self, event: tk.Event) -> Document | None:
+        if str(self.tabs.identify(event.x, event.y)).split(".")[-1] == "close":
+            return self.tab_at(event.x, event.y)
+        return None
+
+    def press_close(self, event: tk.Event) -> str | None:
+        self._pressed_close = self.close_at(event)
+        return "break" if self._pressed_close is not None else None
+
+    def release_close(self, event: tk.Event) -> str | None:
+        pressed, self._pressed_close = self._pressed_close, None
+        if pressed is None:
+            return None
+        if self.close_at(event) is pressed:
+            self.close(pressed)
+        return "break"
 
     def show_find(self):
         if not self.current():
@@ -163,10 +209,11 @@ class App:
             messagebox.showerror("Não foi possível abrir a pasta", str(exc), parent=self.root)
             return
         self.workspace = folder
+        self.ui.set_workspace(folder)
         for child in self.tree.get_children():
             self.tree.delete(child)
         self.nodes.clear()
-        node = self.tree.insert("", "end", text=folder.name or str(folder), open=True)
+        node = self.tree.insert("", "end", text=folder.name or str(folder), image=self.ui.file_icon("dir"), open=True)
         self.nodes[node] = ("dir", folder, 0)
         self.load_branch(node, folder)
 
@@ -177,7 +224,7 @@ class App:
             self.status.set(f"Não foi possível listar: {exc}")
             return
         for kind, child in rows:
-            new = self.tree.insert(node, "end", text=child.name + (" ↗" if kind == "link" else ""))
+            new = self.tree.insert(node, "end", text=child.name + (" ↗" if kind == "link" else ""), image=self.ui.file_icon(kind))
             self.nodes[new] = (kind, child, 0)
             if kind == "dir":
                 self.tree.insert(new, "end", text="…", tags=("pending",))
@@ -213,7 +260,7 @@ class App:
     def current(self) -> Document | None:
         return self.docs.get(self.tabs.select())
 
-    def new(self, path: Path | None = None) -> Document | None:
+    def new(self, path: Path | None = None, *, placeholder: bool = False) -> Document | None:
         content, encoding, newline = "", "utf-8", "\n"
         if path is not None:
             try:
@@ -222,7 +269,7 @@ class App:
                     if path == existing.path:
                         self.tabs.select(key)
                         return existing
-                content, encoding, newline = detected_format(path.read_bytes())
+                content, encoding, newline = detected_format(path.read_bytes(), suffix=path.suffix)
             except (OSError, ValueError) as exc:
                 messagebox.showerror("Não foi possível abrir", str(exc), parent=self.root)
                 return None
@@ -237,7 +284,7 @@ class App:
                          background=self.colors["editor.background"], foreground=self.colors["editor.foreground"],
                          insertbackground=self.colors["editor.foreground"], selectbackground=self.colors["editor.selectionBackground"],
                          tabs=(self.font.measure("    "),))
-        doc = Document(frame, editor, gutter, path, encoding, newline)
+        doc = Document(frame, editor, gutter, path, encoding, newline, startup_placeholder=placeholder)
         scroll.configure(command=editor.yview)
         horizontal = ttk.Scrollbar(frame, orient="horizontal", command=editor.xview)
         horizontal.pack(side="bottom", fill="x")
@@ -258,10 +305,18 @@ class App:
         self.docs[str(frame)] = doc
         self.tabs.add(frame, text=self.label(doc))
         self.tabs.select(frame)
+        if path is not None:
+            self.dismiss_startup_placeholder()
         editor.focus_set()
         self.schedule_highlight(doc)
         self.refresh()
         return doc
+
+    def dismiss_startup_placeholder(self) -> None:
+        for blank in list(self.docs.values()):
+            if (blank.startup_placeholder and blank.path is None and not blank.dirty
+                    and not blank.editor.edit_modified() and not blank.editor.get("1.0", "end-1c")):
+                self.remove_document(blank)
 
     def redraw(self, doc: Document) -> None:
         text, canvas = doc.editor, doc.gutter
@@ -282,6 +337,8 @@ class App:
             doc.editor.edit_modified(False)
             self.tabs.tab(doc.frame, text=self.label(doc))
             self.schedule_highlight(doc)
+            if self.markdown.visible and self.current() is doc and is_markdown(doc.path):
+                self.markdown.schedule(doc)
             self.refresh()
 
     def schedule_highlight(self, doc: Document) -> None:
@@ -312,13 +369,20 @@ class App:
         return ("● " if doc.dirty else "") + (doc.path.name if doc.path else "Sem título")
 
     def on_tab(self, _event: tk.Event) -> None:
-        if doc := self.current():
+        active = self.current()
+        if self.markdown.visible:
+            if active and is_markdown(active.path):
+                self.markdown.schedule(active)
+            else:
+                self.markdown.close()
+        if doc := active:
             doc.editor.focus_set()
             self.redraw(doc)
         self.refresh()
 
     def refresh(self) -> None:
         doc = self.current()
+        self.ui.set_document(doc.path if doc else None, has_document=doc is not None, dirty=bool(doc and doc.dirty))
         if doc:
             row, col = doc.editor.index("insert").split(".")
             kind = {"\n": "LF", "\r\n": "CRLF", "\r": "CR"}[doc.newline]
@@ -372,21 +436,22 @@ class App:
     def close(self, doc: Document | None = None) -> None:
         doc = doc or self.current()
         if doc is not None and self.confirm_close(doc):
-            if doc.highlight_after is not None:
-                self.root.after_cancel(doc.highlight_after)
-            del self.docs[str(doc.frame)]
-            doc.frame.destroy()
+            self.remove_document(doc)
             if not self.docs:
-                self.new()
+                self.hide_find()
             self.refresh()
 
+    def remove_document(self, doc: Document) -> None:
+        if doc.highlight_after is not None:
+            self.root.after_cancel(doc.highlight_after)
+        del self.docs[str(doc.frame)]
+        doc.frame.destroy()
+
     def middle_close(self, event: tk.Event) -> str | None:
-        try:
-            doc = self.docs[self.tabs.tabs()[self.tabs.index(f"@{event.x},{event.y}")]]
-        except tk.TclError:
-            return None
-        self.close(doc)
-        return "break"
+        if doc := self.tab_at(event.x, event.y):
+            self.close(doc)
+            return "break"
+        return None
 
     def exit(self) -> None:
         for doc in list(self.docs.values()):
@@ -418,7 +483,7 @@ def main(argv: list[str] | None = None) -> int:
         else:
             app.new(path)
     if not app.docs:
-        app.new()
+        app.refresh()
     if args.self_check is not None:
         try:
             root.update_idletasks()
