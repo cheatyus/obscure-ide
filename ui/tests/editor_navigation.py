@@ -53,14 +53,16 @@ def test():
         code.focus()
         code.press("Control+Home")
         code.press("End")
-        expect(editor.locator(".cm-matchingBracket")).to_have_count(2)
-        assert editor.locator(".cm-matchingBracket").all_inner_texts()==["{","}"]
-        pairs=editor.locator(".cm-matchingBracket").evaluate_all(
-            "nodes=>nodes.map(n=>n.closest('.obs-bracket-pair')?.className||n.querySelector('.obs-bracket-pair')?.className||'')")
-        assert pairs[0] and pairs[1] and next(x for x in pairs[0].split() if x.startswith("obs-bracket-") and x!="obs-bracket-pair") in pairs[1],pairs
+        expect(editor.locator(".obs-scope-delimiter")).to_have_count(2)
+        assert editor.locator(".obs-scope-start").all_inner_texts()==["{"]
+        assert editor.locator(".obs-scope-end").all_inner_texts()==["}"]
         code.press("ArrowDown")
         code.press("ArrowDown")
-        expect(editor.locator(".obs-active-indent").first).to_be_attached()
+        code.press("Home")
+        code.press("Home")
+        # At a nested delimiter on one visual row only the glyphs are shown.
+        # Move to the start of its line to examine the surrounding multiline array.
+        expect(editor.locator(".obs-scope-stem")).to_be_visible()
         page.wait_for_function("""()=> {
           const c=document.querySelector('.obscure-minimap canvas');
           return c && c.getContext('2d').getImageData(0,0,c.width,c.height).data.some((x,i)=>i%4===3 && x>0);

@@ -26,7 +26,6 @@ import {
 import {
   indentOnInput,
   indentUnit,
-  bracketMatching,
   syntaxHighlighting,
   HighlightStyle,
   StreamLanguage,
@@ -311,7 +310,6 @@ export const Editor = forwardRef<EditAPI, Props>(function Editor(
               highlightSpecialChars(),
               history(),
               indentOnInput(),
-              bracketMatching({ afterCursor: true, maxScanDistance: 12000 }),
               syntaxHighlighting(highlighting),
               editorGuides,
               minimapUpdates,

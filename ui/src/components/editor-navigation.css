@@ -30,49 +30,54 @@
   position: relative;
   --obs-guide-color: color-mix(in srgb, var(--gutter) 28%, transparent);
 }
-.obscure-editor-layout .cm-editor .obs-indent-guides::before,
-.obscure-editor-layout .cm-editor .obs-active-indent::after {
+.obscure-editor-layout .cm-editor .obs-indent-guides::before {
   content: "";
   position: absolute;
   inset-block: 0;
   pointer-events: none;
-}
-.obscure-editor-layout .cm-editor .obs-indent-guides::before {
   inset-inline-start: var(--obs-line-padding);
   inline-size: var(--obs-guide-width);
   background: repeating-linear-gradient(90deg,
     var(--obs-guide-color) 0, var(--obs-guide-color) 1px,
     transparent 1px, transparent var(--obs-guide-step));
 }
-.obscure-editor-layout .cm-editor .obs-active-indent::after {
-  inset-inline-start: calc(var(--obs-line-padding) + var(--obs-active-guide));
-  inline-size: 1px;
-  background: color-mix(in srgb, var(--accent-bold) 69%, transparent);
-}
-.obscure-editor-layout .cm-editor .cm-content .obs-bracket-0 {
-  color: var(--syntax-number, var(--accent));
-}
-.obscure-editor-layout .cm-editor .cm-content .obs-bracket-1 {
-  color: var(--syntax-property, var(--accent));
-}
-.obscure-editor-layout .cm-editor .cm-content .obs-bracket-2 {
-  color: var(--syntax-heading, var(--accent));
-}
-.obscure-editor-layout .cm-editor .cm-content .obs-bracket-3 {
-  color: var(--syntax-string, var(--accent));
-}
-.obscure-editor-layout .cm-editor .cm-content .cm-matchingBracket {
-  background: var(--select);
-  color: var(--selection-text, var(--text));
+.obscure-editor-layout .cm-editor .cm-content .obs-bracket-0 { color: var(--syntax-number, var(--accent)); }
+.obscure-editor-layout .cm-editor .cm-content .obs-bracket-1 { color: var(--syntax-property, var(--accent)); }
+.obscure-editor-layout .cm-editor .cm-content .obs-bracket-2 { color: var(--syntax-heading, var(--accent)); }
+.obscure-editor-layout .cm-editor .cm-content .obs-bracket-3 { color: var(--syntax-string, var(--accent)); }
+.obscure-editor-layout .cm-editor .cm-content .obs-scope-delimiter {
+  color: var(--text);
+  background: color-mix(in srgb, var(--theme-focus, var(--accent-bold)) 26%, transparent);
   outline: 1px solid var(--theme-focus, var(--accent-bold));
-  outline-offset: 0;
+  outline-offset: -1px;
   border-radius: 2px;
 }
-.obscure-editor-layout .cm-editor .cm-content .cm-nonmatchingBracket {
-  background: color-mix(in srgb, var(--theme-error, #ed9ca8) 23%, transparent);
-  outline: 1px solid var(--theme-error, #ed9ca8);
+.obscure-editor-layout .cm-editor .cm-content .obs-scope-unmatched {
+  background: color-mix(in srgb, var(--theme-error, var(--menu-danger, #f87171)) 22%, transparent);
+  outline: 1px dashed var(--theme-error, var(--menu-danger, #f87171));
+  outline-offset: -1px;
   border-radius: 2px;
 }
+.obscure-editor-layout .cm-editor .obs-scope-stem {
+  position: absolute;
+  width: 1px;
+  z-index: 2;
+  pointer-events: none;
+  color: var(--theme-focus, var(--accent-bold));
+  background: currentColor;
+  opacity: .8;
+}
+.obscure-editor-layout .cm-editor .obs-scope-stem[data-start]::before,
+.obscure-editor-layout .cm-editor .obs-scope-stem[data-end]::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  width: 5px;
+  height: 1px;
+  background: currentColor;
+}
+.obscure-editor-layout .cm-editor .obs-scope-stem[data-start]::before { top: 0; }
+.obscure-editor-layout .cm-editor .obs-scope-stem[data-end]::after { bottom: 0; }
 .obscure-minimap {
   position: relative;
   flex: 0 0 clamp(62px, 10cqi, 108px);
