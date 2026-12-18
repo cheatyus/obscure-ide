@@ -1,10 +1,10 @@
-# Obscure IDE 0.5.6 — WebView2
+# Obscure IDE 0.5.7 — WebView2
 
 A interface desktop é feita com React, TypeScript e Tailwind, compilada pelo Vite. No Windows, o pywebview abre a interface local no WebView2. O app final não roda Node/Vite em segundo plano, não baixa scripts de CDN e não leva Electron. O WebView2 Runtime é um requisito do Windows.
 
 ## Abrir no Windows
 
-Se o pacote compilado estiver presente, abra **Abrir Obscure.cmd**. A pasta **dist/Obscure/** deve ficar completa junto do EXE. Se estiver testando somente o fonte, gere o bundle em **ui/dist/** e instale as dependências Python no seu próprio ambiente virtual.
+Baixe o ZIP portátil para Windows em [Releases](https://github.com/cheatyus/obscure-ide/releases/latest), extraia a pasta completa e abra **Abrir Obscure.cmd**. A pasta **dist/Obscure/** deve ficar completa junto do EXE. Se estiver testando somente o fonte, gere o bundle em **ui/dist/** e instale as dependências Python no seu próprio ambiente virtual.
 
 ## Código e distribuição
 
@@ -76,6 +76,14 @@ Use **Visualizar → Layout** para mostrar ou ocultar cada região e restaurar o
 Os menus da barra superior e do clique direito compartilham dimensões e estilos. Grupos e submenus mantêm as listas curtas, com rolagem de segurança apenas quando não há espaço na janela. Salvamento automático mostra um ícone de confirmação e estado acessível no menu Arquivo. A atualização deve substituir só a pasta ativa `Obscure Project` depois de testar e preservar a versão anterior em ZIP.
 
 Em **Configurações → Temas** você encontra Dark+, Dark Modern, Abyss, Monokai, Solarized Dark, Light Modern, Solarized Light e dois temas de alto contraste (claro e escuro). São paletas locais; não precisam de internet. A escolha fica no perfil, e temas declarativos importados continuam disponíveis.
+
+### Correções e layout na 0.5.7
+
+- O destaque do **Minimapa** acompanha as linhas realmente visíveis. A pintura, a área destacada e o arraste usam a mesma escala, mesmo quando sobra espaço embaixo.
+- O editor distingue guias neutras de recuo do escopo ativo. O realce de abertura e fechamento usa a estrutura sintática, quando o parser da linguagem consegue validar o par.
+- As abas mantêm a largura e rolam na horizontal. Ao trocar de aba, o título e o botão de fechar ficam visíveis. Os ícones de tipo de arquivo ficaram menores.
+- No **Explorador**, arraste as alças das seções e das raízes; com uma alça focada, use ↑ ou ↓. A ordem é visual, fica nas preferências e não move arquivos.
+- A transição de abertura usa só uma mudança breve de opacidade e respeita a redução de movimento. Menus, busca, terminal e visualizadores compartilham os tokens de tema. **Dracula** agora é um tema local.
 
 ### Editor na 0.5.6
 
