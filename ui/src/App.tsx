@@ -1,4 +1,5 @@
 import {
+  Fragment,
   useEffect,
   useRef,
   useState,
@@ -162,7 +163,7 @@ function rid() {
     Math.random().toString(36).slice(2) + Date.now()
   );
 }
-const DISPLAY_VERSION = "0.5.0";
+const DISPLAY_VERSION = "0.5.1";
 export function App() {
   const project = useWorkspaceState();
   const { workspace, setWorkspace, roots } = project;
@@ -575,6 +576,7 @@ export function App() {
     if (owner) target.current = { entry, root: owner };
     setTreeMenuRoot(owner);
     e.preventDefault();
+    e.currentTarget.focus({preventScroll:true});
     setMenu("");
     setTreeMenu({ entry, x: e.clientX, y: e.clientY });
   }
@@ -987,125 +989,45 @@ export function App() {
     setComparison({ aName: compareFrom.name, bName: entry.name, a, b });
   }
   function menuFor(entry: Entry, root: Workspace | null): ExplorerAction[] {
-    const isRoot = roots.some((x) => x.id === entry.id),
-      file = entry.kind === "file",
-      dir = entry.kind === "dir";
-    const open = () => openEntry(entry, root, true);
-    const doThis = (
-      label: string,
-      action: () => unknown,
-      key?: string,
-      disabled = false,
-      breakBefore = false,
-    ): ExplorerAction => ({
-      label,
-      run: run(async () => {
-        await action();
-      }),
-      key,
-      disabled,
-      breakBefore,
-    });
+    const isRoot = roots.some(x=>x.id===entry.id),file=entry.kind==="file",dir=entry.kind==="dir";
+    const open=()=>openEntry(entry,root,true);
+    const action=(group:string,label:string,fn:()=>unknown,opts:Partial<Pick<ExplorerAction,"disabled"|"key"|"danger"|"title">>={}):ExplorerAction=>
+      ({group,label,run:run(async()=>{await fn()}),...opts});
+    const opening="Abrir", location="Localização", edit="Edição", tools="Ferramentas", change="Modificar";
     return [
-      ...(file
-        ? [
-            doThis("Abrir", open),
-            doThis("Abrir ao lado", () =>
-              openEntry(entry, root, false, false, "side"),
-            ),
-            ...(/\.png$/i.test(entry.name) ? [doThis("Prévia PNG", open)] : []),
-            doThis("Abrir com…", () => result(bridge().open_with(entry.id))),
-          ]
-        : []),
-      ...(dir
-        ? [
-            doThis("Novo arquivo…", () => startCreate("file", entry)),
-            doThis("Nova pasta…", () => startCreate("dir", entry)),
-            doThis("Prévia de imagens…", () => showGallery(entry, root)),
-          ]
-        : []),
-      doThis(
-        "Revelar no Explorador",
-        () => result(bridge().reveal_entry(entry.id)),
-        undefined,
-        false,
-        true,
-      ),
-      doThis("Copiar caminho", () => copyPath(entry, false)),
-      doThis("Copiar caminho relativo", () => copyPath(entry, true)),
-      ...(!isRoot
-        ? [
-            doThis(
-              "Recortar",
-              () => clipboardPut(entry, true),
-              "Ctrl+X",
-              false,
-              true,
-            ),
-            doThis("Copiar", () => clipboardPut(entry, false), "Ctrl+C"),
-          ]
-        : []),
-      doThis(
-        "Colar",
-        () => clipboardPaste(dir ? entry : undefined),
-        "Ctrl+V",
-        !clipboardEntry,
-      ),
-      ...(file
-        ? [
-            doThis(
-              "Selecionar para comparar",
-              () => {
-                setCompareFrom(entry);
-                notify("Selecionado: " + entry.name);
-              },
-              undefined,
-              false,
-              true,
-            ),
-            doThis(
-              "Comparar com selecionado",
-              () => compareEntry(entry),
-              undefined,
-              !compareFrom || compareFrom.id === entry.id,
-            ),
-          ]
-        : []),
-      doThis("Adicionar ao rascunho de chat", () => attachDraft(entry)),
-      doThis(
-        "Linha do tempo",
-        () => showTimeline(entry),
-        undefined,
-        false,
-        true,
-      ),
-      ...(isRoot
-        ? [doThis("Configurar pasta…", () => editScope(entry))]
-        : dir && root
-          ? [doThis("Configurar raiz…", () => editScope(asDirectory(root)))]
-          : []),
-      ...(isRoot
-        ? [
-            doThis("Adicionar pasta…", addFolder, undefined, false, true),
-            doThis("Remover do workspace", () => removeFolder(entry)),
-          ]
-        : [
-            doThis(
-              "Renomear…",
-              () => requestMutation("rename", entry),
-              "F2",
-              false,
-              true,
-            ),
-            {
-              ...doThis(
-                "Excluir…",
-                () => requestMutation("trash", entry),
-                "Delete",
-              ),
-              danger: true,
-            },
-          ]),
+      ...(file?[
+        action(opening,"Abrir",open),
+        action(opening,"Abrir ao lado",()=>openEntry(entry,root,false,false,"side")),
+        ...(/\.png$/i.test(entry.name)?[action(opening,"Prévia PNG",open)]:[]),
+        action(opening,"Abrir com…",()=>result(bridge().open_with(entry.id))),
+      ]:dir?[action(opening,"Prévia de imagens…",()=>showGallery(entry,root))]:[]),
+      action(location,"Revelar no Explorador",()=>result(bridge().reveal_entry(entry.id))),
+      action(location,"Copiar caminho",()=>copyPath(entry,false)),
+      action(location,"Copiar caminho relativo",()=>copyPath(entry,true)),
+      ...(!isRoot?[
+        action(edit,"Recortar",()=>clipboardPut(entry,true),{key:"Ctrl+X"}),
+        action(edit,"Copiar",()=>clipboardPut(entry,false),{key:"Ctrl+C"}),
+      ]:[]),
+      action(edit,"Colar",()=>clipboardPaste(dir?entry:undefined),{key:"Ctrl+V",disabled:!clipboardEntry}),
+      ...(file?[
+        action(tools,"Marcar para comparar",()=>{setCompareFrom(entry);notify("Selecionado: "+entry.name)}),
+        action(tools,"Comparar",()=>compareEntry(entry),{disabled:!compareFrom||compareFrom.id===entry.id,title:"Comparar com o arquivo marcado"}),
+      ]:[]),
+      action(tools,"Rascunho de chat",()=>attachDraft(entry),{title:"Adicionar como referência local; nada é enviado"}),
+      action(tools,"Linha do tempo",()=>showTimeline(entry)),
+      ...(isRoot?[action(tools,"Configurar pasta…",()=>editScope(entry))]:
+        dir&&root?[action(tools,"Configurar raiz…",()=>editScope(asDirectory(root)))]:[]),
+      ...(dir?[
+        action(change,"Novo arquivo…",()=>startCreate("file",entry)),
+        action(change,"Nova pasta…",()=>startCreate("dir",entry)),
+      ]:[]),
+      ...(isRoot?[
+        action(change,"Adicionar pasta…",addFolder),
+        action(change,"Remover do workspace",()=>removeFolder(entry)),
+      ]:[
+        action(change,"Renomear…",()=>requestMutation("rename",entry),{key:"F2"}),
+        action(change,"Excluir…",()=>requestMutation("trash",entry),{key:"Delete",danger:true,title:"Mover para recuperação do Obscure"}),
+      ]),
     ];
   }
   async function revert() {
@@ -1575,7 +1497,7 @@ export function App() {
         return;
       }
       if (
-        element?.closest(".tree,.workspace-roots,.explorer-context") &&
+        element?.closest(".tree,.workspace-roots,.obscure-context-menu") &&
         target.current
       ) {
         const item = target.current.entry,
@@ -1719,7 +1641,9 @@ export function App() {
                   }
                   role="menu"
                 >
-                  {items.map((c) => (
+                  {items.map((c,i) => (
+                  <Fragment key={c.label}>
+                    {name==="Arquivo"&&[4,9,14,16].includes(i)&&<div className="context-menu-divider" role="separator"/>}
                     <button
                       key={c.label}
                       disabled={c.disabled}
@@ -1727,9 +1651,10 @@ export function App() {
                       onClick={run(c.run)}
                       role="menuitem"
                     >
-                      {c.label}
-                      <kbd>{c.key}</kbd>
+                      <span className="menu-command-label">{c.label}</span>
+                      {c.key&&<kbd>{c.key}</kbd>}
                     </button>
+                  </Fragment>
                   ))}
                 </div>
               )}

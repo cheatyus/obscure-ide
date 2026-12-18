@@ -34,15 +34,7 @@ export type ExplorerSection =
   | "timeline"
   | "npm"
   | "chat";
-export type ExplorerAction = {
-  label: string;
-  run: () => void;
-  disabled?: boolean;
-  title?: string;
-  danger?: boolean;
-  key?: string;
-  breakBefore?: boolean;
-};
+export { ExplorerContext, type ExplorerAction, type ContextPosition } from "./ContextMenu";
 export const sections: Record<ExplorerSection, string> = {
   editors: "Editores abertos",
   folders: "Pastas",
@@ -52,92 +44,6 @@ export const sections: Record<ExplorerSection, string> = {
   chat: "Rascunho de chat",
 };
 export const defaultSections = new Set<ExplorerSection>(["editors", "folders"]);
-export type ContextPosition = { x: number; y: number };
-
-export function ExplorerContext({
-  title,
-  position,
-  actions,
-  dismiss,
-}: {
-  title: string;
-  position: ContextPosition;
-  actions: ExplorerAction[];
-  dismiss: () => void;
-}) {
-  const node = useRef<HTMLDivElement>(null);
-  const height = Math.min(
-    Math.max(actions.length * 31 + 12, 44),
-    window.innerHeight - 30,
-  );
-  useEffect(() => {
-    node.current
-      ?.querySelector<HTMLButtonElement>("button:not([disabled])")
-      ?.focus();
-    const off = (e: MouseEvent) => {
-      if (!node.current?.contains(e.target as Node)) dismiss();
-    };
-    const key = (e: KeyboardEvent) => {
-      if (e.key === "Escape") {
-        e.preventDefault();
-        dismiss();
-      } else if (e.key === "ArrowDown" || e.key === "ArrowUp") {
-        const elements = Array.from(
-          node.current?.querySelectorAll<HTMLButtonElement>(
-            "button:not([disabled])",
-          ) || [],
-        );
-        if (!elements.length) return;
-        e.preventDefault();
-        const i = elements.findIndex((el) => el === document.activeElement);
-        elements[
-          (i + (e.key === "ArrowDown" ? 1 : -1) + elements.length) %
-            elements.length
-        ]?.focus();
-      }
-    };
-    window.addEventListener("mousedown", off);
-    window.addEventListener("keydown", key);
-    return () => {
-      window.removeEventListener("mousedown", off);
-      window.removeEventListener("keydown", key);
-    };
-  }, [position.x, position.y]);
-  return (
-    <div
-      ref={node}
-      className="tree-context dropdown explorer-context"
-      role="menu"
-      aria-label={title}
-      style={{
-        left: Math.max(5, Math.min(position.x, window.innerWidth - 292)),
-        top: Math.max(5, Math.min(position.y, window.innerHeight - height - 5)),
-        maxHeight: height,
-      }}
-    >
-      {actions.map((a) => (
-        <button
-          type="button"
-          role="menuitem"
-          key={a.label}
-          disabled={a.disabled}
-          title={a.title}
-          className={
-            (a.danger ? "menu-danger " : "") +
-            (a.breakBefore ? "context-separator" : "")
-          }
-          onClick={() => {
-            dismiss();
-            a.run();
-          }}
-        >
-          <span>{a.label}</span>
-          {a.key && <kbd>{a.key}</kbd>}
-        </button>
-      ))}
-    </div>
-  );
-}
 export function ExplorerToolbar({
   create,
   refresh,

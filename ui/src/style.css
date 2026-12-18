@@ -672,15 +672,6 @@ kbd {
   background: var(--active-tab);
   color: var(--text);
 }
-.tab.selected:before {
-  content: "";
-  position: absolute;
-  left: 0;
-  right: 0;
-  top: 0;
-  height: 2px;
-  background: var(--accent-bold);
-}
 .tab > button[role="tab"] {
   min-width: 0;
   flex: 1;

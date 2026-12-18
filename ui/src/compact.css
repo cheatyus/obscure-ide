@@ -25,7 +25,6 @@
 :root[data-density] .tabs {gap:2px; padding:2px 1px 0; scrollbar-width:thin;}
 :root[data-density] .tab {border:1px solid transparent; border-bottom:0;border-radius:5px 5px 0 0;overflow:hidden;}
 :root[data-density] .tab.selected {border-color:var(--line);}
-:root[data-density] .tab.selected:before {inset-inline:4px;border-radius:1px;pointer-events:none;}
 :root[data-density] .tab:is(:hover,:focus-within) {background:color-mix(in srgb,var(--tab) 88%,var(--text));}
 :root[data-density] .tab.selected:is(:hover,:focus-within) {background:color-mix(in srgb,var(--active-tab) 90%,var(--text));}
 :root[data-density] .tab>button[role="tab"]:hover {background:transparent;}
