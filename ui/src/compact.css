@@ -17,19 +17,10 @@
 :root[data-density] .workspace-label {min-height:26px;height:max(26px,calc(var(--obs-row-h)*var(--obs-ui-scale)));margin:0;}
 :root[data-density] .workspace-label strong,:root[data-density] .tree-item,
 :root[data-density] .menu-slot>button,:root[data-density] .command-button,
-:root[data-density] .tab>button[role="tab"],:root[data-density] .crumb{font-size:var(--obs-ui-font);}
+:root[data-density] .crumb{font-size:var(--obs-ui-font);}
 :root[data-density] .workspace-label button,:root[data-density] .side-title button {border-radius:4px;min-height:24px;min-width:24px;}
 :root[data-density] .tree {padding-block:3px;}
 :root[data-density] .tree-item {min-height:max(24px,calc(var(--obs-row-h)*var(--obs-ui-scale))); gap:6px;line-height:1.35;padding-block:1px;}
-:root[data-density] .tab-strip {flex-basis:max(31px,calc(var(--obs-tab-h)*var(--obs-ui-scale)));height:max(31px,calc(var(--obs-tab-h)*var(--obs-ui-scale)));}
-:root[data-density] .tabs {gap:2px; padding:2px 1px 0; scrollbar-width:thin;}
-:root[data-density] .tab {border:1px solid transparent; border-bottom:0;border-radius:5px 5px 0 0;overflow:hidden;}
-:root[data-density] .tab.selected {border-color:var(--line);}
-:root[data-density] .tab:is(:hover,:focus-within) {background:color-mix(in srgb,var(--tab) 88%,var(--text));}
-:root[data-density] .tab.selected:is(:hover,:focus-within) {background:color-mix(in srgb,var(--active-tab) 90%,var(--text));}
-:root[data-density] .tab>button[role="tab"]:hover {background:transparent;}
-:root[data-density] .tab .tab-x {width:24px;min-width:24px;height:24px;flex-basis:24px;border-radius:4px;}
-:root[data-density] .tab .tab-x:hover {background:color-mix(in srgb,transparent 90%,var(--text));color:var(--text);}
 :root[data-density] .crumb {height:max(24px,calc(var(--obs-crumb-h)*var(--obs-ui-scale)));min-height:max(24px,calc(var(--obs-crumb-h)*var(--obs-ui-scale)));gap:5px;}
 :root[data-density] .cm-editor {font-size:var(--obs-code-font);}
 :root[data-density] .cm-editor .cm-gutters {font-size:max(10px,calc(var(--obs-code-font) - 1px));}

@@ -1,3 +1,4 @@
+import type { CSSProperties } from "react";
 import {
   FolderClosed,
   FolderCog,
@@ -187,7 +188,8 @@ export function FileGlyph({
         width: size,
         height: size,
         color: style.glyph?.[1] || style.color,
-      }}
+        "--file-pigment": style.glyph?.[1] || style.color,
+      } as CSSProperties}
       aria-hidden="true"
       data-icon-kind={style.kind}
       data-file-type={style.type}
@@ -200,7 +202,7 @@ export function FileGlyph({
             x={10 - centerX * fontSize}
             y={10 + centerY * fontSize}
             style={{
-              color: "color-mix(in srgb, " + style.glyph[1] + " 78%, #e7e7ec)",
+              color: "var(--file-ink, color-mix(in srgb, var(--file-pigment) 78%, #e7e7ec))",
             }}
           >
             {mark}

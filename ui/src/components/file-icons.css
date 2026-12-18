@@ -20,13 +20,12 @@
   transform: none;
 }
 :root .tree-item.tree-item:has(> .file-icon),
-:root .open-editor > button:first-child:has(> .file-icon),
-:root .tab > button[role="tab"]:has(> .file-icon) {
+:root .open-editor > button:first-child:has(> .file-icon) {
   gap: 8px;
   font-size: var(--obs-ui-font, 12px);
   line-height: 1.25;
 }
-:root:not([data-density]) :is(.tree-item, .open-editor > button:first-child, .tab > button[role="tab"]):has(> .file-icon) {
+:root:not([data-density]) :is(.tree-item, .open-editor > button:first-child):has(> .file-icon) {
   font-size: 12px;
 }
 .tree-item > :is(.tree-spacer, svg):first-child {
@@ -34,8 +33,7 @@
   width: 12px;
 }
 .tree-item > span:not(.file-icon),
-.open-editor > button:first-child > span:not(.file-icon),
-.tab > button[role="tab"] > span:not(.file-icon) {
+.open-editor > button:first-child > span:not(.file-icon) {
   min-width: 0;
 }
 .tree .tree-item:has(> .file-icon) {
@@ -51,4 +49,9 @@
 }
 :root[data-density="compact"] .tree-item:not(.workspace-root-row > .tree-item):has(> .file-icon) {
   min-height: max(22px,calc(22px * var(--obs-ui-scale, 1)));
+}
+/* Smaller visible file marks, without shrinking the Explorer's alignment slot. */
+:is(.tree-item, .open-editor > button:first-child) > .file-icon > .file-icon-viewport {
+  width: 16px;
+  height: 16px;
 }

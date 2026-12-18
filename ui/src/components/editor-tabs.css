@@ -1,0 +1,109 @@
+/* Tab geometry deliberately stays fixed while labels and controls flex inside it. */
+.tab-strip {
+  --tab-width: 148px;
+  --tab-close-size: clamp(26px, calc(26px * var(--obs-ui-scale, 1)), 30px);
+  display: flex;
+  flex: 0 0 43px;
+  min-width: 0;
+  height: 43px;
+  background: var(--top-surface, var(--bg));
+  border-bottom: 1px solid var(--line);
+}
+:root[data-density] .tab-strip {
+  --tab-strip-size: max(31px, calc(var(--obs-tab-h) * var(--obs-ui-scale)));
+  flex-basis: var(--tab-strip-size);
+  height: var(--tab-strip-size);
+}
+.tabs {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  gap: 2px;
+  padding: 2px 1px 0;
+  overflow-x: auto;
+  overflow-y: hidden;
+  flex-wrap: nowrap;
+  align-items: stretch;
+  scrollbar-width: thin;
+  scrollbar-color: var(--scroll-thumb, var(--muted)) transparent;
+}
+.tab {
+  position: relative;
+  display: flex;
+  align-items: stretch;
+  width: var(--tab-width);
+  min-width: var(--tab-width);
+  max-width: var(--tab-width);
+  flex: 0 0 var(--tab-width);
+  border: 1px solid transparent;
+  border-bottom: 0;
+  border-radius: 5px 5px 0 0;
+  background: var(--tab);
+  color: var(--tab-text, var(--muted));
+  overflow: hidden;
+  white-space: nowrap;
+}
+.tab.selected {
+  border-color: var(--line);
+  background: var(--active-tab);
+  color: var(--active-text, var(--text));
+}
+.tab > button[role="tab"] {
+  min-width: 0;
+  flex: 1 1 0;
+  justify-content: flex-start;
+  padding: 0 3px 0 8px;
+  gap: 6px;
+  font-size: var(--obs-ui-font, 13px);
+  line-height: 1.2;
+}
+.tab > button[role="tab"]:hover { background: transparent; }
+.tab > button[role="tab"] > .tab-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.tab .tab-dirty-indicator {
+  width: 5px;
+  height: 5px;
+  flex: 0 0 5px;
+  border-radius: 50%;
+  opacity: 0;
+  background: var(--accent);
+}
+.tab.tab-dirty .tab-dirty-indicator { opacity: 1; }
+.tab > .tab-x {
+  flex: 0 0 var(--tab-close-size);
+  width: var(--tab-close-size);
+  height: var(--tab-close-size);
+  min-width: var(--tab-close-size);
+  align-self: center;
+  margin-inline-end: 2px;
+  padding: 0;
+  border-radius: 5px;
+  color: inherit;
+}
+.tab > .tab-x:is(:hover,:focus-visible) {
+  background: color-mix(in srgb, var(--text) 12%, transparent);
+  color: var(--text);
+}
+.tab > :is(.tab-x,[role="tab"]):focus-visible {
+  outline: 1px solid var(--accent);
+  outline-offset: -1px;
+}
+.tab .file-icon {
+  --file-ink: color-mix(in srgb, var(--file-pigment) 82%, var(--tab-text, var(--text)));
+}
+/* Use a real text color in light palettes instead of layering brightness filters. */
+:root[data-theme="light"] .tab .file-icon {
+  --file-ink: color-mix(in srgb, var(--file-pigment) 49%, var(--tab-text, var(--text)));
+}
+:root[data-theme="light"] .tab .file-icon .seti-glyph { filter: none; }
+.add-tab {
+  flex: 0 0 34px;
+  min-width: 34px;
+  height: 100%;
+  color: var(--top-text, var(--muted));
+  border-left: 1px solid var(--line);
+}

@@ -91,10 +91,10 @@ def run():
               .filter(el=>el.querySelector(':scope > .file-icon'))
               .map(el => {
                 const icon=el.querySelector(':scope > .file-icon'), text=el.querySelector(':scope > span:not(.file-icon)');
-                const glyph=icon.querySelector('text');
+                const glyph=icon.querySelector('text'), mark=icon.querySelector('.file-icon-viewport')?.getBoundingClientRect();
                 const a=icon.getBoundingClientRect(), b=text.getBoundingClientRect();
                 const g=glyph?.getBBox();const parent=el.getBoundingClientRect();
-                return {title:el.title, name:text.textContent, width:a.width,height:a.height,gap:b.left-a.right,
+                return {title:el.title, name:text.textContent, width:a.width,height:a.height,mark:mark?.width??null,gap:b.left-a.right,
                   font:parseFloat(getComputedStyle(el).fontSize),
                   center:Math.abs(a.top+a.height/2-b.top-b.height/2),
                   slot:a.left-parent.left, x:a.left,y:a.top,glyph:!!g, tab:el.role==='tab'};
@@ -105,8 +105,12 @@ def run():
             image=Image.open(BytesIO(shot)).convert('RGB')
             pixels=[]
             for row in boxes:
-                assert abs(row['width']-20*ratio)<.2 and abs(row['height']-20*ratio)<.2,row
-                assert abs(row['gap']-8*ratio)<.2 and abs(row['font']-(12 if row['tab'] else 11.5))<.11 and row['center']<.6,row
+                slot=16 if row['tab'] else 20
+                gap=6 if row['tab'] else 8
+                assert abs(row['width']-slot*ratio)<.2 and abs(row['height']-slot*ratio)<.2,row
+                if row['mark'] is not None:
+                    assert abs(row['mark']-16*ratio)<.2,row
+                assert abs(row['gap']-gap*ratio)<.2 and abs(row['font']-(12 if row['tab'] else 11.5))<.11 and row['center']<.6,row
                 assert row['name'] in row['title'],row
                 # Verify rasterized Seti ink stays inside the square. The root's
                 # explorer scrollport may clip the later sample rows at 150%.
@@ -123,7 +127,7 @@ def run():
                 top=min(j for i,j in hit);bottom=max(j for i,j in hit)
                 assert left>0 and top>0 and right<w-1 and bottom<h-1,(scale,row,(left,top,right,bottom))
                 longest=max(right-left+1,bottom-top+1)
-                assert longest <= 18*ratio+1,(scale,row,longest)
+                assert longest <= 14*ratio+1,(scale,row,longest)
                 assert abs((left+right+1)/2-w/2) <= 1.5*ratio and abs((top+bottom+1)/2-h/2) <= 1.5*ratio, (scale,row,(left,top,right,bottom))
                 pixels.append(longest)
             assert len(pixels)>=14, (scale, pixels)
@@ -132,6 +136,6 @@ def run():
                 path=Path(screenshot)
                 path.with_stem(path.stem+'-'+str(scale)).write_bytes(shot)
         assert not errors,errors
-        print(f"PASS: {len(shapes)} distinct Seti glyphs, stable 20px/8px/11.5px icon-gap-label geometry, centered unclipped ink at 100/150%, same-origin fonts, full-name tooltip.")
+        print(f"PASS: {len(shapes)} distinct Seti glyphs, 16px visible icons, stable Explorer and tab alignment, centered unclipped ink at 100/150%, same-origin fonts, full-name tooltip.")
         browser.close()
 if __name__=='__main__':run()

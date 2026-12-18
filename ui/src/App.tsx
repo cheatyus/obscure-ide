@@ -1,5 +1,7 @@
 import {
+  useCallback,
   useEffect,
+  useLayoutEffect,
   useRef,
   useState,
   type MouseEvent as ReactMouseEvent,
@@ -74,7 +76,8 @@ import {
   visitFromTab,
   type Visit,
 } from "./navigation";
-import { FileGlyph, fileStyle } from "./components/FileIcon";
+import { FileGlyph } from "./components/FileIcon";
+import { EditorFileTab } from "./components/EditorFileTab";
 import { PreviewViewer } from "./components/PreviewViewer";
 import { MarkdownPreview as Preview } from "./components/MarkdownPreview";
 import { Welcome } from "./components/Welcome";
@@ -2048,12 +2051,31 @@ export function App() {
     window.addEventListener("keydown", key, true);
     return () => window.removeEventListener("keydown", key, true);
   });
-  useEffect(() => {
-    if (!active || !tabList.current) return;
-    tabList.current
-      .querySelector('[aria-selected="true"]')
-      ?.scrollIntoView({ block: "nearest", inline: "nearest" });
+  useLayoutEffect(() => {
+    const scroller = tabList.current;
+    if (!scroller) return;
+    function revealActiveTab() {
+      if (!scroller) return;
+      const tab = scroller.querySelector('[aria-selected="true"]')?.closest(".tab");
+      if (!tab) return;
+      const view = scroller.getBoundingClientRect(), item = tab.getBoundingClientRect();
+      // The selected button's box does not include the sibling close control.
+      if (item.right > view.right) scroller.scrollLeft += Math.ceil(item.right - view.right);
+      else if (item.left < view.left && item.width <= view.width)
+        scroller.scrollLeft += Math.floor(item.left - view.left);
+    }
+    revealActiveTab();
+    const observer = new ResizeObserver(revealActiveTab);
+    observer.observe(scroller);
+    return () => observer.disconnect();
   }, [active, terminalEditorVisible, orderedTabs.map((t) => t.uid).join("|")]);
+  const tabHandlers = useRef({ activateTab, requestClose });
+  tabHandlers.current = { activateTab, requestClose };
+  const activateFileTab = useCallback((uid: string) => {
+    const tab = docs.current.find(item => item.uid === uid);
+    if (tab) tabHandlers.current.activateTab(tab);
+  }, []);
+  const closeFileTab = useCallback((uid: string) => tabHandlers.current.requestClose(uid), []);
   const confirmTab = tabs.find((t) => t.uid === confirm),
     snippets = plugins.flatMap((p) =>
       p.snippets.map((s) => ({ ...s, plugin: p.name })),
@@ -2541,43 +2563,18 @@ export function App() {
                 aria-label={terminalInEditor ? "Editores abertos" : "Arquivos abertos"}
               >
                 {orderedTabs.map((t) => (
-                  <div
-                    className={
-                      "tab " +
-                      (t.uid === active && !terminalEditorVisible ? "selected " : "") +
-                      (t.text !== t.saved ? "tab-dirty" : "")
-                    }
-                    key={t.uid}
-                  >
-                    <button
-                      role="tab"
-                      aria-selected={t.uid === active && !terminalEditorVisible}
-                      title={t.name + " · " + fileStyle(t.name).type}
-                      aria-description={fileStyle(t.name).type}
-                      onClick={() => activateTab(t)}
-                    >
-                      <FileGlyph name={t.name} />
-                      <span>{t.name}</span>
-                      {t.saved !== t.text && <i className="dirty" />}
-                    </button>
-                    <button
-                      className="tab-x"
-                      aria-label={"Fechar " + t.name}
-                      title="Fechar aba"
-                      onClick={() => requestClose(t.uid)}
-                    >
-                      <X size={13} />
-                    </button>
-                  </div>
+                  <EditorFileTab key={t.uid} id={t.uid} name={t.name}
+                    selected={t.uid === active && !terminalEditorVisible}
+                    dirty={t.text !== t.saved} activate={activateFileTab} close={closeFileTab} />
                 ))}
                 {terminalInEditor && <div className={"tab terminal-filetab" + (terminalEditorVisible ? " selected" : "")}>
                   <button type="button" role="tab" aria-label="Terminal no editor" title="Terminal no editor"
                     aria-selected={terminalEditorVisible} onClick={() => chooseBottom("terminal")}>
-                    <SquareTerminal size={15} aria-hidden="true" /><span>Terminal</span>
+                    <SquareTerminal size={14} aria-hidden="true" /><span className="tab-label">Terminal</span>
                   </button>
                   <button type="button" className="tab-x" aria-label="Fechar aba Terminal"
                     title="Fechar aba sem encerrar a sessão"
-                    onClick={() => { setTerminalInEditor(false); setLowerOpen(false); }}><X size={13} /></button>
+                    onClick={() => { setTerminalInEditor(false); setLowerOpen(false); }}><X size={14} strokeWidth={2.4} aria-hidden="true" /></button>
                 </div>}
               </div>
               <button
