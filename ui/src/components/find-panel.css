@@ -1,9 +1,24 @@
-/* Scoped after the CodeMirror base theme; no typographic changes to the editor. */
+/* Owns the floating Find component. Scope narrowly ahead of CodeMirror base CSS. */
+.cm-editor .cm-panels-top:has(.obscure-floating-find) {
+  position: absolute;
+  z-index: 8;
+  inset: 0 0 auto;
+  height: 0;
+  overflow: visible;
+  border: 0;
+  pointer-events: none;
+}
 .cm-editor .cm-panel.cm-search.obscure-floating-find {
-  --find-line: #a99bb34d;
-  --find-control: #211f28;
-  --find-control-hover: #3c3449;
-  --find-secondary: #c7c0d1;
+  --find-line: var(--menu-border);
+  --find-control: var(--field);
+  --find-control-hover: var(--menu-focus);
+  --find-secondary: var(--menu-muted);
+  position: absolute;
+  width: min(490px, calc(100% - 16px));
+  max-height: calc(100vh - 128px);
+  pointer-events: auto;
+  border-radius: 8px;
+  box-shadow: 0 12px 40px var(--shadow);
   container-type: inline-size;
   display: grid;
   grid-auto-rows: max-content;
@@ -11,8 +26,9 @@
   padding: 8px;
   overflow: auto;
   overscroll-behavior: contain;
-  border: 1px solid #a297b568;
-  background: #292631;
+  border: 1px solid var(--menu-border);
+  background: var(--menu-surface);
+  color: var(--menu-text);
   font: 450 12px/1.4 var(--font-sans);
 }
 .obscure-find-title,
@@ -39,7 +55,17 @@
   letter-spacing: normal;
 }
 .cm-editor .cm-panel.cm-search.obscure-floating-find .obscure-find-handle {
+  display: flex;
+  justify-content: flex-start;
+  align-items: center;
   flex: 1;
+  border: 0;
+  border-radius: 4px;
+  background: var(--field);
+  color: var(--field-text);
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
   min-width: 0;
   width: auto;
   height: 30px;
@@ -48,18 +74,25 @@
 }
 .cm-editor .cm-panel.cm-search.obscure-floating-find .obscure-find-grip {
   margin-right: 2px;
+  width: 8px;
+  height: 12px;
+  flex: none;
+  color: var(--accent);
+  background: radial-gradient(circle, currentColor 1px, transparent 1.2px) 0 0/4px 4px;
 }
 .cm-editor .cm-panel.cm-search.obscure-floating-find button[name="close"] {
   position: relative;
   inset: auto;
   isolation: isolate;
+  display: grid;
+  place-content: center;
   flex: 0 0 30px;
   width: 30px;
   height: 30px;
   border: 1px solid var(--find-line);
   border-radius: 5px;
-  background: #ffffff07;
-  color: var(--text);
+  background: var(--field);
+  color: var(--field-text);
   font-size: 0;
 }
 .cm-editor .cm-panel.cm-search.obscure-floating-find button[name="close"]::before,
@@ -78,7 +111,8 @@
   transform: rotate(-45deg);
 }
 .cm-editor .cm-panel.cm-search.obscure-floating-find button[name="close"]:hover {
-  border-color: var(--accent-bold);
+  border-color: var(--menu-focus-border);
+  color: var(--menu-focus-text);
   background: var(--find-control-hover);
 }
 .cm-editor .cm-panel.cm-search.obscure-floating-find .cm-textfield {
@@ -90,13 +124,14 @@
   border: 1px solid var(--find-line);
   border-radius: 5px;
   background: var(--find-control);
+  color: var(--field-text);
 }
 .cm-editor .cm-panel.cm-search.obscure-floating-find .cm-textfield::placeholder {
-  color: #a8a0b5;
+  color: var(--theme-field-muted);
   opacity: 1;
 }
 .cm-editor .cm-panel.cm-search.obscure-floating-find .cm-textfield:focus {
-  outline: 1px solid var(--accent);
+  outline: 1px solid var(--theme-focus);
   outline-offset: -1px;
 }
 .cm-editor .cm-panel.cm-search.obscure-floating-find .cm-button {
@@ -104,10 +139,12 @@
   padding: 4px 8px;
   border: 1px solid var(--find-line);
   border-radius: 5px;
-  background: #ffffff08;
+  background: var(--field);
+  color: var(--field-text);
   white-space: nowrap;
 }
 .cm-editor .cm-panel.cm-search.obscure-floating-find .cm-button:hover {
+  color: var(--menu-focus-text);
   background: var(--find-control-hover);
 }
 .cm-editor .cm-panel.cm-search.obscure-floating-find label {
@@ -128,19 +165,19 @@
   width: 15px;
   height: 15px;
   margin: 0;
-  border: 1px solid #93869f;
+  border: 1px solid var(--menu-focus-border);
   border-radius: 4px;
   background: var(--find-control);
   cursor: pointer;
 }
 .cm-editor .cm-panel.cm-search.obscure-floating-find input[type="checkbox"]:checked {
-  border-color: var(--accent);
-  background: var(--accent);
+  border-color: var(--theme-check);
+  background: var(--theme-check);
 }
 .cm-editor .cm-panel.cm-search.obscure-floating-find input[type="checkbox"]:checked::after {
   width: 8px;
   height: 4px;
-  border: solid #21172d;
+  border: solid var(--theme-check-ink);
   border-width: 0 0 2px 2px;
   content: "";
   transform: translateY(-1px) rotate(-45deg);
@@ -167,3 +204,10 @@
     content: none;
   }
 }
+
+.cm-editor .cm-panel.cm-search.obscure-floating-find :focus-visible {outline:1px solid var(--theme-focus);outline-offset:1px;}
+.cm-editor .cm-panel.cm-search.obscure-floating-find .obscure-find-handle:hover,
+.cm-editor .cm-panel.cm-search.obscure-floating-find .obscure-find-handle[data-dragging] {background:var(--menu-focus);color:var(--menu-focus-text);}
+:root[data-contrast="high"] .cm-editor .cm-panel.cm-search.obscure-floating-find :is(.cm-textfield:focus,:focus-visible) {outline-width:2px;}
+
+.cm-editor .cm-panel.cm-search.obscure-floating-find .obscure-find-handle[data-dragging] {cursor:grabbing;}

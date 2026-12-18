@@ -40,19 +40,19 @@
 :root[data-density] .cm-search label {min-height:24px;display:inline-flex;align-items:center;gap:4px;vertical-align:middle;}
 :root[data-density] .cm-search label>input[type="checkbox"] {margin:0;vertical-align:middle;}
 /* The modal uses a native dialog so Tab cannot escape into the editor. */
-dialog.obs-preferences {color-scheme:dark; color:var(--text); background:#232329; border:1px solid #47454e;
+dialog.obs-preferences {color:var(--menu-text); background:var(--menu-surface); border:1px solid var(--menu-border);
   border-radius:7px; padding:0;width:min(670px,calc(100% - 24px));max-width:none;
   max-height:min(580px,calc(100% - 32px));margin:auto;box-shadow:0 18px 56px #0006;
   font:400 13px/1.45 var(--font-sans);overflow:hidden;}
 dialog.obs-preferences[open] {display:flex;flex-direction:column;}
-dialog.obs-preferences::backdrop {background:#100f155c;}
-.obs-preferences .pref-header {display:flex;align-items:center;gap:9px;min-height:40px;flex:none;padding:0 8px 0 15px;background:#28272d;border-bottom:1px solid var(--line);}
+dialog.obs-preferences::backdrop {background:var(--scrim);}
+.obs-preferences .pref-header {display:flex;align-items:center;gap:9px;min-height:40px;flex:none;padding:0 8px 0 15px;background:var(--menu-surface);border-bottom:1px solid var(--line);}
 .pref-header>svg {color:var(--accent);}
 .pref-header>strong {font-size:13px;font-weight:600;}
 .pref-header>span {margin-left:auto;display:inline-flex;align-items:center;gap:6px;color:var(--muted);max-width:45%;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;}
 .pref-close,.pref-icon {width:26px;height:26px;padding:0;border-radius:4px;color:var(--muted);}
 .pref-content {display:flex;min-height:0;height:min(400px,calc(100dvh - 74px));}
-.pref-content>nav {display:flex;flex:none;width:148px;gap:2px;flex-direction:column;align-items:stretch;padding:10px 6px;overflow-y:auto;background:#1e1e24;border-right:1px solid var(--line);}
+.pref-content>nav {display:flex;flex:none;width:148px;gap:2px;flex-direction:column;align-items:stretch;padding:10px 6px;overflow-y:auto;background:var(--menu-surface);border-right:1px solid var(--line);}
 .pref-content>nav>button {flex:none;justify-content:flex-start;gap:9px;padding:4px 9px;min-height:29px;border-radius:4px;color:var(--muted);font-size:12px;}
 .pref-content>nav>button[aria-current="page"] {background:color-mix(in srgb,var(--accent) 13%,transparent);color:var(--text);}
 .pref-content>nav>button[aria-current="page"]>svg {color:var(--accent);}
@@ -64,21 +64,21 @@ dialog.obs-preferences::backdrop {background:#100f155c;}
 .pref-row strong {color:var(--text);font-size:12px;font-weight:550;}
 .pref-row p,.pref-lead,.pref-empty,.pref-confirm p {margin:2px 0 0;font-size:12px;line-height:1.5;color:var(--muted);}
 .pref-lead,.pref-empty {margin:4px 0 12px;}
-.pref-body select,.pref-body input:not([type="checkbox"]),.pref-action,.pref-form button,.pref-key,.pref-confirm button {border:1px solid #4c4a54;border-radius:4px;background:#2b2a31;color:var(--text);padding:4px 7px;min-height:26px;font-size:12px;}
+.pref-body select,.pref-body input:not([type="checkbox"]),.pref-action,.pref-form button,.pref-key,.pref-confirm button {border:1px solid var(--line);border-radius:4px;background:var(--field);color:var(--field-text);padding:4px 7px;min-height:26px;font-size:12px;}
 .pref-body select,.pref-key {flex:none;}
 .pref-body select {cursor:pointer;max-width:45%;}
 .pref-toggle {height:26px;width:36px;flex:none;display:grid;align-items:center;position:relative;cursor:pointer;}
 .pref-toggle input {position:absolute;inset:0;width:100%;height:100%;margin:0;opacity:0;cursor:pointer;}
-.pref-toggle span {pointer-events:none;display:flex;align-items:center;padding:2px;width:32px;height:18px;border-radius:18px;border:1px solid #686570;background:#2b2b31;}
-.pref-toggle i {background:#c7c4ce;width:12px;height:12px;border-radius:50%;}
-.pref-toggle input:checked+span {border-color:var(--accent);background:var(--accent);justify-content:flex-end;}
-.pref-toggle input:checked+span i {background:#282132;}
+.pref-toggle span {pointer-events:none;display:flex;align-items:center;padding:2px;width:32px;height:18px;border-radius:18px;border:1px solid var(--line);background:var(--field);}
+.pref-toggle i {background:var(--menu-muted);width:12px;height:12px;border-radius:50%;}
+.pref-toggle input:checked+span {border-color:var(--theme-check);background:var(--theme-check);justify-content:flex-end;}
+.pref-toggle input:checked+span i {background:var(--theme-check-ink);}
 .pref-toggle input:focus-visible+span {outline:2px solid var(--accent);outline-offset:2px;}
 .pref-options {display:grid;gap:3px;}
 .pref-option-row {display:flex;align-items:center;}
 .pref-option {padding:5px 8px;justify-content:flex-start;min-height:28px;text-align:left;flex:1;border-radius:4px;min-width:0;}
 .pref-option span,.pref-tasks span {min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
-.pref-option[aria-pressed="true"] {background:#bda0e41a;color:#dac8f1;}
+.pref-option[aria-pressed="true"] {background:var(--menu-focus);color:var(--menu-focus-text);}
 .pref-option>svg:last-child:not(:first-child) {margin-left:auto;}
 .pref-form {margin-top:13px;font-size:12px;}
 .pref-form>div {display:flex;margin-top:5px;gap:6px;}
@@ -89,7 +89,7 @@ dialog.obs-preferences::backdrop {background:#100f155c;}
 .pref-action {margin-block:8px 2px;}
 .pref-details {margin-top:12px; color:var(--muted);font-size:12px;}
 .pref-details summary {cursor:pointer;min-height:24px;}
-.pref-alert,.pref-confirm {background:#ca945e17;border-left:2px solid #daba8b;padding:5px 8px;margin-block:6px;font-size:12px;color:#ebcfad;}
+.pref-alert,.pref-confirm {background:var(--theme-warning-soft);border-left:2px solid var(--theme-warning);padding:5px 8px;margin-block:6px;font-size:12px;color:var(--theme-warning);}
 .pref-confirm button {margin:5px 5px 0 0;}
 .pref-tasks {list-style:none;margin:5px 0;padding:0;}
 .pref-tasks li {display:flex;gap:7px;align-items:center;min-height:26px;border-bottom:1px solid var(--line);}

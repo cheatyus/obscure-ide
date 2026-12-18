@@ -10,9 +10,9 @@
   overflow-x: hidden;
   overscroll-behavior: contain;
   padding: 4px;
-  border: 1px solid var(--menu-border, #575264);
+  border: 1px solid var(--menu-border);
   border-radius: 7px;
-  background: var(--menu-surface, #25242c);
+  background: var(--menu-surface);
   color: var(--menu-text, var(--text));
   font: 12px/1.15 var(--font-sans);
   box-shadow: 0 8px 24px #0008, 0 1px 3px #0009;
@@ -38,31 +38,31 @@
   color: var(--menu-text, var(--text));
   font: 500 12px/1.1 var(--font-sans);
 }
-.context-menu-icon {display:grid;place-items:center;color:var(--menu-icon, #b7a8cf);height:14px}
+.context-menu-icon {display:grid;place-items:center;color:var(--menu-icon);height:14px}
 .context-menu-label {min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .obscure-context-menu .context-menu-row kbd {
   min-width: 0;
   padding: 0;
   margin: 0;
-  color: var(--menu-muted, #aaa4b6);
+  color: var(--menu-muted);
   font: 11px/1.15 var(--font-mono);
   white-space: nowrap;
 }
 .obscure-context-menu .context-menu-row:is(:hover,:focus-visible):not(:disabled) {
-  background: var(--menu-focus, #a28aca37);
+  background: var(--menu-focus);
   color: var(--menu-focus-text, var(--menu-text, var(--text)));
   outline: none;
-  box-shadow: inset 0 0 0 1px var(--menu-focus-border, #b599ea50);
+  box-shadow: inset 0 0 0 1px var(--menu-focus-border);
 }
 .obscure-context-menu .context-menu-row:disabled {opacity:.45}
-.obscure-context-menu .context-menu-row.is-destructive,.context-menu-row.is-destructive .context-menu-icon {color:var(--menu-danger, #f0b7bd)}
-.context-menu-divider {height:1px;margin:3px 4px;background:var(--menu-separator, var(--menu-border, #5a5367))}
-.context-menu-icon.is-checked {color:var(--menu-check, var(--menu-icon, #cbb7ff))}
-.context-menu-chevron {color:var(--menu-muted, #b6afc2)}
+.obscure-context-menu .context-menu-row.is-destructive,.context-menu-row.is-destructive .context-menu-icon {color:var(--menu-danger)}
+.context-menu-divider {height:1px;margin:3px 4px;background:var(--menu-separator)}
+.context-menu-icon.is-checked {color:var(--menu-check)}
+.context-menu-chevron {color:var(--menu-muted)}
 .context-menu-current {
   max-width: 105px;
   overflow: hidden;
-  color: var(--menu-muted, #b6afc2);
+  color: var(--menu-muted);
   text-overflow: ellipsis;
   white-space: nowrap;
   font-size: 10px;

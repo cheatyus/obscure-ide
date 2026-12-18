@@ -1813,8 +1813,11 @@ export function App() {
       if (c) {
         applyTheme({ ...baseTheme.current, ...c });
         setThemeNames({ [plugin]: name });
+        return;
       }
     } catch {}
+    applyTheme(builtinThemeColors("builtin") ?? baseTheme.current);
+    setThemeNames({});
   }, [prefs.ready, prefs.settings.theme, plugins]);
   useEffect(() => {
     if (

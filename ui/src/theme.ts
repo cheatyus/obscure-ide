@@ -1,12 +1,12 @@
 import themes from "./assets/themes/builtins.json";
+import dracula from "./assets/themes/dracula.json";
 import "./theme-surfaces.css";
-import "./theme-chrome.css";
 import "./theme-selection.css";
 import "./theme-motion.css";
 
 type Colors = Record<string,string>;
 type Mode = "dark"|"light"|"contrast";
-const options = themes as unknown as {id:string;label:string;mode:Mode;colors:Colors}[];
+const options = [...themes, dracula] as unknown as {id:string;label:string;mode:Mode;colors:Colors}[];
 export const builtinThemes = options.map(({id,label,mode})=>({id,label,mode}));
 export const builtinThemeColors = (id:string) => options.find(theme=>theme.id===id)?.colors;
 
@@ -82,10 +82,23 @@ export function applyTheme(colors:Colors|null){
   const muted=legible(value("descriptionForeground",light?"#545767":"#a6a3b3"),editor,target);
   const marked=legible(value("errorForeground",light?"#ab202b":"#f6a3ad"),menu);
   const statusText=legible(value("statusBar.foreground",txt),status,target);
+  const error=legible(value("editorError.foreground",marked),editor,target);
+  const warning=legible(value("editorWarning.foreground",light?"#8c4600":"#e6bb72"),editor,target);
+  const success=legible(value("editorGutter.addedBackground",light?"#226138":"#93cba0"),editor,target);
+  const info=legible(value("editorInfo.foreground",accent),editor,target);
+  const button=value("button.background",accent);
+  const buttonHover=value("button.hoverBackground",shade(button,.09));
   const vars: Record<string,string>={
     "--bg":top,"--editor":editor,"--rail":value("activityBar.background",top),"--sidebar":side,
     "--text":txt,"--muted":muted,"--dim":muted,"--accent":accent,"--accent-bold":accent,
     "--line":line,"--hover":light?"#00000012":"#ffffff13",
+    "--shadow":light?"#00000033":"#00000099",
+    "--scrim":light?"#10151e55":"#00000065",
+    "--shell":top,"--soft-accent":blend(editor,accent,light?.11:.14),
+    "--theme-error":error,"--theme-warning":warning,"--theme-success":success,"--theme-info":info,
+    "--theme-error-soft":blend(editor,error,.13),"--theme-success-soft":blend(editor,success,.15),
+    "--theme-warning-soft":blend(editor,warning,.13),
+    "--brand-face":accent,"--brand-core":editor,"--window-close":light?"#b42133":"#b52c3b",
     "--tab":value("tab.inactiveBackground",top),"--active-tab":active,
     "--select":selection,
     "--selection-text":range.foreground(txt),
@@ -113,8 +126,10 @@ export function applyTheme(colors:Colors|null){
     "--status-surface":status,"--status-text":statusText,
     "--field":field,"--field-text":legible(txt,field,target),
     "--theme-active":selected,"--theme-active-text":legible(txt,selected,target),
-    "--theme-button":value("button.background",accent),
-    "--theme-button-text":legible(value("button.foreground",light?"#ffffff":"#15131b"),value("button.background",accent),target),
+    "--theme-button":button,
+    "--theme-button-hover":buttonHover,
+    "--theme-button-text":legible(value("button.foreground",light?"#ffffff":"#141414"),button,target),
+    "--theme-button-hover-text":legible(value("button.foreground",light?"#ffffff":"#141414"),buttonHover,target),
   };
   for(const [k,v] of Object.entries(light?syntaxLight:syntaxDark))
     vars["--syntax-"+k]=range.foreground(value("syntax."+k,v));

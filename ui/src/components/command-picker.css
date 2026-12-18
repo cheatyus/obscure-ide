@@ -29,7 +29,7 @@ dialog.obscure-command-dialog {
   overflow: hidden;
 }
 dialog.obscure-command-dialog[open] { display: flex; flex-direction: column; }
-dialog.obscure-command-dialog::backdrop { background: #11101868; }
+dialog.obscure-command-dialog::backdrop { background: var(--scrim); }
 .obscure-command-dialog .palette-input {
   flex: none;
   gap: 8px;

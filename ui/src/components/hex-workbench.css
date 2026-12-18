@@ -1,9 +1,9 @@
 .hex-workbench {
   --hex-line: var(--line);
-  --hex-accent: #cbb4f2;
-  --hex-selected: #5b4379;
-  --hex-selected-outline: #c7a7f0;
-  --hex-byte-text: #d9d9e7;
+  --hex-accent: var(--accent);
+  --hex-selected: var(--select);
+  --hex-selected-outline: var(--menu-focus-border);
+  --hex-byte-text: var(--code-text);
   user-select: none;
 }
 .hex-workbench .hex-title {
@@ -13,7 +13,7 @@
   gap: 10px;
   padding: 7px 15px;
   border-bottom: 1px solid var(--hex-line);
-  background: color-mix(in srgb, var(--editor), #6f5b85 7%);
+  background: var(--panel);
 }
 .hex-title-glyph {
   display: grid;
@@ -22,8 +22,8 @@
   height: 32px;
   border-radius: 7px;
   color: var(--hex-accent);
-  background: #b291df1c;
-  border: 1px solid #cfb4ed28;
+  background: var(--soft-accent);
+  border: 1px solid var(--line);
   flex: none;
 }
 .hex-title-name {
@@ -71,7 +71,7 @@
 }
 .hex-pages button {
   border: 1px solid var(--hex-line);
-  background: #ffffff07;
+  background: var(--field);
 }
 .hex-toolbar {
   padding: 7px 14px;
@@ -90,7 +90,7 @@
   gap: 4px;
   border: 1px solid var(--hex-line);
   border-radius: 6px;
-  background: #ffffff04;
+  background: var(--field);
   padding: 0 3px;
 }
 .hex-toolbar form > svg {
@@ -129,7 +129,7 @@
 }
 .hex-toolbar button:hover:not(:disabled),
 .hex-pages button:hover:not(:disabled) {
-  background: #c6a7f322;
+  background: var(--menu-focus);
   color: var(--hex-accent);
 }
 .hex-copy-group button {
@@ -143,7 +143,7 @@
   color: var(--hex-accent);
 }
 .hex-feedback-error {
-  color: #f0a6ad;
+  color: var(--theme-error);
 }
 .hex-workbench .hex-scroll {
   flex: 1;
@@ -154,7 +154,7 @@
   overscroll-behavior: contain;
 }
 .hex-workbench .hex-scroll:focus-visible {
-  outline: 1px solid #c9a9ef5c;
+  outline: 1px solid var(--theme-focus);
   outline-offset: -2px;
 }
 .hex-workbench .hex-grid {
@@ -217,14 +217,14 @@
   font-size: 11px;
 }
 .hex-workbench .hex-grid tr:nth-child(even) {
-  background: #ffffff03;
+  background: var(--hover);
 }
 .hex-workbench .hex-grid tbody tr:hover {
-  background: #ad90ce0e;
+  background: var(--soft-accent);
 }
 .hex-workbench .hex-grid td:nth-child(9),
 .hex-workbench .hex-grid thead th:nth-child(9) {
-  border-right: 1px solid #ffffff13;
+  border-right: 1px solid var(--line);
 }
 .hex-workbench .hex-grid .hex-ascii {
   padding: 0 8px 0 14px;
@@ -245,15 +245,15 @@
   cursor: cell;
 }
 .hex-byte:hover {
-  background: #c6a7f322;
+  background: var(--menu-focus);
 }
 .hex-ascii .hex-byte {
-  color: #a9cab8;
+  color: var(--theme-success);
 }
 .hex-byte.selected,
 .hex-ascii .hex-byte.selected {
   background: var(--hex-selected);
-  color: #fff;
+  color: var(--selection-text);
 }
 .hex-byte.caret {
   box-shadow: inset 0 0 0 1px var(--hex-selected-outline);

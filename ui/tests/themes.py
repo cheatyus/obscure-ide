@@ -26,8 +26,8 @@ def run():
         page.locator('.cm-content').wait_for()
         def prefs(): page.get_by_role('button',name='Configurações',exact=True).last.click();page.get_by_role('button',name='Temas',exact=True).click()
         prefs()
-        names=['Dark+ (padrão)','Dark Modern','Abyss','Monokai','Solarized Dark','Light Modern','Solarized Light','Alto contraste escuro','Alto contraste claro','Imported Light · Theme test']
-        schemes=['dark']*5+['light']*2+['dark']+['light']*2
+        names=['Dark+ (padrão)','Dark Modern','Abyss','Monokai','Solarized Dark','Light Modern','Solarized Light','Alto contraste escuro','Alto contraste claro','Dracula','Imported Light · Theme test']
+        schemes=['dark']*5+['light']*2+['dark','light','dark','light']
         vars=['--editor','--text','--menu-surface','--menu-text','--panel','--panel-text','--syntax-string','--syntax-keyword','--syntax-comment','--status-surface','--status-text']
         snapshots=[]
         for i,(name,scheme) in enumerate(zip(names,schemes)):
@@ -44,16 +44,19 @@ def run():
                 assert ratio(c[fg],c[bg])>=minimum-.004,(name,fg,bg,ratio(c[fg],c[bg]))
             if scheme=='light': assert 'brightness' in result['seti'],(name,result)
             snapshots.append(c['--editor'])
-            if i in (2,5,8):
+            if name == 'Dracula':
+                assert c['--editor'].lower()=='#282a36'
+                assert c['--text'].lower()=='#f8f8f2'
+            if i in (1,2,5,8,9):
                 page.get_by_role('button',name='Fechar preferências').click()
                 page.locator('.cm-content').wait_for()
                 if os.environ.get('OBSCURE_THEME_SHOT'):
                     page.screenshot(path=f"{os.environ['OBSCURE_THEME_SHOT']}-{i}.png")
                 prefs()
-        assert len(set(snapshots[:9]))>=7,snapshots
+        assert len(set(snapshots[:10]))>=8,snapshots
         page.reload()
         page.wait_for_function("() => document.documentElement.style.getPropertyValue('--editor')==='#fafafa'")
-        print('PASS: nine builtin palettes + imported light; contrast >=4.5/7 for menu, editor/syntax, panel and status; Seti light; persisted reload.')
+        print('PASS: ten builtin palettes + imported light; contrast >=4.5/7 for menu, editor/syntax, panel and status; Seti light; persisted reload.')
         b.close()
 
 if __name__=="__main__": run()

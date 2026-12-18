@@ -29,7 +29,7 @@
   display: flex;
   align-items: center;
   gap: 3px;
-  background: #ffffff03;
+  background: var(--hover);
   color: var(--text);
   padding-inline: 6px;
 }
@@ -67,7 +67,7 @@
   color: var(--text);
 }
 .open-editor.selected {
-  background: #b699e722;
+  background: var(--theme-active);
 }
 .open-editor > button:first-child {
   min-width: 0;
@@ -118,7 +118,7 @@
   justify-content: flex-start;
 }
 .menu-danger {
-  color: #efb8b7;
+  color: var(--menu-danger);
 }
 .workspace-dialog > header {
   display: flex;
@@ -140,7 +140,7 @@
 .workspace-dialog textarea {
   width: 100%;
   padding: 7px 9px;
-  background: #17171b;
+  background: var(--editor);
   border: 1px solid var(--line);
   border-radius: 4px;
   color: var(--text);
@@ -257,7 +257,7 @@
   padding: 4px 8px;
   border-bottom: 1px solid var(--line);
   color: var(--text);
-  background: #ffffff04;
+  background: var(--hover);
 }
 .split-side > header span {
   min-width: 0;
@@ -325,13 +325,13 @@
   text-overflow: ellipsis;
 }
 .compare-row.remove > span:first-child {
-  background: #e3616724;
+  background: var(--theme-error-soft);
 }
 .compare-row.add > span:last-child {
-  background: #65c39525;
+  background: var(--theme-success-soft);
 }
 .compare-row.change > span {
-  background: #b99c6331;
+  background: var(--theme-warning-soft);
 }
 .compare-panel > footer {
   padding: 5px 8px;

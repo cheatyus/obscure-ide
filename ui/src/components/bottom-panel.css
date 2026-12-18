@@ -6,7 +6,7 @@
   --wb-bar: var(--shell, var(--bg));
   --wb-raised: var(--field, var(--editor));
   --wb-edge: var(--menu-border, var(--line));
-  --wb-error: #f6abb1;
+  --wb-error: var(--theme-error);
   display: grid;
   flex: none;
   grid-template-rows: 6px 33px minmax(0, 1fr);
@@ -16,7 +16,7 @@
   position: relative;
   container-type: inline-size;
   background: var(--wb-background);
-  color: var(--text);
+  color: var(--panel-text);
 }
 .wb-divider {
   position: relative;
@@ -104,7 +104,7 @@
   padding: 5px 9px;
   min-height: 34px;
   border-bottom: 1px solid var(--line);
-  background: #ffffff03;
+  background: var(--panel);
 }
 .wb-spacer {
   flex: 1;
@@ -163,8 +163,8 @@
   z-index: 65;
   overflow: auto;
   overscroll-behavior: contain;
-  color: var(--text);
-  background: var(--menu-surface, var(--editor));
+  color: var(--menu-text);
+  background: var(--menu-surface);
   border: 1px solid var(--menu-border, var(--line));
   border-radius: 5px;
   padding: 4px;
@@ -175,7 +175,7 @@
 }
 .wb-picker-group + .wb-picker-group {
   margin-top: 3px;
-  border-top: 1px solid #ffffff13;
+  border-top: 1px solid var(--line);
   padding-top: 3px;
 }
 .wb-picker-caption {
@@ -259,10 +259,10 @@
   width: 5px;
   height: 5px;
   border-radius: 50%;
-  background: #828087;
+  background: var(--muted);
 }
 .wb-session-status > span[data-running] {
-  background: #9fc9a5;
+  background: var(--theme-success);
 }
 .wb-empty {
   display: flex;
@@ -312,10 +312,10 @@
   color: var(--wb-error);
 }
 .wb-row svg[data-level="warning"] {
-  color: #e8c37c;
+  color: var(--theme-warning);
 }
 .wb-row svg[data-level="info"] {
-  color: #a3c7e6;
+  color: var(--theme-info);
 }
 .wb-log-note,
 .wb-hint {
@@ -341,7 +341,7 @@
   border: 1px solid var(--wb-edge);
   border-radius: 4px;
   padding: 1px 7px;
-  color: var(--text);
+  color: var(--field-text);
   background: var(--field, var(--editor));
   font: 12px/1.35 var(--font-mono);
 }
@@ -397,8 +397,8 @@
   flex-wrap: wrap;
   gap: 5px;
   padding: 4px 10px;
-  background: #e78d950f;
-  border-bottom: 1px solid #e78d9538;
+  background: var(--theme-error-soft);
+  border-bottom: 1px solid var(--theme-error);
   font-size: 11px;
   color: var(--wb-error);
 }
@@ -510,10 +510,10 @@
   display: flex;
 }
 .wb-session-target[data-session-color="ok"] button > svg:first-child {
-  color: var(--theme-success, #a0cd9a);
+  color: var(--theme-success);
 }
 .wb-session-target[data-session-color="notice"] button > svg:first-child {
-  color: var(--theme-warning, #e3be7f);
+  color: var(--theme-warning);
 }
 .wb-terminal-shelves {
   display: grid;
@@ -599,8 +599,8 @@
   background: var(--hover);
 }
 .wb-filter-level[data-level="error"] { color: var(--wb-error); }
-.wb-filter-level[data-level="warning"] { color: var(--theme-warning, #e8c37c); }
-.wb-filter-level[data-level="info"] { color: var(--theme-info, #a3c7e6); }
+.wb-filter-level[data-level="warning"] { color: var(--theme-warning, var(--theme-warning)); }
+.wb-filter-level[data-level="info"] { color: var(--theme-info, var(--theme-info)); }
 .wb-problem-group {
   width: 100%;
 }
@@ -619,3 +619,6 @@
     grid-template-rows: repeat(2, minmax(0, 1fr));
   }
 }
+
+.wb-command input:focus-visible {outline-color:var(--theme-focus);outline-offset:1px;}
+.wb-picker-option:hover:not([aria-disabled="true"]) {background:var(--menu-focus);color:var(--menu-focus-text);}
