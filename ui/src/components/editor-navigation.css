@@ -1,0 +1,119 @@
+.obscure-editor-layout {
+  display: flex;
+  min-width: 0;
+  min-height: 0;
+  container-type: inline-size;
+}
+.obscure-editor-surface {
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: 0;
+  position: relative;
+}
+.obscure-editor-layout .cm-editor .cm-gutters {
+  padding-inline: 0;
+  border-inline-end: 1px solid var(--line);
+}
+.obscure-editor-layout .cm-editor .cm-lineNumbers {
+  min-inline-size: 51px;
+}
+.obscure-editor-layout .cm-editor .cm-lineNumbers .cm-gutterElement {
+  min-inline-size: 51px;
+  padding-inline: 8px 11px;
+  text-align: end;
+}
+.obscure-editor-layout .cm-editor .cm-line {
+  --obs-line-padding: 10px;
+  padding-inline: var(--obs-line-padding);
+}
+.obscure-editor-layout .cm-editor .cm-line.obs-indent-guides {
+  position: relative;
+  --obs-guide-color: color-mix(in srgb, var(--gutter) 28%, transparent);
+}
+.obscure-editor-layout .cm-editor .obs-indent-guides::before,
+.obscure-editor-layout .cm-editor .obs-active-indent::after {
+  content: "";
+  position: absolute;
+  inset-block: 0;
+  pointer-events: none;
+}
+.obscure-editor-layout .cm-editor .obs-indent-guides::before {
+  inset-inline-start: var(--obs-line-padding);
+  inline-size: var(--obs-guide-width);
+  background: repeating-linear-gradient(90deg,
+    var(--obs-guide-color) 0, var(--obs-guide-color) 1px,
+    transparent 1px, transparent var(--obs-guide-step));
+}
+.obscure-editor-layout .cm-editor .obs-active-indent::after {
+  inset-inline-start: calc(var(--obs-line-padding) + var(--obs-active-guide));
+  inline-size: 1px;
+  background: color-mix(in srgb, var(--accent-bold) 69%, transparent);
+}
+.obscure-editor-layout .cm-editor .cm-content .obs-bracket-0 {
+  color: var(--syntax-number, var(--accent));
+}
+.obscure-editor-layout .cm-editor .cm-content .obs-bracket-1 {
+  color: var(--syntax-property, var(--accent));
+}
+.obscure-editor-layout .cm-editor .cm-content .obs-bracket-2 {
+  color: var(--syntax-heading, var(--accent));
+}
+.obscure-editor-layout .cm-editor .cm-content .obs-bracket-3 {
+  color: var(--syntax-string, var(--accent));
+}
+.obscure-editor-layout .cm-editor .cm-content .cm-matchingBracket {
+  background: var(--select);
+  color: var(--selection-text, var(--text));
+  outline: 1px solid var(--theme-focus, var(--accent-bold));
+  outline-offset: 0;
+  border-radius: 2px;
+}
+.obscure-editor-layout .cm-editor .cm-content .cm-nonmatchingBracket {
+  background: color-mix(in srgb, var(--theme-error, #ed9ca8) 23%, transparent);
+  outline: 1px solid var(--theme-error, #ed9ca8);
+  border-radius: 2px;
+}
+.obscure-minimap {
+  position: relative;
+  flex: 0 0 clamp(62px, 10cqi, 108px);
+  align-self: stretch;
+  overflow: hidden;
+  border-inline-start: 1px solid var(--line);
+  background: color-mix(in srgb, var(--editor), var(--sidebar) 28%);
+  color: var(--gutter);
+  cursor: pointer;
+  touch-action: none;
+  user-select: none;
+}
+.obscure-minimap[aria-disabled="true"] {
+  cursor: default;
+}
+.obscure-minimap[data-dragging] {
+  cursor: grabbing;
+}
+.obscure-minimap:focus-visible {
+  outline: 1px solid var(--theme-focus, var(--accent));
+  outline-offset: -2px;
+}
+.obscure-minimap canvas,
+.obscure-minimap-viewport {
+  position: absolute;
+  inset: 0;
+  inline-size: 100%;
+  pointer-events: none;
+}
+.obscure-minimap canvas {
+  block-size: 100%;
+  opacity: .66;
+}
+.obscure-minimap-viewport {
+  inset-block-end: auto;
+  border-block: 1px solid color-mix(in srgb, var(--accent-bold) 40%, transparent);
+  background: color-mix(in srgb, var(--accent) 16%, transparent);
+}
+.obscure-minimap:is(:hover,:focus-visible,[data-dragging]) .obscure-minimap-viewport {
+  background: color-mix(in srgb, var(--accent) 26%, transparent);
+}
+@container (max-width: 340px) {
+  .obscure-minimap { display: none; }
+}

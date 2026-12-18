@@ -1,4 +1,4 @@
-# Obscure Project 0.5.5 — WebView2
+# Obscure IDE 0.5.6 — WebView2
 
 A interface desktop é feita com React, TypeScript e Tailwind, compilada pelo Vite. No Windows, o pywebview abre a interface local no WebView2. O app final não roda Node/Vite em segundo plano, não baixa scripts de CDN e não leva Electron. O WebView2 Runtime é um requisito do Windows.
 
@@ -9,12 +9,12 @@ Se o pacote compilado estiver presente, abra **Abrir Obscure.cmd**. A pasta **di
 ## Código e distribuição
 
 - **ui/**: fonte da interface web e lockfile de dependências.
-- **app/**: janela nativa, API de arquivos, importação/exportação de extensões e testes automatizados. O host não expõe uma função para executar código do computador.
+- **app/**: janela nativa, API de arquivos, importação/exportação de extensões e testes automatizados. A execução de comandos no terminal e de arquivos a partir do editor depende de uma ação explícita.
 - **code-oss/**: paleta Dark+ original e licença MIT da Microsoft, do [Code - OSS](https://github.com/microsoft/vscode/tree/0ca9a840038e2bf4805f87f38b7dcf47fe2f4147/extensions/theme-defaults).
 - **tools/**: script de build para Windows e instruções.
 - **dist/**: binário, runtime Python empacotado e recursos. Os arquivos de desenvolvimento não dependem dessa pasta.
 
-Na raiz, em PowerShell, rode **tools/build-windows.ps1**. Use **-BuildFrontend** para recompilar a interface com Node e npm. Sem esse sinalizador, o script reutiliza uma build web pronta em **ui/dist**. A dependência de empacotamento fica em **.build-venv**, isolada das instalações globais.
+Num checkout do Git, rode **.\tools\build-windows.ps1 -BuildFrontend** em PowerShell, na raiz, com Python, Node e npm disponíveis. Use **-BuildFrontend** para recompilar a interface. Sem esse sinalizador, o script reutiliza uma build web pronta em **ui/dist**. A dependência de empacotamento fica em **.build-venv**, isolada das instalações globais.
 
 ## Escopo
 
@@ -24,7 +24,7 @@ O Obscure é um editor próprio. A aparência usa convenções de editores de c�
 
 Use Ctrl+Shift+O para abrir uma pasta, Ctrl+O para arquivos, Ctrl+N para rascunho, Ctrl+S para salvar, Ctrl+W para fechar a aba, Ctrl+F para buscar e Ctrl+Shift+M para prévia Markdown. O app abre um arquivo por clique no explorador e não abre uma aba vazia ao iniciar. Rascunhos alterados pedem confirmação ao fechar. O limite da edição de texto é de 16 MiB por arquivo.
 
-O conteúdo do editor não vira HTML ativo. Comandos PowerShell/CMD são editados como texto, e o host acessa somente arquivos escolhidos pelo seletor nativo ou arquivos de uma pasta que você abriu. O pacote não depende de conexão com internet para abrir a interface. Para rodar os testes do host, use PYTHONPATH=app e python -m unittest discover -s app/tests.
+O conteúdo do editor não vira HTML ativo. Comandos PowerShell/CMD são editados como texto, e o navegador de arquivos do editor se limita aos itens que você selecionou ou ao workspace aberto. O pacote não depende de conexão com internet para abrir a interface. Para rodar os testes do host, use PYTHONPATH=app e python -m unittest discover -s app/tests.
 
 ### Ícones, arquivos com ponto e formatos não textuais
 
@@ -76,6 +76,16 @@ Use **Visualizar → Layout** para mostrar ou ocultar cada região e restaurar o
 Os menus da barra superior e do clique direito compartilham dimensões e estilos. Grupos e submenus mantêm as listas curtas, com rolagem de segurança apenas quando não há espaço na janela. Salvamento automático mostra um ícone de confirmação e estado acessível no menu Arquivo. A atualização deve substituir só a pasta ativa `Obscure Project` depois de testar e preservar a versão anterior em ZIP.
 
 Em **Configurações → Temas** você encontra Dark+, Dark Modern, Abyss, Monokai, Solarized Dark, Light Modern, Solarized Light e dois temas de alto contraste (claro e escuro). São paletas locais; não precisam de internet. A escolha fica no perfil, e temas declarativos importados continuam disponíveis.
+
+### Editor na 0.5.6
+
+- **Visualizar → Minimapa** alterna o mapa de rolagem. Arraste a área realçada ou navegue com as setas quando ela estiver em foco. O código também ganhou guias de recuo, destaque de pares e uma coluna de números separada.
+- **Botão direito no código** tem recortar, copiar, colar, seleção exata de ocorrências e paleta. A formatação JSON mantém nomes duplicados e valores numéricos como escritos.
+- **JavaScript e TypeScript** têm formatação, definições, referências, hierarquia de chamadas, correções rápidas, renomeação e refatorações no menu. A análise roda localmente sob demanda nos arquivos abertos. Renomeações, correções e refatorações mostram uma revisão antes de aplicar e não gravam arquivos automaticamente.
+- A seleção de texto e o tema ativo ganharam contraste. As transições curtas não afetam a digitação e seguem a preferência do sistema para reduzir movimento.
+- No modo janela, as bordas e os cantos permitem redimensionar sem colocar outra faixa no topo.
+
+A análise local não indexa todo o workspace e suas dependências. Adicionar ao chat cria só uma referência num rascunho local, sem enviar código nem chamar IA.
 
 ### Correção 0.5.5
 

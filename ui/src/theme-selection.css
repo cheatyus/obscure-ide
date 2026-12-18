@@ -1,0 +1,56 @@
+/* CodeMirror inserts a focused rule with a scoped class and five selectors;
+   match its tree and add the theme scope so the browser cannot pick its
+   purple/light default instead of the actual editor palette. */
+:root[data-theme] .cm-editor .cm-content {color:var(--code-text);}
+:root[data-theme] .cm-editor > .cm-scroller > .cm-selectionLayer .cm-selectionBackground {
+  background: var(--code-select-inactive);
+  box-shadow: inset 0 -1px var(--code-select-edge);
+}
+:root[data-theme] .cm-editor.cm-focused > .cm-scroller > .cm-selectionLayer .cm-selectionBackground {
+  background: var(--select);
+}
+:root[data-theme] .cm-editor .cm-content :is(.cm-searchMatch,.cm-searchMatch-selected) {
+  color: var(--code-text);
+  background: color-mix(in srgb,var(--editor) 72%,var(--code-select-edge));
+}
+:root[data-theme] .cm-editor .cm-content .cm-searchMatch-selected {
+  outline: 1px solid var(--code-select-edge);
+  outline-offset: -1px;
+}
+:root[data-theme] .obs-preferences .pref-theme-options .pref-theme-option {
+  min-height: 30px;
+  border: 1px solid transparent;
+  color: var(--menu-text);
+}
+:root[data-theme] .obs-preferences .pref-theme-options .pref-theme-option:is(:hover,:focus-visible) {
+  background: var(--menu-focus);
+  border-color: var(--menu-focus-border);
+  color: var(--menu-focus-text);
+}
+:root[data-theme] .obs-preferences .pref-theme-options .pref-theme-option[aria-pressed="true"],
+:root[data-theme] .obscure-context-menu .context-menu-row[aria-checked="true"] {
+  background: var(--theme-choice-bg);
+  color: var(--theme-choice-text);
+  box-shadow: inset 2px 0 var(--theme-choice-mark);
+}
+:root[data-theme] .obs-preferences .pref-theme-options .pref-theme-option[aria-pressed="true"] {
+  border-color: var(--menu-focus-border);
+}
+:root[data-theme] .obs-preferences .pref-theme-options .pref-theme-option[aria-pressed="true"] > svg,
+:root[data-theme] .obscure-context-menu .context-menu-row[aria-checked="true"] .context-menu-icon {
+  color: var(--theme-choice-mark);
+}
+:root[data-theme] .obs-preferences .pref-theme-options .pref-theme-option:focus-visible,
+:root[data-theme] .obscure-context-menu .context-menu-row[aria-checked="true"]:focus-visible {
+  outline: 1px solid var(--theme-choice-mark);
+  outline-offset: -2px;
+}
+:root[data-contrast="high"] .cm-editor > .cm-scroller > .cm-selectionLayer .cm-selectionBackground {
+  box-shadow: inset 0 -2px var(--code-select-edge);
+}
+@media (forced-colors: active) {
+  :root[data-theme] .cm-editor .cm-selectionLayer .cm-selectionBackground {
+    outline:1px solid Highlight;
+    outline-offset:-1px;
+  }
+}

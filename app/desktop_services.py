@@ -11,6 +11,7 @@ import threading
 import time
 
 from diagnostics import diagnose_text as inspect_text
+from local_clipboard import clipboard_text as read_clipboard_text
 from preferences import Preferences, valid_name
 from node_inspector import Controller
 from sessions import LocalSessions
@@ -55,6 +56,9 @@ class WorkbenchServices:
 
     def save_preferences(self, data, expected_revision=None):
         return self._reply(partial(self._settings.save, data, expected_revision))
+
+    def clipboard_text(self):
+        return self._reply(read_clipboard_text)
 
     def diagnose_text(self, language, text):
         return self._reply(partial(inspect_text, language, text))

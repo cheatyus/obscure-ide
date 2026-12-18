@@ -11,12 +11,14 @@ WM_GETMINMAXINFO = 0x24
 WM_TIMER = 0x113
 WM_NCLBUTTONDOWN = 0xA1
 WM_DRAG_TITLE = 0x8000 + 0x344
+WM_RESIZE_FRAME = 0x8000 + 0x345
 DRAG_TIMER = 0x4F44
 STYLE = -16
 WS_CAPTION = 0xC00000
 WS_THICKFRAME = 0x40000
 HTCAPTION = 2
 HTCLIENT = 1
+RESIZE_HITS = frozenset(range(10, 18))
 MONITOR_DEFAULTTONEAREST = 2
 VK_LBUTTON = 1
 SW_RESTORE = 9
@@ -45,11 +47,32 @@ def max_geometry(monitor, work):
 def hit_code(x, y, rect, dx, dy):
     """Resolve physical-pixel resize edges/corners, including monitors left of primary."""
     left, top, right, bottom = rect
+    if not (left <= x < right and top <= y < bottom):
+        return HTCLIENT
+    dx, dy = min(dx, (right - left) // 2), min(dy, (bottom - top) // 2)
     west, east = x < left + dx, x >= right - dx
     north, south = y < top + dy, y >= bottom - dy
-    if north: return 13 if west else 14 if east else 12
-    if south: return 16 if west else 17 if east else 15
+    # Use an L-shaped corner grip. The visible tip can be rounded off by DWM,
+    # but the adjacent strip stays draggable without eating the editor's clicks.
+    corner_x = min(2 * dx, (right - left) // 2)
+    corner_y = min(2 * dy, (bottom - top) // 2)
+    near_west, near_east = x < left + corner_x, x >= right - corner_x
+    near_north, near_south = y < top + corner_y, y >= bottom - corner_y
+    if (north and near_west) or (west and near_north):
+        return 13
+    if (north and near_east) or (east and near_north):
+        return 14
+    if (south and near_west) or (west and near_south):
+        return 16
+    if (south and near_east) or (east and near_south):
+        return 17
+    if north: return 12
+    if south: return 15
     return 10 if west else 11 if east else HTCLIENT
+
+
+def screen_lparam(x, y):
+    return (x & 0xFFFF) | ((y & 0xFFFF) << 16)
 
 
 def drag_origin(press, point, maximized_bounds, restored_width, work, dpi):
@@ -125,6 +148,30 @@ class WinChrome:
     def request_title_drag(self):
         return bool(self._post(self.hwnd, WM_DRAG_TITLE, 0, 0))
 
+    def request_frame_resize(self):
+        """Bridge fallback when WebView2, not the outer HWND, receives the edge click."""
+        return bool(self._post(self.hwnd, WM_RESIZE_FRAME, 0, 0))
+
+    def _edge_at(self, x, y):
+        if self.zoom(self.hwnd):
+            return HTCLIENT
+        dpi = self._dpi(self.hwnd) or 96
+        pad = self._metrics(92, dpi)
+        return hit_code(x, y, self._outer(), max(4, self._metrics(32, dpi) + pad),
+                        max(4, self._metrics(33, dpi) + pad))
+
+    def _resize_requested(self):
+        # Never trust renderer-provided coordinates or send to a foreign HWND.
+        # A physical left press must still be held on our own foreground border.
+        point = self._pointer()
+        if point is None:
+            return False
+        edge = self._edge_at(point.x, point.y)
+        if edge not in RESIZE_HITS:
+            return False
+        self._capture()
+        return bool(self._post(self.hwnd, WM_NCLBUTTONDOWN, edge, screen_lparam(point.x, point.y)))
+
     def _work(self, point=None):
         target = (self._monpoint(point, MONITOR_DEFAULTTONEAREST) if point is not None
                   else self._monwnd(self.hwnd, MONITOR_DEFAULTTONEAREST))
@@ -162,8 +209,7 @@ class WinChrome:
         if self._pointer() is None:
             return
         self._capture()
-        xy = (pt.x & 0xFFFF) | ((pt.y & 0xFFFF) << 16)
-        self._post(self.hwnd, WM_NCLBUTTONDOWN, HTCAPTION, xy)
+        self._post(self.hwnd, WM_NCLBUTTONDOWN, HTCAPTION, screen_lparam(pt.x, pt.y))
 
     def _drag_requested(self):
         point = self._pointer()
@@ -218,13 +264,11 @@ class WinChrome:
                 info.max_size = w.POINT(width, height)
                 return result
             if message == WM_NCHITTEST:
-                if self.zoom(hwnd):
-                    return HTCLIENT
                 x, y = c.c_short(lparam & 0xFFFF).value, c.c_short((lparam >> 16) & 0xFFFF).value
-                dpi = self._dpi(hwnd) or 96
-                pad = self._metrics(92, dpi)
-                return hit_code(x, y, self._outer(), max(4, self._metrics(32, dpi) + pad),
-                                max(4, self._metrics(33, dpi) + pad))
+                return self._edge_at(x, y)
+            if message == WM_RESIZE_FRAME:
+                self._resize_requested()
+                return 0
             if message == WM_DRAG_TITLE:
                 self._drag_requested()
                 return 0

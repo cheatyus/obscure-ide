@@ -1,0 +1,14 @@
+/* Hit areas only. Windows owns the actual resize and its DPI-aware bounds. */
+.obscure-window-resize {position:fixed;inset:0;z-index:70;pointer-events:none;--wx:6px;--wc:11px}
+.window-resize-zone {position:absolute;pointer-events:auto;background:transparent;touch-action:auto}
+.window-resize-zone:is(.top,.bottom) {left:var(--wc);right:var(--wc);height:var(--wx);cursor:ns-resize}
+.window-resize-zone.top {top:0}
+.window-resize-zone.bottom {bottom:0}
+.window-resize-zone:is(.left,.right) {top:var(--wc);bottom:var(--wc);width:var(--wx);cursor:ew-resize}
+.window-resize-zone.left {left:0}
+.window-resize-zone.right {right:0}
+.window-resize-zone:is(.top-left,.top-right,.bottom-left,.bottom-right) {width:var(--wc);height:var(--wc)}
+.window-resize-zone.top-left {top:0;left:0;cursor:nwse-resize}
+.window-resize-zone.top-right {top:0;right:0;cursor:nesw-resize}
+.window-resize-zone.bottom-left {bottom:0;left:0;cursor:nesw-resize}
+.window-resize-zone.bottom-right {bottom:0;right:0;cursor:nwse-resize}

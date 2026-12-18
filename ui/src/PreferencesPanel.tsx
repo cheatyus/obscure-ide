@@ -36,7 +36,7 @@ export function PreferencesPanel({prefs,section,onClose,onOpenSnippets,onOpenTas
   const go=(id:PreferenceSection)=>{setMsg("");setRecord(null);setDelete("");navigate(id);};
   const attempt=(f:()=>void)=>{try{f();setMsg("");return true;}catch(e){setMsg(e instanceof Error?e.message:String(e));return false;}};
   const exitAction=(action:()=>void)=>{onClose();action();};
-  const toggle=(id:"primarySidebar"|"secondarySidebar"|"panel"|"autoSave",label:string,hint:string)=>
+  const toggle=(id:"primarySidebar"|"secondarySidebar"|"panel"|"autoSave"|"minimap",label:string,hint:string)=>
     <Line key={id} label={label} hint={hint}><Toggle label={label} checked={s[id]} onChange={x=>attempt(()=>update({[id]:x}))}/></Line>;
   const readableError=msg||prefs.error;
   return <dialog className="obs-preferences" ref={el} aria-labelledby="pref-title" onCancel={e=>{e.preventDefault();if(record){setRecord(null);return;}latestClose.current();}} onClick={e=>{
@@ -65,6 +65,7 @@ export function PreferencesPanel({prefs,section,onClose,onOpenSnippets,onOpenTas
         {toggle("primarySidebar","Barra lateral principal","Explorador de arquivos e extensões.")}
         {toggle("secondarySidebar","Barra lateral secundária","Área adicional de ferramentas ao lado do editor.")}
         {toggle("panel","Painel inferior","Problemas, saída, depuração e terminais na coluna do editor.")}
+        {toggle("minimap","Minimapa","Mostra uma visão compacta do documento em editores com espaço.")}
         <button className="pref-action" onClick={()=>{if(attempt(()=>update({primarySidebar:true,secondarySidebar:false,panel:false})))setMsg("Visibilidade padrão restaurada.");}}>Restaurar regiões padrão</button>
       </>}
       {page==="profiles"&&<>
@@ -87,7 +88,7 @@ export function PreferencesPanel({prefs,section,onClose,onOpenSnippets,onOpenTas
       </>}
       {page==="themes"&&<>
         <p className="pref-lead">Escolha um tema para este perfil. Temas importados aparecem nesta lista.</p>
-        <div className="pref-options" role="group" aria-label="Temas disponíveis">{(themes.some(x=>x.id==="builtin")?themes:[{id:"builtin",label:"Dark+ (padrão)"},...themes]).map(t=><button className="pref-option" key={t.id} aria-pressed={s.theme===t.id} onClick={()=>attempt(()=>{update({theme:t.id});onSelectTheme?.(t.id);})}><Palette size={15}/><span>{t.label}</span>{s.theme===t.id&&<Check size={14}/>}</button>)}</div>
+        <div className="pref-options pref-theme-options" role="group" aria-label="Temas disponíveis">{(themes.some(x=>x.id==="builtin")?themes:[{id:"builtin",label:"Dark+ (padrão)"},...themes]).map(t=><button className="pref-option pref-theme-option" key={t.id} title={t.label} aria-pressed={s.theme===t.id} onClick={()=>attempt(()=>{update({theme:t.id});onSelectTheme?.(t.id);})}><Palette size={15} aria-hidden="true"/><span>{t.label}</span>{s.theme===t.id&&<Check size={14} aria-hidden="true"/>}</button>)}</div>
       </>}
       {page==="snippets"&&<>
         <p className="pref-lead">Insira um trecho reutilizável no arquivo em edição. Os snippets importados ficam na biblioteca de extensões.</p>

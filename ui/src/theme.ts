@@ -1,6 +1,8 @@
 import themes from "./assets/themes/builtins.json";
 import "./theme-surfaces.css";
 import "./theme-chrome.css";
+import "./theme-selection.css";
+import "./theme-motion.css";
 
 type Colors = Record<string,string>;
 type Mode = "dark"|"light"|"contrast";
@@ -27,6 +29,27 @@ function legible(a:string,b:string,target=4.5){
   for(let i=0; i<20 && ratio(result,b)<target;i++)result=blend(a,anchor,(i+1)/20);
   return result.slice(0,7);
 }
+// CodeMirror draws its selection behind syntax spans: it needs a distinct
+// tint that can share a readable foreground with unselected editor content.
+function editorSelection(editor:string, accent:string, preferred:string, target:number) {
+  const anchor=ratio("#000000",editor)>ratio("#ffffff",editor)?"#000000":"#ffffff";
+  const alpha=preferred.length===9?Number.parseInt(preferred.slice(7),16)/255:1;
+  const official=blend(editor,preferred,alpha);
+  const foreground=(c:string,bg:string)=> {
+    for(let i=0;i<=24;i++){
+      const candidate=blend(c,anchor,i/24);
+      if(ratio(candidate,editor)>=target && ratio(candidate,bg)>=target)return candidate;
+    }
+    return anchor;
+  };
+  const candidates=[official,...[.32,.39,.46,.54,.62,.71,.80].map(n=>blend(editor,accent,n))];
+  const readable=candidates.filter(c=>ratio(c,anchor)>=target);
+  const active=readable.find(c=>ratio(c,editor)>=(target===7?1.7:1.42))
+    || readable.sort((a,b)=>ratio(b,editor)-ratio(a,editor))[0]
+    || editor;
+  const inactive=blend(editor,active,.62);
+  return {active,inactive,foreground:(c:string)=>foreground(c,active)};
+}
 const syntaxDark={keyword:"#c59bed",string:"#a4c99c",number:"#deb68e",comment:"#858998",property:"#9dc7de",type:"#e7ba90",heading:"#d8b9ff",link:"#a7b5ff",function:"#c2c8ed"};
 const syntaxLight={keyword:"#743999",string:"#285f2c",number:"#8a410c",comment:"#52626e",property:"#245d79",type:"#854213",heading:"#6536a3",link:"#214da4",function:"#30458d"};
 
@@ -47,10 +70,11 @@ export function applyTheme(colors:Colors|null){
   const panel=value("panel.background",editor);
   const active=value("tab.activeBackground",shade(editor,.09));
   const selected=blend(editor,accent,light?.16:.22);
-  const rawSelect=value("editor.selectionBackground",selected);
-  const a=rawSelect.length===9?Number.parseInt(rawSelect.slice(7),16)/255:1;
-  let selection=blend(editor,rawSelect,a);
-  if(ratio(selection,txt)<target) selection=selected;
+  const range=editorSelection(editor,accent,value("editor.selectionBackground",selected),target);
+  const selection=range.active;
+  const selectEdge=legible(accent,editor,high?7:3);
+  const menuHover=blend(menu,accent,light?.14:.25);
+  const themeChoice=blend(menu,accent,light?.18:.29);
   const field=value("input.background",shade(menu,.035));
   const check=legible(accent,field,3);
   const focus=legible(value("focusBorder",accent),field,high?4.5:3);
@@ -64,7 +88,11 @@ export function applyTheme(colors:Colors|null){
     "--line":line,"--hover":light?"#00000012":"#ffffff13",
     "--tab":value("tab.inactiveBackground",top),"--active-tab":active,
     "--select":selection,
-    "--selection-text":legible(txt,selection,target),
+    "--selection-text":range.foreground(txt),
+    "--code-select-inactive":range.inactive,"--code-select-edge":selectEdge,
+    "--code-text":range.foreground(txt),
+    "--theme-choice-bg":themeChoice,"--theme-choice-text":legible(value("menu.foreground",txt),themeChoice,target),
+    "--theme-choice-mark":legible(accent,themeChoice,high?7:4.5),
     "--theme-focus":focus,"--theme-check":check,
     "--theme-check-ink":legible(light?"#ffffff":"#000000",check,high?7:4.5),
     "--theme-track":shade(editor,.035),"--theme-thumb":legible(shade(editor,.24),editor,3),
@@ -78,8 +106,8 @@ export function applyTheme(colors:Colors|null){
     "--panel":panel,"--panel-text":legible(txt,panel,target),
     "--menu-surface":menu,"--menu-text":legible(value("menu.foreground",txt),menu,target),
     "--menu-muted":legible(muted,menu,target),"--menu-icon":legible(muted,menu,target),"--menu-border":line,
-    "--menu-focus":blend(menu,accent,light?.14:.25),
-    "--menu-focus-text":legible(txt,blend(menu,accent,light?.14:.25),target),
+    "--menu-focus":menuHover,
+    "--menu-focus-text":legible(txt,menuHover,target),
     "--menu-focus-border":legible(accent,menu,3),"--menu-check":legible(accent,menu,high?7:4.5),
     "--menu-separator":line,"--menu-danger":marked,
     "--status-surface":status,"--status-text":statusText,
@@ -89,7 +117,7 @@ export function applyTheme(colors:Colors|null){
     "--theme-button-text":legible(value("button.foreground",light?"#ffffff":"#15131b"),value("button.background",accent),target),
   };
   for(const [k,v] of Object.entries(light?syntaxLight:syntaxDark))
-    vars["--syntax-"+k]=legible(value("syntax."+k,v),editor,target);
+    vars["--syntax-"+k]=range.foreground(value("syntax."+k,v));
   const root=document.documentElement;root.dataset.theme=light?"light":"dark";root.dataset.contrast=high?"high":"normal";
   root.style.colorScheme=light?"light":"dark";
   for(const [key,v] of Object.entries(vars))root.style.setProperty(key,v);

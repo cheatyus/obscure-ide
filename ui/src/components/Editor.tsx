@@ -1,5 +1,5 @@
-import { forwardRef, useEffect, useImperativeHandle, useMemo, useRef, type CSSProperties } from "react";
-import { Compartment, EditorState, Prec, type Extension } from "@codemirror/state";
+import { forwardRef, useEffect, useImperativeHandle, useMemo, useRef, useState, type CSSProperties, type MouseEvent } from "react";
+import { Compartment, EditorSelection, EditorState, Prec, type Extension } from "@codemirror/state";
 import {
   EditorView,
   keymap,
@@ -14,6 +14,7 @@ import {
   history,
   historyKeymap,
   indentWithTab,
+  isolateHistory,
 } from "@codemirror/commands";
 import {
   search,
@@ -40,6 +41,9 @@ import { powerShell } from "@codemirror/legacy-modes/mode/powershell";
 import type { Tab } from "../bridge";
 import { isMd } from "../bridge";
 import { floatingFindPanel } from "./FindPanel";
+import { EditorMinimap, minimapUpdates } from "./EditorMinimap";
+import { editorGuides } from "./editorGuides";
+import "./editor-navigation.css";
 import "./editor-settings.css";
 
 function batch() {
@@ -69,6 +73,8 @@ function language(name: string): Extension {
     case "jsx":
       return javascript({ jsx: true });
     case "ts":
+    case "cts":
+    case "mts":
     case "tsx":
       return javascript({ jsx: ext === "tsx", typescript: true });
     case "json":
@@ -149,6 +155,7 @@ export type ScopedEditorSettings = {
   tabSize?: number;
   fontFamily?: string;
   fontSize?: number;
+  minimap?: boolean;
 };
 
 const scopedConfig = new Compartment();
@@ -171,10 +178,23 @@ function localFontFamily(value: string | undefined): string | undefined {
   return families.join(", ") + ", var(--font-mono)";
 }
 
+type EditorRange = { from: number; to: number };
+type EditChange = EditorRange & { insert: string };
+
+function validRange(range: EditorRange, max: number): boolean {
+  return Number.isInteger(range.from) && Number.isInteger(range.to)
+    && range.from >= 0 && range.to >= range.from && range.to <= max;
+}
+
 export interface EditAPI {
   focus(): void;
   find(): void;
   selectedText(): string;
+  snapshot(): { from: number; to: number; cursor: number; text: string };
+  setRange(from: number, to: number): void;
+  setRanges(ranges: readonly EditorRange[], primaryIndex?: number): boolean;
+  applyEdits(edits: readonly EditChange[]): boolean;
+  positionAtCoords(x: number, y: number): number | null;
   insert(text: string): void;
   jumpTo(line:number,column?:number):void;
 }
@@ -184,13 +204,15 @@ interface Props {
   onCursor: (a: number, b: number) => void;
   cache: Map<string, EditorState>;
   settings?: ScopedEditorSettings;
+  onCodeContextMenu?: (event: MouseEvent<HTMLDivElement>) => void;
 }
 export const Editor = forwardRef<EditAPI, Props>(function Editor(
-  { tab, onEdit, onCursor, cache, settings },
+  { tab, onEdit, onCursor, cache, settings, onCodeContextMenu },
   ref,
 ) {
   const place = useRef<HTMLDivElement>(null);
   const view = useRef<EditorView | null>(null);
+  const [instance, setInstance] = useState<EditorView | null>(null);
   const callbacks = useRef({ onEdit, onCursor });
   callbacks.current = { onEdit, onCursor };
   const wraps = settings?.wordWrap === true || settings?.wordWrap === "on";
@@ -223,6 +245,37 @@ export const Editor = forwardRef<EditAPI, Props>(function Editor(
         return range && !range.empty && range.to - range.from <= 4096
           ? state!.doc.sliceString(range.from, range.to) : "";
       },
+      snapshot: () => {
+        const state = view.current?.state;
+        if (!state) return { from: 0, to: 0, cursor: 0, text: "" };
+        const { from, to, head } = state.selection.main;
+        return { from, to, cursor: head, text: state.doc.sliceString(from, to) };
+      },
+      setRange: (from, to) => {
+        const v = view.current;
+        if (v && validRange({ from, to }, v.state.doc.length))
+          v.dispatch({ selection: EditorSelection.single(from, to) });
+      },
+      setRanges: (ranges, primaryIndex = 0) => {
+        const v = view.current;
+        if (!v || !ranges.length || ranges.length > 4000
+          || !Number.isInteger(primaryIndex) || primaryIndex < 0 || primaryIndex >= ranges.length
+          || !ranges.every(range => validRange(range, v.state.doc.length))) return false;
+        v.dispatch({ selection: EditorSelection.create(
+          ranges.map(({ from, to }) => EditorSelection.range(from, to)), primaryIndex,
+        ) });
+        return true;
+      },
+      applyEdits: (edits) => {
+        const v = view.current;
+        if (!v || !edits.length || edits.length > 4000) return false;
+        const ordered = [...edits].sort((a, b) => a.from - b.from || a.to - b.to);
+        if (!ordered.every((item, i) => validRange(item, v.state.doc.length)
+          && typeof item.insert === "string" && (!i || ordered[i - 1].to <= item.from))) return false;
+        v.dispatch({ changes: ordered, userEvent: "input", annotations: isolateHistory.of("full") });
+        return true;
+      },
+      positionAtCoords: (x, y) => view.current?.posAtCoords({ x, y }, false) ?? null,
       jumpTo: (line,column=1) => {
         const v=view.current;
         if(!v)return;
@@ -252,13 +305,16 @@ export const Editor = forwardRef<EditAPI, Props>(function Editor(
             doc: tab.text,
             extensions: [
               scopedConfig.of(initialOptions.current),
+              EditorState.allowMultipleSelections.of(true),
               highlightActiveLine(),
               drawSelection(),
               highlightSpecialChars(),
               history(),
               indentOnInput(),
-              bracketMatching(),
+              bracketMatching({ afterCursor: true, maxScanDistance: 12000 }),
               syntaxHighlighting(highlighting),
+              editorGuides,
+              minimapUpdates,
               language(tab.name),
               search({ top: true }),
               searchPhrases,
@@ -288,6 +344,7 @@ export const Editor = forwardRef<EditAPI, Props>(function Editor(
           });
     const v = new EditorView({ state, parent: place.current });
     view.current = v;
+    setInstance(v);
     v.focus();
     const h = state.selection.main.head,
       l = state.doc.lineAt(h);
@@ -296,6 +353,7 @@ export const Editor = forwardRef<EditAPI, Props>(function Editor(
       cache.set(key, v.state);
       v.destroy();
       view.current = null;
+      setInstance(existing => existing === v ? null : existing);
     };
   }, [tab.uid, tab.name, cache]);
   useEffect(() => {
@@ -305,6 +363,12 @@ export const Editor = forwardRef<EditAPI, Props>(function Editor(
     }
   }, [tab.uid, tab.name, currentOptions]);
   useEffect(() => view.current?.requestMeasure(), [family, fontSize]);
-  return <div className="editor-host" data-testid="editor" ref={place}
-    data-scoped-font-size={fontSize ? "true" : undefined} style={fontOverrides} />;
+  return <div className="editor-host obscure-editor-layout" data-testid="editor"
+    data-scoped-font-size={fontSize ? "true" : undefined} style={fontOverrides}
+    onContextMenu={event => {
+      if (event.target instanceof Element && event.target.closest(".cm-content")) onCodeContextMenu?.(event);
+    }}>
+    <div className="obscure-editor-surface" ref={place} />
+    {settings?.minimap !== false && <EditorMinimap view={instance} />}
+  </div>;
 });

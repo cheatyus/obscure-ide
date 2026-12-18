@@ -14,6 +14,7 @@ import {
   Columns2,
   PanelBottom,
   Check,
+  Clipboard,
   ChevronDown,
   ChevronRight,
   ChevronsUpDown,
@@ -29,6 +30,13 @@ import {
   Keyboard,
   LayoutPanelLeft,
   List,
+  Map as MapIcon,
+  MessageSquare,
+  Pencil,
+  Scissors,
+  Copy,
+  Braces,
+  LocateFixed,
   PanelLeftClose,
   PanelLeftOpen,
   PanelRightOpen,
@@ -40,7 +48,7 @@ import {
   Upload,
   X,
 } from "lucide-react";
-import type { EditorState } from "@codemirror/state";
+import { ChangeSet, Text, type EditorState } from "@codemirror/state";
 import {
   Editor,
   type EditAPI,
@@ -112,8 +120,14 @@ import {
 } from "./bridge";
 import { applyTheme, builtinThemes, builtinThemeColors } from "./theme";
 import { watchDesktopApi } from "./desktop-ready";
+import { WindowResize } from "./components/WindowResize";
+import { EditorActionDialog, type EditorDialogModel } from "./components/EditorActionDialog";
+import { isEditable, formatJson, isJson, occurrences, virtualPath, wordAt, type CodeEdit, type EditorActionTarget } from "./editor-local-actions";
+import { semantic, type SemanticDoc, type SemanticEdits, type SemanticLocation } from "./semantic";
 
 type Panel = "explorer" | "extensions";
+type CodeMenu = {target:EditorActionTarget; x:number; y:number};
+type CodeNavigation = "definition"|"references"|"typeDefinition"|"implementations";
 type Cmd = {
   label: string;
   key?: string;
@@ -143,6 +157,8 @@ function lang(name: string) {
     ? "Markdown"
     : {
         ts: "TypeScript",
+        cts: "TypeScript",
+        mts: "TypeScript",
         tsx: "TypeScript",
         js: "JavaScript",
         jsx: "JavaScript",
@@ -250,6 +266,10 @@ export function App() {
     limited: boolean;
   } | null>(null);
   const [treeDialog, setTreeDialog] = useState<HTMLButtonElement>();
+  const [codeMenu, setCodeMenu] = useState<CodeMenu | null>(null);
+  const [codeDialog, setCodeDialog] = useState<EditorDialogModel | null>(null);
+  const [codeBusy, setCodeBusy] = useState(false);
+  const manualSaveOnly = useRef(new Set<string>());
   const [clipboardEntry, setClipboardEntry] = useState<{
     count: number;
     cut: boolean;
@@ -330,6 +350,9 @@ export function App() {
   const current = tabs.find((d) => d.uid === active);
   const sideDoc = tabs.find((d) => d.uid === sideUid && d.uid !== active);
   const focused = sideFocused && sideDoc ? sideDoc : current || sideDoc;
+  const codeSeats = useRef<{main?:string;side?:string}>({});
+  codeSeats.current = { main: isEditable(current) ? current.uid : undefined,
+    side: isEditable(sideDoc) ? sideDoc.uid : undefined };
   const analyzed = useLocalDiagnostics(focused, ready);
   const orderedTabs = [
     ...tabs.filter((d) => d.text !== d.saved),
@@ -375,6 +398,7 @@ export function App() {
     setMenu(null);
     setTreeMenu(null);
     setTreeDialog(undefined);
+    setCodeMenu(null);
     setPalette(true);
   };
   const message = (e: unknown) =>
@@ -565,6 +589,7 @@ export function App() {
             )
           : await result(bridge().save_file(d.id, d.text));
       if (!stored) return false;
+      manualSaveOnly.current.delete(which);
       setTabs((ts) =>
         ts.map((x) =>
           x.uid === which
@@ -593,6 +618,7 @@ export function App() {
     }
   }
   function remove(uid: string) {
+    manualSaveOnly.current.delete(uid);
     const ts = docs.current,
       i = ts.findIndex((x) => x.uid === uid),
       next = ts[i + 1] || ts[i - 1];
@@ -639,6 +665,7 @@ export function App() {
     e.currentTarget.focus({preventScroll:true});
     setMenu(null);
     setTreeDialog(undefined);
+    setCodeMenu(null);
     const rect = e.currentTarget.getBoundingClientRect();
     const keyboard = e.button !== 2 && e.clientX === 0 && e.clientY === 0;
     setTreeMenu({ entry, x: keyboard ? rect.left : e.clientX, y: keyboard ? rect.bottom : e.clientY });
@@ -993,6 +1020,7 @@ export function App() {
     const number = (value: unknown) =>
       typeof value === "number" && Number.isFinite(value) ? value : undefined;
     return {
+      minimap: prefs.settings.minimap,
       wordWrap: flag(setting("wordWrap")),
       lineNumbers: flag(setting("lineNumbers")),
       tabSize: number(setting("tabSize")),
@@ -1051,6 +1079,300 @@ export function App() {
       (await result(bridge().read_file(id))).text;
     const [a, b] = await Promise.all([get(compareFrom.id), get(entry.id)]);
     setComparison({ aName: compareFrom.name, bName: entry.name, a, b });
+  }
+  function codeEditor(uid: string) {
+    return codeSeats.current.side === uid ? sideEditor.current :
+      codeSeats.current.main === uid ? editor.current : null;
+  }
+  function captureCodeTarget(tab?: Tab): EditorActionTarget | null {
+    if (!isEditable(tab)) return null;
+    const snapshot = codeEditor(tab.uid)?.snapshot();
+    return snapshot ? { ...snapshot, uid:tab.uid, source:tab.text, name:tab.name } : null;
+  }
+  function openCodeMenu(target: EditorActionTarget, x: number, y: number) {
+    setMenu(null);
+    setTreeDialog(undefined);
+    setTreeMenu(null);
+    setSideFocused(codeSeats.current.side === target.uid);
+    setCodeMenu({ target, x, y });
+  }
+  function showCodeContext(event: ReactMouseEvent<HTMLDivElement>, tab: Tab) {
+    const handle = codeEditor(tab.uid);
+    if (!handle) return;
+    event.preventDefault();
+    event.stopPropagation();
+    handle.focus();
+    const {from,to} = handle.snapshot();
+    const keyboard = event.clientX === 0 && event.clientY === 0;
+    const offset = !keyboard ? handle.positionAtCoords(event.clientX,event.clientY) : null;
+    if (offset !== null && (from === to || offset < from || offset > to)) handle.setRange(offset,offset);
+    const target = captureCodeTarget(tab);
+    if (target) {
+      const bounds = event.currentTarget.getBoundingClientRect();
+      openCodeMenu(target, keyboard ? bounds.left + 30 : event.clientX, keyboard ? bounds.top + 32 : event.clientY);
+    }
+  }
+  function confirmCodeTarget(target: EditorActionTarget) {
+    const tab = docs.current.find(t => t.uid === target.uid);
+    if (!isEditable(tab) || tab.text !== target.source || tab.name !== target.name)
+      throw Error("O editor mudou desde a abertura do menu. Tente novamente.");
+    return tab;
+  }
+  function editCodeAtTarget(target: EditorActionTarget, insert: string) {
+    confirmCodeTarget(target);
+    const handle=codeEditor(target.uid);
+    if (!handle?.applyEdits([{from:target.from,to:target.to,insert}]))
+      throw Error("O editor não está mais visível. Abra a aba e tente novamente.");
+    handle.focus();
+  }
+  async function copyCode(target: EditorActionTarget, cut = false) {
+    confirmCodeTarget(target);
+    if (!target.text) return;
+    await copyWorkbenchText(target.text);
+    if (cut) editCodeAtTarget(target, "");
+  }
+  async function pasteCode(target: EditorActionTarget) {
+    confirmCodeTarget(target);
+    const read = navigator.clipboard?.readText?.bind(navigator.clipboard);
+    const native = window.pywebview?.api?.clipboard_text;
+    let plain: string | undefined;
+    if (read) {
+      const grant = !native || await navigator.permissions?.query({name:"clipboard-read" as PermissionName})
+        .then(value => value.state === "granted").catch(() => false);
+      if (grant) {
+        try { plain = await read(); } catch { /* Use the native text-only method. */ }
+      }
+    }
+    if (plain === undefined && native) plain = await result(bridge().clipboard_text!());
+    if (plain === undefined) throw Error("Não foi possível ler a área de transferência. Use Ctrl+V no editor.");
+    if (!plain.length) throw Error("A área de transferência não contém texto.");
+    if (plain.length > 2 * 1024 * 1024 || plain.includes("\0"))
+      throw Error("O texto para colar é inválido ou excede o limite.");
+    editCodeAtTarget(target, plain.replace(/\r\n?/g,"\n"));
+  }
+  function changeOccurrences(target: EditorActionTarget) {
+    confirmCodeTarget(target);
+    const match = occurrences(target.source,target);
+    const handle=codeEditor(target.uid);
+    if (!match.ranges.length || !handle?.setRanges(match.ranges,match.primary))
+      throw Error("Nenhuma ocorrência selecionável neste editor.");
+    handle.focus();
+    notify(match.ranges.length + (match.ranges.length === 1 ? " ocorrência selecionada." : " ocorrências selecionadas no arquivo atual."));
+  }
+  const analysisLock = useRef(false);
+  async function withCodeAnalysis<T>(analyze: () => Promise<T>) {
+    if (analysisLock.current) throw Error("Aguarde a análise local em andamento.");
+    analysisLock.current = true;
+    setCodeBusy(true);
+    try {return await analyze();}
+    finally {analysisLock.current = false;setCodeBusy(false);}
+  }
+  function semanticSources(target: EditorActionTarget, onlyTarget = false): SemanticDoc[] {
+    confirmCodeTarget(target);
+    return docs.current.filter(isEditable).filter(t => semantic.supports(t.name) && (!onlyTarget || t.uid===target.uid))
+      .map(t => ({ id:t.uid, name:t.name, path:virtualPath(t), text:t.text }));
+  }
+  function verifySemanticSource(source: SemanticDoc) {
+    const tab = docs.current.find(t=>t.uid===source.id);
+    if (!isEditable(tab) || source.text!==tab.text || source.name!==tab.name || source.path!==virtualPath(tab))
+      throw Error("Um dos arquivos abertos mudou. Abra o menu de novo para recalcular.");
+    return tab;
+  }
+  function codeOffset(target: EditorActionTarget) {
+    const word = wordAt(target.source, target.cursor);
+    return word ? Math.min(word.from+1, word.to-1) : target.cursor;
+  }
+  function jumpCodeLocation(row: SemanticLocation, sources: SemanticDoc[]) {
+    const source = sources.find(doc=>doc.id===row.id);
+    if (!source) throw Error("O destino não está em um arquivo aberto.");
+    const tab = verifySemanticSource(source);
+    setCodeDialog(null);
+    if (codeSeats.current.side === tab.uid) {
+      setSideFocused(true);
+      const handle=codeEditor(tab.uid);
+      handle?.jumpTo(row.line,row.column);
+      handle?.setRange(row.start,row.end);
+    } else {
+      activateTab(tab);
+      requestAnimationFrame(() => requestAnimationFrame(() => {
+        const visible = docs.current.find(t=>t.uid===tab.uid);
+        if (visible?.text===source.text) {
+          const handle=codeEditor(tab.uid);
+          handle?.jumpTo(row.line,row.column);
+          handle?.setRange(row.start,row.end);
+        }
+      }));
+    }
+  }
+  async function navigateCode(target: EditorActionTarget, action: CodeNavigation) {
+    const sources = semanticSources(target);
+    const results = await withCodeAnalysis(() => semantic[action](sources, target.uid, codeOffset(target)));
+    confirmCodeTarget(target);
+    if (!results.length) {
+      notify("Nenhum destino encontrado nos arquivos JS/TS abertos.");
+      return;
+    }
+    if (results.length === 1 && action !== "references") {
+      jumpCodeLocation(results[0],sources);
+      return;
+    }
+    const titles = {
+      definition:"Definições", references:"Referências", typeDefinition:"Definições de tipo", implementations:"Implementações",
+    };
+    setCodeDialog({type:"locations",title:titles[action],locations:results,choose:(row)=>jumpCodeLocation(row,sources)});
+  }
+  async function callHierarchy(target: EditorActionTarget) {
+    const sources=semanticSources(target);
+    const nodes=await withCodeAnalysis(()=>semantic.calls(sources,target.uid,codeOffset(target)));
+    confirmCodeTarget(target);
+    if (!nodes.length) {notify("Não foi possível identificar uma função para a hierarquia.");return;}
+    const groups=nodes.flatMap(node=>[
+      {label:"Chamadas recebidas · "+node.symbol,items:node.incoming.flatMap(call=>
+        (call.sites.length?call.sites:[call.item]).map(location=>({...location,label:call.symbol})))},
+      {label:"Chamadas realizadas · "+node.symbol,items:node.outgoing.flatMap(call=>
+        (call.sites.length?call.sites:[call.item]).map(location=>({...location,label:call.symbol})))},
+    ]);
+    setCodeDialog({type:"locations",title:"Hierarquia de chamadas",locations:[],groups,choose:row=>jumpCodeLocation(row,sources)});
+  }
+  async function quickFixCode(target: EditorActionTarget) {
+    const tab=confirmCodeTarget(target),sources=semanticSources(target);
+    const fixes=await withCodeAnalysis(()=>semantic.codeFixes(sources,target.uid,
+      {start:target.from,end:target.to},{tabSize:editorScope(tab).tabSize??2,insertSpaces:true}));
+    confirmCodeTarget(target);
+    if (!fixes.length) {notify("Nenhuma correção local disponível nesta seleção.");return;}
+    setCodeDialog({type:"refactors",title:"Correção rápida",choices:fixes.map((fix,i)=>({
+      refactor:"local",action:String(i),label:fix.title,detail:fix.diagnostic.message,
+    })),choose:async(choice)=>{
+      const fix=fixes[Number(choice.action)];
+      if(fix)reviewSemanticEdits("Revisar correção",fix.edits,sources);
+    }});
+  }
+  function prepareSemanticEdits(changes: readonly SemanticEdits[], sources: readonly SemanticDoc[]) {
+    const seen = new Set<string>();
+    return changes.flatMap(group => {
+      const source = sources.find(t=>t.id===group.id);
+      if (!source || seen.has(group.id)) throw Error("A ação retornou um arquivo fora dos editores abertos.");
+      seen.add(group.id);
+      const tab = verifySemanticSource(source);
+      const edits:CodeEdit[] = group.changes.map(e => ({from:e.start,to:e.end,insert:e.text}))
+        .filter(e=>source.text.slice(e.from,e.to)!==e.insert).sort((a,b)=>a.from-b.from||a.to-b.to);
+      let end = 0;
+      for (const edit of edits) {
+        if (!Number.isInteger(edit.from)||!Number.isInteger(edit.to)||edit.from<end||edit.to<edit.from||edit.to>source.text.length)
+          throw Error("A análise retornou alterações conflitantes.");
+        end=edit.to;
+      }
+      if (!edits.length) return [];
+      if (edits.length>4000) throw Error("A ação faria alterações demais em um único arquivo.");
+      const tx = ChangeSet.of(edits, source.text.length);
+      const text = tx.apply(Text.of(source.text.split("\n"))).toString();
+      return [{tab,tx,edits,text}];
+    });
+  }
+  function applySemanticEdits(changes: readonly SemanticEdits[], sources: readonly SemanticDoc[]) {
+    if (saving) throw Error("Aguarde até que o salvamento atual termine.");
+    for (const original of sources) verifySemanticSource(original);
+    const plan = prepareSemanticEdits(changes,sources);
+    const updated = new Map(plan.map(item=>[item.tab.uid,item.text]));
+    for (const {tab,tx,edits} of plan) {
+      manualSaveOnly.current.add(tab.uid);
+      const editorHandle = codeEditor(tab.uid);
+      if (editorHandle) {
+        if (!editorHandle.applyEdits(edits)) throw Error("Não foi possível aplicar uma das alterações no editor.");
+      } else {
+        const key=tab.uid+"|"+tab.name, state=cache.current.get(key);
+        if (state?.doc.toString()===tab.text)
+          cache.current.set(key,state.update({changes:tx,userEvent:"input"}).state);
+        else cache.current.delete(key);
+      }
+    }
+    setTabs(tabs=>tabs.map(tab=>updated.has(tab.uid)?{...tab,text:updated.get(tab.uid)!}:tab));
+    setCodeDialog(null);
+    if (plan.length) notify(plan.length===1?"Alterações aplicadas. Salve quando quiser gravar.":"Alterações aplicadas aos editores. Nenhum arquivo salvo.");
+    else notify("O documento já está formatado.");
+  }
+  function reviewSemanticEdits(title: string, changes: readonly SemanticEdits[], sources: readonly SemanticDoc[]) {
+    const plan = prepareSemanticEdits(changes,sources);
+    if (!plan.length) throw Error("A análise não encontrou mudanças a aplicar.");
+    const compact = (value:string) => value.length>100 ? value.slice(0,100)+"…" : value;
+    setCodeDialog({type:"review",title,files:plan.map(({tab,edits})=>({
+      id:tab.uid,name:tab.name,count:edits.length,
+      samples:edits.slice(0,3).map(e=>({before:compact(tab.text.slice(e.from,e.to)),after:compact(e.insert)})),
+    })),apply:()=>applySemanticEdits(changes,sources)});
+  }
+  function renameCode(target: EditorActionTarget) {
+    const word=wordAt(target.source,target.cursor);
+    if (!word) throw Error("Coloque o cursor sobre um símbolo para renomear.");
+    const sources=semanticSources(target);
+    setCodeDialog({type:"rename",title:"Renomear símbolo",name:word.text,submit:async(newName)=>{
+      const changes=await withCodeAnalysis(()=>semantic.rename(sources,target.uid,codeOffset(target),newName));
+      reviewSemanticEdits("Revisar renomeação",changes,sources);
+    }});
+  }
+  async function refactorCode(target: EditorActionTarget) {
+    const sources=semanticSources(target);
+    const range={start:target.from,end:target.to};
+    const choices=await withCodeAnalysis(()=>semantic.refactors(sources,target.uid,range));
+    confirmCodeTarget(target);
+    if (!choices.length) {
+      notify("Nenhuma refatoração local disponível para esta seleção.");
+      return;
+    }
+    setCodeDialog({type:"refactors",title:"Refatorar",choices,choose:async(choice)=>{
+      const changes=await withCodeAnalysis(()=>semantic.refactor(sources,target.uid,range,choice.refactor,choice.action));
+      reviewSemanticEdits("Revisar refatoração",changes,sources);
+    }});
+  }
+  const canFormat = (name:string) => isJson(name)||semantic.supports(name);
+  async function formatCode(target: EditorActionTarget) {
+    const tab=confirmCodeTarget(target), tabSize=editorScope(tab).tabSize??2;
+    if (isJson(tab.name)) {
+      const text=formatJson(tab.text,tabSize);
+      if(text===tab.text){notify("O documento já está formatado.");return;}
+      applySemanticEdits([{id:tab.uid,changes:[{start:0,end:tab.text.length,text}]}],
+        [{id:tab.uid,name:tab.name,path:virtualPath(tab),text:tab.text}]);
+    } else {
+      const sources=semanticSources(target,true);
+      const changes=await withCodeAnalysis(()=>semantic.format(sources,target.uid,{tabSize,insertSpaces:true}));
+      applySemanticEdits(changes,sources);
+    }
+  }
+  function editorCodeMenu(target: EditorActionTarget, extras = true): MenuAction[] {
+    const src=semantic.supports(target.name), word=!!wordAt(target.source,target.cursor);
+    const allowed=(key:string) => Object.values(prefs.bindings).includes(key)?undefined:key;
+    const scope="Análise local dos arquivos JS/TS abertos.";
+    return [
+      {label:"Recortar",icon:Scissors,group:"Área de transferência",key:"Ctrl+X",disabled:!target.text,run:run(()=>copyCode(target,true))},
+      {label:"Copiar",icon:Copy,group:"Área de transferência",key:"Ctrl+C",disabled:!target.text,run:run(()=>copyCode(target))},
+      {label:"Colar",icon:Clipboard,group:"Área de transferência",key:"Ctrl+V",run:run(()=>pasteCode(target))},
+      ...(src ? [{label:"Ir para…",icon:LocateFixed,group:"Código",disabled:codeBusy,children:[
+        {label:"Ir para definição",key:"F12",title:scope,run:run(()=>navigateCode(target,"definition"))},
+        {label:"Ir para definição de tipo",title:scope,run:run(()=>navigateCode(target,"typeDefinition"))},
+        {label:"Ir para implementações",title:scope,run:run(()=>navigateCode(target,"implementations"))},
+        {label:"Buscar referências",key:"Shift+F12",title:scope,run:run(()=>navigateCode(target,"references"))},
+        {label:"Hierarquia de chamadas",title:scope,run:run(()=>callHierarchy(target))},
+      ]}] : []),
+      ...(src ? [{label:"Renomear símbolo…",icon:Pencil,group:"Código",key:"F2",title:scope,disabled:!word||codeBusy,run:run(()=>renameCode(target))}] : []),
+      {label:"Alterar todas as ocorrências",icon:Copy,group:"Código",key:allowed("Ctrl+F2"),
+        title:"Seleciona ocorrências exatas neste arquivo. Digite para substituí-las.",
+        disabled:(!word&&!target.text)||target.text.length>240||/[\r\n]/.test(target.text),run:run(()=>changeOccurrences(target))},
+      ...(canFormat(target.name)?[{label:"Formatar documento",icon:Braces,group:"Formatação",key:allowed("Alt+Shift+F"),
+        disabled:codeBusy,run:run(()=>formatCode(target))}]:[]),
+      ...(src ? [
+        {label:"Correção rápida…",icon:Braces,group:"Formatação",title:scope,disabled:codeBusy,run:run(()=>quickFixCode(target))},
+        {label:"Refatorar…",icon:Code2,group:"Formatação",title:scope,disabled:codeBusy,run:run(()=>refactorCode(target))},
+      ] : []),
+      ...(extras ? [
+        {label:"Adicionar ao chat local",icon:MessageSquare,group:"Outros",disabled:!docs.current.find(t=>t.uid===target.uid)?.id,
+          title:"Adiciona uma referência ao rascunho local, sem enviar nada.",
+          run:run(()=>{const tab=confirmCodeTarget(target);if(tab.id)attachDraft({id:tab.id,name:tab.name,kind:"file"});})},
+        {label:"Paleta de comandos",icon:Command,group:"Outros",key:prefs.bindings.palette,run:showPalette},
+      ]:[]),
+    ];
+  }
+  function toolbarCodeMenu() {
+    const target=captureCodeTarget(focused);
+    return target?editorCodeMenu(target,false):[];
   }
   function menuFor(entry: Entry, root: Workspace | null): MenuAction[] {
     const isRoot = roots.some(x=>x.id===entry.id),file=entry.kind==="file",dir=entry.kind==="dir";
@@ -1350,12 +1672,18 @@ export function App() {
       run: run(command.run), group, icon });
   const menus: Record<string, MenuAction[]> = {
     Arquivo: fileMenu,
-    Editar: [menuCommand(commands[6], "Edição", Search), menuCommand(commands[10], "Inserção", Code2)],
+    Editar: [
+      ...toolbarCodeMenu(),
+      menuCommand(commands[6], "Edição", Search),
+      menuCommand(commands[10], "Inserção", Code2),
+    ],
     Visualizar: [
       { label: "Layout", run: () => setPreferenceSection("layout"), group: "Layout", icon: LayoutPanelLeft },
       menuCommand({ ...commands[8], label: "Barra lateral principal", key: prefs.bindings.primarySidebar }, "Layout", PanelLeftOpen),
       { label: "Painel inferior", key: prefs.bindings.panel, group: "Layout", icon: PanelBottom,
         run: toggleLower },
+      { label: "Minimapa", icon: MapIcon, group: "Layout", checked: prefs.settings.minimap, disabled: !prefs.ready,
+        run: run(() => prefs.update({ minimap: !prefs.settings.minimap })) },
       menuCommand(commands[7], "Prévia", File),
       menuCommand(commands[11], "Prévia", Hash),
       { label: "Paleta de comandos", key: prefs.bindings.palette, run: showPalette, group: "Comandos", icon: Command },
@@ -1494,11 +1822,12 @@ export function App() {
       saving ||
       confirm ||
       mutation ||
-      workspaceDialog
+      workspaceDialog ||
+      codeDialog
     )
       return;
     const pending = tabs.find(
-      (t) => t.id && !t.readonlyMode && !t.hexView && t.text !== t.saved,
+      (t) => t.id && !t.readonlyMode && !t.hexView && t.text !== t.saved && !manualSaveOnly.current.has(t.uid),
     );
     if (!pending) return;
     const timer = window.setTimeout(
@@ -1513,6 +1842,7 @@ export function App() {
     confirm,
     mutation,
     workspaceDialog,
+    codeDialog,
   ]);
   useEffect(() => {
     let live = true;
@@ -1538,7 +1868,7 @@ export function App() {
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
       const element = e.target instanceof Element ? e.target : null;
-      if (element?.closest(".obs-preferences,.obscure-command-dialog")) return;
+      if (element?.closest(".obs-preferences,.obscure-command-dialog,.editor-action-sheet")) return;
       if (element?.closest("[data-context-menu]") &&
           !e.altKey && !e.ctrlKey && !e.metaKey &&
           ["Escape", "Tab", "ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Home", "End", "Enter", " "].includes(e.key))
@@ -1559,8 +1889,9 @@ export function App() {
           if (!mutationBusy) setMutation(null);
           return;
         }
-        if (treeMenu) {
+        if (treeMenu || codeMenu) {
           setTreeMenu(null);
+          setCodeMenu(null);
           return;
         }
         if (
@@ -1653,6 +1984,26 @@ export function App() {
         settings: () => setPreferenceSection("settings"),
       };
       let action = configurable ? tasks[configurable] : undefined;
+      if (!action && element?.closest(".cm-editor") && !e.isComposing) {
+        const side = !!element.closest(".split-side");
+        const code = captureCodeTarget(side ? sideDoc : current);
+        if (code && !e.metaKey) {
+          if (e.code === "F10" && e.shiftKey && !e.ctrlKey && !e.altKey) {
+            e.preventDefault(); e.stopPropagation();
+            const rect = element.closest(".cm-editor")!.getBoundingClientRect();
+            openCodeMenu(code, rect.left + 32, rect.top + 38);
+            return;
+          }
+          if (!e.ctrlKey && !e.altKey && k === "f12" && semantic.supports(code.name))
+            action = run(() => navigateCode(code, e.shiftKey ? "references" : "definition"));
+          else if (!e.ctrlKey && !e.altKey && !e.shiftKey && k === "f2" && semantic.supports(code.name))
+            action = run(() => renameCode(code));
+          else if (e.ctrlKey && !e.shiftKey && !e.altKey && k === "f2")
+            action = run(() => changeOccurrences(code));
+          else if (!e.ctrlKey && e.altKey && e.shiftKey && k === "f" && canFormat(code.name))
+            action = run(() => formatCode(code));
+        }
+      }
       if (!action && (e.ctrlKey || e.metaKey) && !e.altKey) {
         if (
           k === "f" &&
@@ -1725,6 +2076,7 @@ export function App() {
                 onClick={(e) => {
                   setTreeMenu(null);
                   setTreeDialog(undefined);
+                  setCodeMenu(null);
                   setMenu(menu?.name === name ? null : { name, anchor: e.currentTarget });
                 }}
                 onKeyDown={(e) => {
@@ -1732,6 +2084,7 @@ export function App() {
                   e.preventDefault();
                   setTreeMenu(null);
                   setTreeDialog(undefined);
+                  setCodeMenu(null);
                   setMenu({ name, anchor: e.currentTarget });
                 }}
               >
@@ -1847,6 +2200,7 @@ export function App() {
                   sectionsMenu={(anchor) => {
                     setMenu(null);
                     setTreeMenu(null);
+                    setCodeMenu(null);
                     setTreeDialog(treeDialog === anchor ? undefined : anchor);
                   }}
                   sectionsOpen={!!treeDialog}
@@ -2320,6 +2674,7 @@ export function App() {
                         key={current.uid + "|" + renderEpoch}
                         ref={editor}
                         tab={current}
+                        onCodeContextMenu={(event) => showCodeContext(event, current)}
                         settings={editorScope(current)}
                         cache={cache.current}
                         onCursor={(l, c) => setCursor([l, c])}
@@ -2400,6 +2755,7 @@ export function App() {
                       key={sideDoc.uid + "|" + renderEpoch}
                       ref={sideEditor}
                       tab={sideDoc}
+                      onCodeContextMenu={(event) => showCodeContext(event, sideDoc)}
                       settings={editorScope(sideDoc)}
                       cache={cache.current}
                       onCursor={(l, c) => setCursor([l, c])}
@@ -2562,6 +2918,15 @@ export function App() {
           }))}
           dismiss={() => setTreeDialog(undefined)} />
       )}
+      {codeMenu && (
+        <ContextMenu title="Ações do editor" kind="editor" position={codeMenu}
+          actions={editorCodeMenu(codeMenu.target)} dismiss={() => setCodeMenu(null)} />
+      )}
+      {codeDialog && (
+        <EditorActionDialog key={codeDialog.type} model={codeDialog} close={() => setCodeDialog(null)} />
+      )}
+      <WindowResize enabled={ready && !maximized && typeof window.pywebview?.api?.begin_window_resize === "function"}
+        begin={() => { void result(bridge().begin_window_resize!()).catch(message); }} />
       {newEntry && (
         <CreateEntryDialog
           kind={newEntry.kind}

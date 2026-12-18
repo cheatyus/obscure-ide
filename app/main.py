@@ -18,7 +18,7 @@ from bridge import Api, NativeFiles
 from desktop_services import WorkbenchServices
 from win_chrome import WinChrome
 
-VERSION = "0.5.5"
+VERSION = "0.5.6"
 ROOT = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parents[1]))
 
 
@@ -80,6 +80,13 @@ class ChromeApi(WorkbenchServices, Api):
             if chrome is None:
                 raise RuntimeError("A área de arraste da janela não está disponível.")
             return chrome.request_title_drag()
+        return self._reply(start)
+
+
+    def begin_window_resize(self):
+        def start():
+            chrome = self._native.dialogs.chrome
+            return bool(chrome and not chrome.failed and chrome.request_frame_resize())
         return self._reply(start)
 
 

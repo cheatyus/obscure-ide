@@ -92,6 +92,7 @@ export interface Api {
   choose_folder(): Promise<Reply<Folder | null>>;
   new_editor_window(profile_name?: string | null): Promise<Reply<boolean>>;
   new_window?(): Promise<Reply<boolean>>;
+  clipboard_text?(): Promise<Reply<string>>;
   new_terminal_window?(profile: string, folder_id: string | null): Promise<Reply<boolean>>;
   diagnose_text(
     language: string,
@@ -170,6 +171,7 @@ export interface Api {
   minimize_window(): Promise<Reply<boolean>>;
   toggle_maximize(): Promise<Reply<{ maximized: boolean }>>;
   begin_title_drag(): Promise<Reply<boolean>>;
+  begin_window_resize?(): Promise<Reply<boolean>>;
   close_window(): Promise<Reply<boolean>>;
   save_file(id: string, text: string): Promise<Reply<Folder>>;
   save_as(name: string, text: string): Promise<Reply<Folder | null>>;

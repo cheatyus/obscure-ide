@@ -14,7 +14,7 @@ CAP = 64 * 1024
 DEFAULT_PROFILE = "Padrão"
 DEFAULT_SETTINGS = dict(density="compact", fontSize=13, uiZoom=100, autoSave=False,
                         primarySidebar=True, secondarySidebar=False, panel=False, theme="builtin",
-                        terminalDefaultProfile="cmd")
+                        terminalDefaultProfile="cmd", minimap=True)
 DEFAULT_BINDINGS = dict(newFile="Ctrl+N", openFile="Ctrl+O", openFolder="Ctrl+Shift+O",
                         save="Ctrl+S", saveAs="Ctrl+Shift+S", closeEditor="Ctrl+W",
                         palette="Ctrl+Shift+P", primarySidebar="Ctrl+B", panel="Ctrl+J", settings="Ctrl+,")

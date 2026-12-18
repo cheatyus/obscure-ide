@@ -52,7 +52,7 @@ export function ContextMenu({ title, position, actions, dismiss, kind }: {
   position: ContextPosition;
   actions: readonly MenuAction[];
   dismiss: () => void;
-  kind: "top" | "tree" | "overflow" | "terminal";
+  kind: "top" | "tree" | "overflow" | "terminal" | "editor";
 }) {
   const menu = useRef<HTMLDivElement>(null);
   const origin = useRef<HTMLElement | null>(null);
@@ -103,9 +103,9 @@ export function ContextMenu({ title, position, actions, dismiss, kind }: {
     surface.scrollTop = 0;
     place();
     const rows = Array.from(surface.querySelectorAll<HTMLButtonElement>(ROW_SELECTOR));
-    (rows.find(row => row.getAttribute("aria-label") === focusLabel.current) ??
-      rows.find(row => !row.hasAttribute("data-menu-back")) ?? rows[0] ?? surface)
-      .focus({ preventScroll: true });
+    const initialFocus = rows.find(row => row.getAttribute("aria-label") === focusLabel.current) ??
+      rows.find(row => !row.hasAttribute("data-menu-back")) ?? rows[0] ?? surface;
+    initialFocus.focus({ preventScroll: true });
     focusLabel.current = null;
     const visual = window.visualViewport;
     window.addEventListener("resize", place);
@@ -119,7 +119,7 @@ export function ContextMenu({ title, position, actions, dismiss, kind }: {
       visual?.removeEventListener("scroll", place);
       observer.disconnect();
     };
-  }, [x, y, anchor, path, current.length]);
+  }, [x, y, anchor, path, current.length, kind]);
 
   useLayoutEffect(() => {
     function outside(e: PointerEvent) {
@@ -159,8 +159,10 @@ export function ContextMenu({ title, position, actions, dismiss, kind }: {
     rows[next].scrollIntoView({ block: "nearest", inline: "nearest" });
   }
 
+  // Editor menus start focusable; the layout effect positions them before paint.
   return createPortal(
     <div className="obscure-context-menu" role="menu" aria-label={[title, ...path].join(" · ")}
+      style={kind === "editor" ? { visibility: "visible" } : undefined}
       data-context-menu data-menu-kind={kind} data-menu-depth={path.length}
       ref={menu} tabIndex={-1} onKeyDown={keydown}>
       {path.length > 0 && (
