@@ -1,0 +1,6 @@
+.editor-host .cm-editor .cm-scroller {
+  font-family: var(--obs-scoped-font-family, var(--font-mono));
+}
+.editor-host[data-scoped-font-size] .cm-editor {
+  font-size: var(--obs-code-font);
+}

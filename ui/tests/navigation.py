@@ -49,20 +49,20 @@ def run():
         page.get_by_role('button',name='Avançar na navegação').click()
         assert crumb.locator('[aria-current=location]').inner_text()=='public'
         page.get_by_role('button',name='manifest.json',exact=True).click(button='right')
-        page.get_by_role('menuitem',name='Renomear',exact=True).click()
+        page.get_by_role('menuitem',name='Renomear…',exact=True).click()
         page.get_by_role('textbox',name='Novo nome').fill('manifest-web.json')
         page.get_by_role('dialog',name='Renomear arquivo ou pasta').get_by_role('button',name='Renomear').click()
         page.get_by_role('tab',name='manifest-web.json').wait_for()
         page.get_by_role('button',name='manifest-web.json',exact=True).wait_for()
 
         page.get_by_role('button',name='notes.txt',exact=True).click(button='right')
-        page.get_by_role('menuitem',name='Mover para recuperação do Obscure').click()
+        page.get_by_role('menuitem',name='Excluir…').click()
         confirm=page.get_by_role('alertdialog',name='Confirmar mover para recuperação')
         assert page.evaluate('window.trashed.length')==0
         confirm.get_by_role('button',name='Cancelar').click()
         assert page.get_by_role('button',name='notes.txt',exact=True).count()==1
         page.get_by_role('button',name='notes.txt',exact=True).click(button='right')
-        page.get_by_role('menuitem',name='Mover para recuperação do Obscure').click()
+        page.get_by_role('menuitem',name='Excluir…').click()
         confirm.get_by_role('button',name='Mover para recuperação do Obscure').click()
         page.get_by_role('button',name='notes.txt',exact=True).wait_for(state='hidden')
         assert page.evaluate('window.trashed')==['notes']
@@ -71,7 +71,7 @@ def run():
         page.locator('.cm-content').click();page.keyboard.press('Control+End');page.keyboard.type(' dirty')
         page.wait_for_function('window.dirty===true')
         page.locator('.tree').get_by_role('button',name='public',exact=True).click(button='right')
-        page.get_by_role('menuitem',name='Mover para recuperação do Obscure').click()
+        page.get_by_role('menuitem',name='Excluir…').click()
         page.get_by_role('status').get_by_text('Salve ou feche as alterações',exact=False).wait_for()
         assert page.evaluate('window.trashed')==['notes']
         assert page.get_by_role('alertdialog').count()==0

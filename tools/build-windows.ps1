@@ -27,7 +27,7 @@ try {
     & $buildPython -m pip install --no-cache-dir --only-binary=:all: $wheel -r app/requirements.txt pyinstaller==6.22.3
     if ($LASTEXITCODE -ne 0) { throw "Falha instalando dependencias no ambiente isolado." }
     $options = @('--noconfirm','--onedir','--windowed','--name','Obscure',
-        '--collect-all','webview','--exclude-module','PyQt5','--exclude-module','PyQt6',
+        '--collect-all','webview','--collect-all','winpty','--exclude-module','PyQt5','--exclude-module','PyQt6',
         '--exclude-module','PySide2','--exclude-module','PySide6','--exclude-module','cefpython3',
         '--add-data','ui\dist:ui/dist','--add-data','code-oss:code-oss','--add-data','notices:notices',
         'app\main.py')

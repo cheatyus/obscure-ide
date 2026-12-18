@@ -104,6 +104,40 @@ export function useNavigation() {
     };
     redraw();
   }
+  function relocate(entry: Entry, workspace: Folder | null) {
+    state.current = {
+      ...state.current,
+      entries: state.current.entries.map((visit) => {
+        if (!below(visit.entry, entry.id)) return visit;
+        if (visit.entry.id === entry.id) return { entry, workspace };
+        const previous = visit.entry.ancestors || [],
+          pos = previous.findIndex((x) => x.id === entry.id);
+        return {
+          workspace,
+          entry: {
+            ...visit.entry,
+            ancestors: [
+              ...(entry.ancestors || []),
+              asDirectory(entry),
+              ...previous.slice(pos + 1),
+            ],
+          },
+        };
+      }),
+    };
+    redraw();
+  }
+  function forgetWorkspace(id: string) {
+    const { entries, index } = state.current;
+    let next = -1;
+    const kept = entries.filter((v, i) => {
+      if (v.workspace?.id === id) return false;
+      if (i <= index) next++;
+      return true;
+    });
+    state.current = { entries: kept, index: next };
+    redraw();
+  }
   function forget(id: string) {
     const { entries, index } = state.current;
     let next = -1;
@@ -122,5 +156,7 @@ export function useNavigation() {
     step,
     rename,
     forget,
+    forgetWorkspace,
+    relocate,
   };
 }

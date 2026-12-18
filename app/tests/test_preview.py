@@ -33,9 +33,10 @@ class PreviewTests(unittest.TestCase):
     def setUp(self):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
-        self.folder = Path(temp.name)
+        self.folder = Path(temp.name)/"workspace"
+        self.folder.mkdir()
         self.pickers = Pickers()
-        self.native = NativeFiles(self.pickers,self.folder/"preferences")
+        self.native = NativeFiles(self.pickers,self.folder.parent/"preferences")
         self.api = Api(self.native)
 
     def select(self,path):

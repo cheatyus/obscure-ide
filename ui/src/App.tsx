@@ -1,8 +1,17 @@
-import { useEffect, useRef, useState, type MouseEvent as ReactMouseEvent } from "react";
+import {
+  useEffect,
+  useRef,
+  useState,
+  type MouseEvent as ReactMouseEvent,
+} from "react";
 import {
   ArrowLeft,
   ArrowRight,
   Boxes,
+  Settings2,
+  Code2,
+  Columns2,
+  PanelBottom,
   Check,
   ChevronDown,
   ChevronRight,
@@ -31,7 +40,11 @@ import {
   X,
 } from "lucide-react";
 import type { EditorState } from "@codemirror/state";
-import { Editor, type EditAPI } from "./components/Editor";
+import {
+  Editor,
+  type EditAPI,
+  type ScopedEditorSettings,
+} from "./components/Editor";
 import { Branch } from "./components/Explorer";
 import { Breadcrumb } from "./components/Breadcrumb";
 import {
@@ -57,11 +70,40 @@ import { FileGlyph, fileStyle } from "./components/FileIcon";
 import { PreviewViewer } from "./components/PreviewViewer";
 import { MarkdownPreview as Preview } from "./components/MarkdownPreview";
 import { Welcome } from "./components/Welcome";
+import { fileCommands } from "./components/FileMenu";
+import { useWorkspaceState } from "./workspace-state";
+import { matchCommand, usePreferences } from "./prefs";
+import { PreferencesPanel } from "./PreferencesPanel";
+import { BottomPanel, type BottomPanelTab } from "./components/BottomPanel";
+import { readNpmScripts, useLocalDiagnostics } from "./workbench-local";
+import {
+  ComparePanel,
+  CreateEntryDialog,
+  ExplorerContext,
+  ExplorerSectionBox,
+  ExplorerToolbar,
+  JsonSettingsDialog,
+  OpenEditors,
+  RecentDialog,
+  TimelineList,
+  WorkspaceDialog,
+  copyWorkbenchText,
+  defaultSections,
+  outlineFor,
+  sections,
+  type Compared,
+  type ExplorerAction,
+  type ExplorerSection,
+} from "./components/ExplorerActions";
 import {
   bridge,
   result,
   isMd,
   type Entry,
+  type Page,
+  type RecentWorkspace,
+  type TimelineEvent,
+  type WorkspaceSettings,
   type Folder as Workspace,
   type Plugin,
   type Tab,
@@ -69,7 +111,13 @@ import {
 import { applyTheme } from "./theme";
 
 type Panel = "explorer" | "extensions";
-type Cmd = { label: string; key?: string; run: () => void; disabled?: boolean };
+type Cmd = {
+  label: string;
+  key?: string;
+  run: () => void;
+  disabled?: boolean;
+  why?: string;
+};
 function Glyph() {
   return (
     <svg
@@ -114,11 +162,70 @@ function rid() {
     Math.random().toString(36).slice(2) + Date.now()
   );
 }
-const DISPLAY_VERSION = "0.4.4";
+const DISPLAY_VERSION = "0.5.0";
 export function App() {
+  const project = useWorkspaceState();
+  const { workspace, setWorkspace, roots } = project;
+  const prefs = usePreferences();
+  const [preferenceSection, setPreferenceSection] = useState<
+    | "settings"
+    | "profiles"
+    | "shortcuts"
+    | "snippets"
+    | "tasks"
+    | "themes"
+    | "layout"
+    | null
+  >(null);
+  const [bottomTab, setBottomTab] = useState<BottomPanelTab>("terminal");
+  const [sideUid, setSideUid] = useState(""),
+    [sideFocused, setSideFocused] = useState(false);
+  const sideEditor = useRef<EditAPI>(null);
+  const [renderEpoch, bumpEditor] = useState(0);
+  const [sectionSet, setSectionSet] = useState(new Set(defaultSections)),
+    [collapsedSections, setCollapsedSections] = useState(
+      new Set<ExplorerSection>(),
+    );
+  const [collapsedRoots, setCollapsedRoots] = useState(new Set<string>());
+  const [workspaceDialog, setWorkspaceDialog] = useState<
+    null | "recent" | "revert"
+  >(null);
+  const [newEntry, setNewEntry] = useState<{
+    parent: Entry;
+    kind: "file" | "dir";
+  } | null>(null);
+  const [config, setConfig] = useState<{
+    entry: Entry | null;
+    data: WorkspaceSettings;
+  } | null>(null);
+  const [scopeWorkspace, setScopeWorkspace] = useState<WorkspaceSettings>({});
+  const [scopeFolders, setScopeFolders] = useState<
+    Record<string, WorkspaceSettings>
+  >({});
+  const [recents, setRecents] = useState<RecentWorkspace[]>([]);
+  const [events, setEvents] = useState<TimelineEvent[] | null>(null);
+  const [npmScripts, setNpmScripts] = useState<
+    { name: string; command: string }[]
+  >([]);
+  const [npmError, setNpmError] = useState("");
+  const [compareFrom, setCompareFrom] = useState<Entry | null>(null),
+    [comparison, setComparison] = useState<Compared | null>(null);
+  const [chatDraft, setChatDraft] = useState<Entry[]>([]);
+  const [gallery, setGallery] = useState<{
+    folder: Entry;
+    root: Workspace | null;
+    png: Entry[];
+    limited: boolean;
+  } | null>(null);
+  const [treeDialog, setTreeDialog] = useState<{ x: number; y: number }>();
+  const [clipboardEntry, setClipboardEntry] = useState<{
+    count: number;
+    cut: boolean;
+  } | null>(null);
+  const target = useRef<{ entry: Entry; root: Workspace } | null>(null);
+  const [treeMenuRoot, setTreeMenuRoot] = useState<Workspace | null>(null);
   const [tabs, setTabs] = useState<Tab[]>([]),
     [active, setActive] = useState(""),
-    [workspace, setWorkspace] = useState<Workspace | null>(null),
     [panel, setPanel] = useState<Panel>("explorer"),
     [sidebar, showSidebar] = useState(true),
     [previewHidden, setPreviewHidden] = useState<Set<string>>(new Set()),
@@ -149,7 +256,8 @@ export function App() {
       if (typeof state?.maximized === "boolean") setMaximized(state.maximized);
     };
     window.addEventListener("obscure-window-state", onWindowState);
-    return () => window.removeEventListener("obscure-window-state", onWindowState);
+    return () =>
+      window.removeEventListener("obscure-window-state", onWindowState);
   }, []);
   const history = useNavigation();
   const workspaceRef = useRef<Workspace | null>(null);
@@ -163,6 +271,9 @@ export function App() {
   const docs = useRef<Tab[]>([]);
   docs.current = tabs;
   const current = tabs.find((d) => d.uid === active);
+  const sideDoc = tabs.find((d) => d.uid === sideUid && d.uid !== active);
+  const focused = sideFocused && sideDoc ? sideDoc : current || sideDoc;
+  const analyzed = useLocalDiagnostics(focused, ready);
   const orderedTabs = [
     ...tabs.filter((d) => d.text !== d.saved),
     ...tabs.filter((d) => d.text === d.saved),
@@ -195,7 +306,7 @@ export function App() {
   }
 
   const selected = useRef(active);
-  selected.current = active;
+  selected.current = focused?.uid || "";
   const live = useRef(false),
     count = useRef(0),
     opening = useRef(new Set<string>()),
@@ -262,6 +373,9 @@ export function App() {
       reveal = false,
     }: { record?: boolean; reveal?: boolean } = {},
   ) {
+    if (sideUid === tab.uid) setSideUid("");
+    setSideFocused(false);
+    setComparison(null);
     setActive(tab.uid);
     setFolderLocation(null);
     const visit = visitFromTab(tab);
@@ -289,10 +403,12 @@ export function App() {
     root: Workspace | null = null,
     record = true,
     reveal = false,
+    placement: "main" | "side" = "main",
   ) {
     const hit = docs.current.find((d) => d.id === entry.id);
     if (hit) {
-      activateTab(hit, { record, reveal });
+      if (placement === "side") placeSide(hit);
+      else activateTab(hit, { record, reveal });
       return;
     }
     if (entry.kind !== "file" || opening.current.has(entry.id)) return;
@@ -327,19 +443,33 @@ export function App() {
         }
       }
       setTabs((ts) => [...ts, newTab]);
-      activateTab(newTab, { record, reveal });
+      if (placement === "side") placeSide(newTab);
+      else activateTab(newTab, { record, reveal });
     } finally {
       opening.current.delete(entry.id);
     }
   }
   openBridge.current = async (e) => openEntry(e);
+  function placeSide(tab: Tab) {
+    setComparison(null);
+    if (active === tab.uid)
+      setActive(docs.current.find((x) => x.uid !== tab.uid)?.uid || "");
+    setSideUid(tab.uid);
+    setSideFocused(true);
+  }
   async function openFiles() {
     const files = await result(bridge().choose_files());
     for (const item of files || []) await openEntry(item);
   }
   async function openFolder() {
+    if (!allowWorkspaceSwitch()) return;
     const folder = await result(bridge().choose_folder());
-    if (folder) revealFolder(asDirectory(folder), folder, { focus: false });
+    if (folder) {
+      resetWorkspaceViews();
+      discardClosedRoots([folder]);
+      project.replaceFolder(folder);
+      revealFolder(asDirectory(folder), folder, { focus: false });
+    }
   }
   function newFile() {
     const uid = rid(),
@@ -357,6 +487,8 @@ export function App() {
         language: "Texto",
       },
     ]);
+    setSideFocused(false);
+    setComparison(null);
     setActive(uid);
     setFolderLocation(null);
   }
@@ -404,7 +536,11 @@ export function App() {
       i = ts.findIndex((x) => x.uid === uid),
       next = ts[i + 1] || ts[i - 1];
     setTabs((t) => t.filter((x) => x.uid !== uid));
-    if (selected.current === uid) {
+    if (sideUid === uid) {
+      setSideUid("");
+      setSideFocused(false);
+    }
+    if (active === uid) {
       if (next) activateTab(next, { record: false });
       else {
         setActive("");
@@ -429,15 +565,22 @@ export function App() {
     if (t.saved !== t.text) setConfirm(uid);
     else remove(uid);
   }
-  function showTreeMenu(entry: Entry, e: ReactMouseEvent<HTMLButtonElement>) {
-    if (entry.kind === "link" || entry.id === workspaceRef.current?.id) return;
+  function showTreeMenu(
+    entry: Entry,
+    e: ReactMouseEvent<HTMLButtonElement>,
+    root?: Workspace,
+  ) {
+    if (entry.kind === "link") return;
+    const owner = root || workspace;
+    if (owner) target.current = { entry, root: owner };
+    setTreeMenuRoot(owner);
     e.preventDefault();
     setMenu("");
     setTreeMenu({ entry, x: e.clientX, y: e.clientY });
   }
-  function requestMutation(kind: TreeAction) {
-    if (!treeMenu) return;
-    const entry = treeMenu.entry;
+  function requestMutation(kind: TreeAction, item?: Entry) {
+    const entry = item || treeMenu?.entry;
+    if (!entry || roots.some((r) => r.id === entry.id)) return;
     setTreeMenu(null);
     if (
       docs.current.some(
@@ -506,7 +649,11 @@ export function App() {
           (tab) => !tabWithin(tab, entry.id),
         );
         setTabs(survivors);
-        if (gone.some((x) => x.uid === selected.current))
+        if (gone.some((x) => x.uid === sideUid)) {
+          setSideUid("");
+          setSideFocused(false);
+        }
+        if (gone.some((x) => x.uid === active))
           setActive(survivors.at(-1)?.uid || "");
         setFolderLocation((old) =>
           old && below(old.entry, entry.id) ? null : old,
@@ -534,6 +681,461 @@ export function App() {
       setMutationBusy(false);
     }
   }
+  function allowWorkspaceSwitch() {
+    if (docs.current.some((x) => x.workspace && x.saved !== x.text)) {
+      notify(
+        "Salve ou feche as alterações das pastas abertas antes de trocar o espaço de trabalho.",
+      );
+      return false;
+    }
+    return true;
+  }
+  function discardClosedRoots(retained: Workspace[]) {
+    const ids = new Set(retained.map((r) => r.id));
+    for (const root of roots)
+      if (!ids.has(root.id)) history.forgetWorkspace(root.id);
+    const survivors = docs.current.filter(
+      (t) => !t.workspace || ids.has(t.workspace.id),
+    );
+    setTabs(survivors);
+    if (!survivors.some((t) => t.uid === active))
+      setActive(survivors.at(-1)?.uid || "");
+    if (!survivors.some((t) => t.uid === sideUid)) {
+      setSideUid("");
+      setSideFocused(false);
+    }
+  }
+  function resetWorkspaceViews() {
+    setCollapsedRoots(new Set());
+    setExpanded(new Set());
+    setTreeFocus(undefined);
+    target.current = null;
+  }
+  async function addFolder() {
+    const added = await result(bridge().add_workspace_folder());
+    if (added) {
+      project.add(added);
+      setPanel("explorer");
+      showSidebar(true);
+      enableSection("folders");
+    }
+  }
+  async function removeFolder(folder: Workspace) {
+    if (
+      docs.current.some(
+        (x) => x.workspace?.id === folder.id && x.saved !== x.text,
+      )
+    ) {
+      notify(
+        "Salve ou feche os arquivos alterados desta pasta antes de removê-la.",
+      );
+      return;
+    }
+    await result(bridge().remove_workspace_folder(folder.id));
+    project.remove(folder.id);
+    history.forgetWorkspace(folder.id);
+    const survivors = docs.current.filter((x) => x.workspace?.id !== folder.id);
+    setTabs(survivors);
+    if (!survivors.some((x) => x.uid === active))
+      setActive(survivors.at(-1)?.uid || "");
+    if (!survivors.some((x) => x.uid === sideUid)) {
+      setSideUid("");
+      setSideFocused(false);
+    }
+    if (folderLocation?.workspace?.id === folder.id) setFolderLocation(null);
+    if (target.current?.root.id === folder.id) target.current = null;
+    notify(
+      "Pasta removida do espaço de trabalho. Os arquivos não foram apagados.",
+    );
+  }
+  async function openWorkspace() {
+    if (!allowWorkspaceSwitch()) return;
+    const doc = await result(bridge().open_workspace());
+    if (doc) {
+      resetWorkspaceViews();
+      discardClosedRoots(doc.roots);
+      project.fromDocument(doc);
+      setPanel("explorer");
+      showSidebar(true);
+      enableSection("folders");
+    }
+  }
+  async function listRecent() {
+    setRecents(await result(bridge().recent_workspaces()));
+    setWorkspaceDialog("recent");
+  }
+  async function openRecent(id: string) {
+    if (!allowWorkspaceSwitch()) return;
+    const doc = await result(bridge().open_recent_workspace(id));
+    if (doc) {
+      resetWorkspaceViews();
+      discardClosedRoots(doc.roots);
+      project.fromDocument(doc);
+      setWorkspaceDialog(null);
+      setPanel("explorer");
+      showSidebar(true);
+    }
+  }
+  async function saveWorkspace(duplicate: boolean) {
+    const doc = duplicate
+      ? await result(bridge().duplicate_workspace())
+      : await result(
+          bridge().save_workspace_as(
+            project.name || workspace?.name || "Obscure",
+          ),
+        );
+    if (doc) {
+      project.fromDocument(doc);
+      notify(
+        duplicate
+          ? "Cópia do espaço de trabalho salva."
+          : "Espaço de trabalho salvo.",
+      );
+    }
+  }
+  function selectedParent() {
+    if (target.current?.entry.kind === "dir") return target.current.entry;
+    if (target.current?.entry.ancestors?.length)
+      return target.current.entry.ancestors.at(-1);
+    return target.current?.root
+      ? asDirectory(target.current.root)
+      : workspace
+        ? asDirectory(workspace)
+        : undefined;
+  }
+  function startCreate(kind: "file" | "dir", parent = selectedParent()) {
+    if (parent) setNewEntry({ parent, kind });
+  }
+  async function createEntry(name: string) {
+    if (!newEntry) return;
+    const entry = await result(
+      bridge().create_entry(newEntry.parent.id, name, newEntry.kind),
+    );
+    const root = target.current?.root || workspace;
+    if (root)
+      setCollapsedRoots(
+        (prev) => new Set([...prev].filter((id) => id !== root.id)),
+      );
+    setExpanded(
+      (prev) =>
+        new Set([
+          ...prev,
+          newEntry.parent.id,
+          ...(entry.ancestors || []).map((a) => a.id),
+        ]),
+    );
+    advanceTree((x) => x + 1);
+    if (entry.kind === "file") await openEntry(entry, root || null);
+    else setTreeFocus({ id: entry.id, nonce: ++focusSequence.current });
+    notify(entry.kind === "file" ? "Arquivo criado." : "Pasta criada.");
+  }
+  async function copyPath(entry: Entry, relative: boolean) {
+    const paths = await result(bridge().entry_paths(entry.id));
+    const value = relative ? paths.relative : paths.absolute;
+    if (!value)
+      throw Error(
+        "Este arquivo não tem caminho relativo no espaço de trabalho.",
+      );
+    await copyWorkbenchText(value);
+    notify(relative ? "Caminho relativo copiado." : "Caminho copiado.");
+  }
+  async function clipboardPut(entry: Entry, cut: boolean) {
+    if (
+      cut &&
+      docs.current.some((x) => tabWithin(x, entry.id) && x.text !== x.saved)
+    )
+      throw Error("Salve ou feche os arquivos alterados antes de recortar.");
+    const marked = await result(bridge().copy_entries([entry.id], cut));
+    setClipboardEntry(marked);
+    notify(
+      cut
+        ? "Recortado para colar em uma pasta do workspace."
+        : "Copiado para colar em uma pasta do workspace.",
+    );
+  }
+  async function clipboardPaste(parent = selectedParent()) {
+    if (!parent || !clipboardEntry) return;
+    const root = target.current?.root || workspace;
+    const pasted = await result(bridge().paste_entries(parent.id));
+    if (clipboardEntry.cut) {
+      for (const item of pasted) {
+        history.relocate(item, root || null);
+        setTabs((prev) =>
+          prev.map((tab) => {
+            if (!tabWithin(tab, item.id)) return tab;
+            if (tab.id === item.id)
+              return {
+                ...tab,
+                name: item.name,
+                ancestors: item.ancestors,
+                workspace: root || null,
+              };
+            const previous = tab.ancestors || [],
+              pos = previous.findIndex((x) => x.id === item.id);
+            return {
+              ...tab,
+              workspace: root || null,
+              ancestors: [
+                ...(item.ancestors || []),
+                asDirectory(item),
+                ...previous.slice(pos + 1),
+              ],
+            };
+          }),
+        );
+      }
+      setFolderLocation(null);
+      setClipboardEntry(null);
+    }
+    setExpanded((prev) => new Set([...prev, parent.id]));
+    advanceTree((x) => x + 1);
+    notify("Conteúdo colado.");
+  }
+  async function showGallery(folder: Entry, root: Workspace | null) {
+    const png: Entry[] = [];
+    let offset: number | null = 0;
+    for (let p = 0; offset !== null && p < 12 && png.length < 60; p++) {
+      const rows: Page = await result(bridge().list_folder(folder.id, offset));
+      png.push(
+        ...rows.items.filter(
+          (x) => x.kind === "file" && /\.png$/i.test(x.name),
+        ),
+      );
+      offset = rows.next_offset;
+    }
+    setGallery({
+      folder,
+      root,
+      png: png.slice(0, 60),
+      limited: offset !== null || png.length > 60,
+    });
+  }
+  async function showTimeline(entry: Entry) {
+    setEvents(await result(bridge().timeline(entry.id)));
+    enableSection("timeline");
+  }
+  function editorScope(tab: Tab | undefined): ScopedEditorSettings {
+    const folder = tab?.workspace ? scopeFolders[tab.workspace.id] || {} : {};
+    const setting = (name: string) =>
+      folder["editor." + name] ??
+      folder[name] ??
+      scopeWorkspace["editor." + name] ??
+      scopeWorkspace[name];
+    const flag = (value: unknown) =>
+      value === true || value === false || value === "on" || value === "off"
+        ? value
+        : undefined;
+    const number = (value: unknown) =>
+      typeof value === "number" && Number.isFinite(value) ? value : undefined;
+    return {
+      wordWrap: flag(setting("wordWrap")),
+      lineNumbers: flag(setting("lineNumbers")),
+      tabSize: number(setting("tabSize")),
+      fontSize: number(setting("fontSize")),
+      fontFamily:
+        typeof setting("fontFamily") === "string"
+          ? (setting("fontFamily") as string)
+          : undefined,
+    };
+  }
+  async function editScope(entry: Entry | null) {
+    const data = entry
+      ? await result(bridge().folder_settings(entry.id))
+      : await result(bridge().workspace_settings());
+    setConfig({ entry, data });
+  }
+  async function saveScope(data: WorkspaceSettings) {
+    if (config?.entry) {
+      const id = config.entry.id,
+        saved = await result(bridge().save_folder_settings(id, data));
+      setScopeFolders((prev) => ({ ...prev, [id]: saved }));
+    } else
+      setScopeWorkspace(await result(bridge().save_workspace_settings(data)));
+    notify("Configurações locais salvas.");
+  }
+  function enableSection(sec: ExplorerSection) {
+    setSectionSet((prev) => new Set([...prev, sec]));
+    setCollapsedSections((prev) => new Set([...prev].filter((x) => x !== sec)));
+    setPanel("explorer");
+    showSidebar(true);
+  }
+  function toggleSection(sec: ExplorerSection) {
+    setCollapsedSections((prev) => {
+      const n = new Set(prev);
+      n.has(sec) ? n.delete(sec) : n.add(sec);
+      return n;
+    });
+  }
+  function requestSection(sec: ExplorerSection) {
+    if (sectionSet.has(sec))
+      setSectionSet((prev) => new Set([...prev].filter((x) => x !== sec)));
+    else enableSection(sec);
+  }
+  function attachDraft(entry: Entry) {
+    setChatDraft((prev) =>
+      prev.some((x) => x.id === entry.id) ? prev : [...prev, entry],
+    );
+    enableSection("chat");
+    notify("Adicionado ao rascunho local; nada enviado.");
+  }
+  async function compareEntry(entry: Entry) {
+    if (!compareFrom || compareFrom.id === entry.id) return;
+    const get = async (id: string) =>
+      docs.current.find((t) => t.id === id && !t.readonlyMode)?.text ??
+      (await result(bridge().read_file(id))).text;
+    const [a, b] = await Promise.all([get(compareFrom.id), get(entry.id)]);
+    setComparison({ aName: compareFrom.name, bName: entry.name, a, b });
+  }
+  function menuFor(entry: Entry, root: Workspace | null): ExplorerAction[] {
+    const isRoot = roots.some((x) => x.id === entry.id),
+      file = entry.kind === "file",
+      dir = entry.kind === "dir";
+    const open = () => openEntry(entry, root, true);
+    const doThis = (
+      label: string,
+      action: () => unknown,
+      key?: string,
+      disabled = false,
+      breakBefore = false,
+    ): ExplorerAction => ({
+      label,
+      run: run(async () => {
+        await action();
+      }),
+      key,
+      disabled,
+      breakBefore,
+    });
+    return [
+      ...(file
+        ? [
+            doThis("Abrir", open),
+            doThis("Abrir ao lado", () =>
+              openEntry(entry, root, false, false, "side"),
+            ),
+            ...(/\.png$/i.test(entry.name) ? [doThis("Prévia PNG", open)] : []),
+            doThis("Abrir com…", () => result(bridge().open_with(entry.id))),
+          ]
+        : []),
+      ...(dir
+        ? [
+            doThis("Novo arquivo…", () => startCreate("file", entry)),
+            doThis("Nova pasta…", () => startCreate("dir", entry)),
+            doThis("Prévia de imagens…", () => showGallery(entry, root)),
+          ]
+        : []),
+      doThis(
+        "Revelar no Explorador",
+        () => result(bridge().reveal_entry(entry.id)),
+        undefined,
+        false,
+        true,
+      ),
+      doThis("Copiar caminho", () => copyPath(entry, false)),
+      doThis("Copiar caminho relativo", () => copyPath(entry, true)),
+      ...(!isRoot
+        ? [
+            doThis(
+              "Recortar",
+              () => clipboardPut(entry, true),
+              "Ctrl+X",
+              false,
+              true,
+            ),
+            doThis("Copiar", () => clipboardPut(entry, false), "Ctrl+C"),
+          ]
+        : []),
+      doThis(
+        "Colar",
+        () => clipboardPaste(dir ? entry : undefined),
+        "Ctrl+V",
+        !clipboardEntry,
+      ),
+      ...(file
+        ? [
+            doThis(
+              "Selecionar para comparar",
+              () => {
+                setCompareFrom(entry);
+                notify("Selecionado: " + entry.name);
+              },
+              undefined,
+              false,
+              true,
+            ),
+            doThis(
+              "Comparar com selecionado",
+              () => compareEntry(entry),
+              undefined,
+              !compareFrom || compareFrom.id === entry.id,
+            ),
+          ]
+        : []),
+      doThis("Adicionar ao rascunho de chat", () => attachDraft(entry)),
+      doThis(
+        "Linha do tempo",
+        () => showTimeline(entry),
+        undefined,
+        false,
+        true,
+      ),
+      ...(isRoot
+        ? [doThis("Configurar pasta…", () => editScope(entry))]
+        : dir && root
+          ? [doThis("Configurar raiz…", () => editScope(asDirectory(root)))]
+          : []),
+      ...(isRoot
+        ? [
+            doThis("Adicionar pasta…", addFolder, undefined, false, true),
+            doThis("Remover do workspace", () => removeFolder(entry)),
+          ]
+        : [
+            doThis(
+              "Renomear…",
+              () => requestMutation("rename", entry),
+              "F2",
+              false,
+              true,
+            ),
+            {
+              ...doThis(
+                "Excluir…",
+                () => requestMutation("trash", entry),
+                "Delete",
+              ),
+              danger: true,
+            },
+          ]),
+    ];
+  }
+  async function revert() {
+    if (!focused?.id || focused.readonlyMode || focused.hexView) return;
+    const doc = await result(bridge().read_file(focused.id)),
+      uid = focused.uid;
+    for (const key of cache.current.keys())
+      if (key.startsWith(uid + "|")) cache.current.delete(key);
+    setTabs((old) =>
+      old.map((x) => (x.uid === uid ? { ...x, ...doc, saved: doc.text } : x)),
+    );
+    bumpEditor((n) => n + 1);
+    setWorkspaceDialog(null);
+    notify("Recarregado do disco.");
+  }
+  function closeWholeWindow() {
+    return run(async () => {
+      await result(
+        bridge().set_dirty(docs.current.some((d) => d.saved !== d.text)),
+      );
+      await result(bridge().close_window());
+    })();
+  }
+  function chooseBottom(tab: BottomPanelTab) {
+    setBottomTab(tab);
+    if (!prefs.settings.panel) void prefs.update({ panel: true });
+  }
+  function jumpTo(line: number, column: number) {
+    (sideFocused ? sideEditor.current : editor.current)?.jumpTo?.(line, column);
+  }
   async function loadPlugins() {
     const p = await result(bridge().list_plugins());
     setPlugins(p || []);
@@ -554,7 +1156,7 @@ export function App() {
       applyTheme({ ...baseTheme.current, ...c });
       setThemeNames({ [id]: n });
       try {
-        localStorage.setItem("obs-theme", JSON.stringify([id, n]));
+        if (prefs.ready) prefs.update({ theme: JSON.stringify([id, n]) });
       } catch {}
     }
   }
@@ -562,18 +1164,24 @@ export function App() {
     applyTheme(baseTheme.current);
     setThemeNames({});
     try {
-      localStorage.removeItem("obs-theme");
+      if (prefs.ready) prefs.update({ theme: "builtin" });
     } catch {}
   }
+  function showPrimary(on: boolean) {
+    showSidebar(on);
+    if (prefs.ready && prefs.settings.primarySidebar !== on)
+      prefs.update({ primarySidebar: on });
+  }
   function changePanel(p: Panel) {
-    if (sidebar && panel === p) showSidebar(false);
+    if (sidebar && panel === p) showPrimary(false);
     else {
       setPanel(p);
-      showSidebar(true);
+      showPrimary(true);
     }
   }
   function search() {
-    if (current && !viewMode) editor.current?.find();
+    if (focused && !focused.readonlyMode && !focused.hexView)
+      (sideFocused ? sideEditor.current : editor.current)?.find();
   }
   function toggleHex() {
     if (!current?.id || current.readonlyMode === "hex") return;
@@ -629,7 +1237,7 @@ export function App() {
     {
       label: "Alternar barra lateral",
       key: "Ctrl+B",
-      run: () => showSidebar((v) => !v),
+      run: () => showPrimary(!sidebar),
     },
     { label: "Importar extensão…", run: run(importPlugin) },
     {
@@ -645,14 +1253,109 @@ export function App() {
       disabled: !current?.id || current.readonlyMode === "hex",
     },
   ];
+  const fileMenu = fileCommands({
+    newText: newFile,
+    newFile: () => startCreate("file"),
+    newWindow: run(async () => {
+      const api = bridge();
+      await result(
+        api.new_editor_window ? api.new_editor_window() : api.new_window!(),
+      );
+    }),
+    profile: () => setPreferenceSection("profiles"),
+    openFiles: run(openFiles),
+    openFolder: run(openFolder),
+    openWorkspace: run(openWorkspace),
+    openRecent: run(listRecent),
+    addFolder: run(addFolder),
+    save: run(async () => {
+      await save();
+    }),
+    saveAs: run(async () => {
+      await save(undefined, true);
+    }),
+    saveWorkspaceAs: run(() => saveWorkspace(false)),
+    duplicateWorkspace: run(() => saveWorkspace(true)),
+    copyPath: run(async () => {
+      if (focused?.id)
+        await copyPath(
+          { id: focused.id, name: focused.name, kind: "file" },
+          false,
+        );
+    }),
+    autoSave: run(async () => {
+      await prefs.update({ autoSave: !prefs.settings.autoSave });
+    }),
+    revert: () => setWorkspaceDialog("revert"),
+    closeEditor: () => {
+      if (focused) requestClose(focused.uid);
+    },
+    closeFolder: run(async () => {
+      if (workspace) await removeFolder(workspace);
+    }),
+    closeWindow: closeWholeWindow,
+    hasEditor: !!focused,
+    editable: !!focused && !focused.readonlyMode && !focused.hexView,
+    hasPath: !!focused?.id,
+    hasFolders: roots.length > 0,
+    autoSaving: prefs.settings.autoSave,
+    canNewWindow: !!(
+      window.pywebview?.api.new_editor_window ||
+      window.pywebview?.api.new_window
+    ),
+  });
+  const commandKeys: Record<string, string> = {
+    "Novo arquivo de texto": prefs.bindings.newFile,
+    "Abrir arquivo…": prefs.bindings.openFile,
+    "Abrir pasta…": prefs.bindings.openFolder,
+    Salvar: prefs.bindings.save,
+    "Salvar como…": prefs.bindings.saveAs,
+    "Fechar editor": prefs.bindings.closeEditor,
+  };
+  for (const command of fileMenu)
+    if (commandKeys[command.label]) command.key = commandKeys[command.label];
+  const extraCommands: Cmd[] = [
+    {
+      label: "Configurações",
+      key: prefs.bindings.settings,
+      run: () => setPreferenceSection("settings"),
+    },
+    { label: "Layout", run: () => setPreferenceSection("layout") },
+    { label: "Atalhos", run: () => setPreferenceSection("shortcuts") },
+    { label: "Temas", run: () => setPreferenceSection("themes") },
+    {
+      label: "Configurar espaço de trabalho…",
+      run: run(() => editScope(null)),
+      disabled: !roots.length,
+    },
+    {
+      label: "Alternar painel inferior",
+      key: prefs.bindings.panel,
+      run: run(async () => {
+        await prefs.update({ panel: !prefs.settings.panel });
+      }),
+    },
+  ];
   const menus: Record<string, Cmd[]> = {
-    Arquivo: commands.slice(0, 6),
+    Arquivo: fileMenu,
     Editar: [commands[6], commands[10]],
     Visualizar: [
       commands[7],
       commands[8],
       commands[11],
-      { label: "Paleta de comandos", key: "Ctrl+Shift+P", run: showPalette },
+      {
+        label: "Paleta de comandos",
+        key: prefs.bindings.palette,
+        run: showPalette,
+      },
+      ...extraCommands,
+    ],
+    Painel: [
+      { label: "Terminal", run: () => chooseBottom("terminal") },
+      { label: "Problemas", run: () => chooseBottom("problems") },
+      { label: "Saída", run: () => chooseBottom("output") },
+      { label: "Console de depuração", run: () => chooseBottom("debug") },
+      { label: "Portas", run: () => chooseBottom("ports") },
     ],
     Extensões: [
       commands[9],
@@ -675,11 +1378,8 @@ export function App() {
       try {
         baseTheme.current = (await result(bridge().builtin_theme())) || {};
         applyTheme(baseTheme.current);
-        const p = await loadPlugins();
-        try {
-          const [id, n] = JSON.parse(localStorage.getItem("obs-theme") || "[]");
-          if (id && n) theme(id, n, p);
-        } catch {}
+        await project.sync().catch(message);
+        await loadPlugins();
       } catch (e) {
         message(e);
       }
@@ -722,7 +1422,116 @@ export function App() {
     return () => window.clearTimeout(t);
   }, [notification]);
   useEffect(() => {
+    if (
+      !ready ||
+      !roots.length ||
+      !window.pywebview?.api.workspace_settings ||
+      !window.pywebview.api.folder_settings
+    )
+      return;
+    let active = true;
+    void result(bridge().workspace_settings())
+      .then((v) => {
+        if (active) setScopeWorkspace(v || {});
+      })
+      .catch(() => {});
+    void Promise.all(
+      roots.map(
+        async (root) =>
+          [
+            root.id,
+            await result(bridge().folder_settings(root.id)).catch(() => ({})),
+          ] as const,
+      ),
+    ).then((pairs) => {
+      if (active) setScopeFolders(Object.fromEntries(pairs));
+    });
+    return () => {
+      active = false;
+    };
+  }, [ready, roots.map((r) => r.id).join("|")]);
+  useEffect(() => {
+    if (prefs.ready) showSidebar(prefs.settings.primarySidebar);
+  }, [prefs.ready, prefs.settings.primarySidebar]);
+  useEffect(() => {
+    if (!prefs.ready) return;
+    const themeId = prefs.settings.theme;
+    if (themeId === "builtin") {
+      applyTheme(baseTheme.current);
+      setThemeNames({});
+      return;
+    }
+    try {
+      const [plugin, name] = JSON.parse(themeId);
+      const c = plugins.find((x) => x.id === plugin)?.themes?.[name];
+      if (c) {
+        applyTheme({ ...baseTheme.current, ...c });
+        setThemeNames({ [plugin]: name });
+      }
+    } catch {}
+  }, [prefs.ready, prefs.settings.theme, plugins]);
+  useEffect(() => {
+    if (
+      !prefs.settings.autoSave ||
+      saving ||
+      confirm ||
+      mutation ||
+      workspaceDialog
+    )
+      return;
+    const pending = tabs.find(
+      (t) => t.id && !t.readonlyMode && !t.hexView && t.text !== t.saved,
+    );
+    if (!pending) return;
+    const timer = window.setTimeout(
+      () => void save(pending.uid).catch(message),
+      1050,
+    );
+    return () => window.clearTimeout(timer);
+  }, [
+    prefs.settings.autoSave,
+    tabs,
+    saving,
+    confirm,
+    mutation,
+    workspaceDialog,
+  ]);
+  useEffect(() => {
+    let live = true;
+    if (!sectionSet.has("npm") || !workspace) {
+      setNpmScripts([]);
+      setNpmError("");
+      return;
+    }
+    void readNpmScripts(workspace)
+      .then((rows) => {
+        if (live) {
+          setNpmScripts(rows);
+          setNpmError("");
+        }
+      })
+      .catch((err) => {
+        if (live) setNpmError(String(err.message || err));
+      });
+    return () => {
+      live = false;
+    };
+  }, [workspace?.id, sectionSet.has("npm"), treeEpoch]);
+  useEffect(() => {
     const key = (e: KeyboardEvent) => {
+      const element = e.target instanceof Element ? e.target : null;
+      if (element?.closest(".obs-preferences")) return;
+      if (
+        e.key === "Escape" &&
+        (workspaceDialog || newEntry || config || treeDialog || gallery)
+      ) {
+        setWorkspaceDialog(null);
+        setNewEntry(null);
+        setConfig(null);
+        setTreeDialog(undefined);
+        setGallery(null);
+        return;
+      }
       if (e.key === "Escape") {
         if (mutation) {
           if (!mutationBusy) setMutation(null);
@@ -746,7 +1555,50 @@ export function App() {
         if (!saving) setConfirm(null);
         return;
       }
-      if (confirm || snippetDialog || mutation) return;
+      if (
+        confirm ||
+        snippetDialog ||
+        mutation ||
+        workspaceDialog ||
+        newEntry ||
+        config ||
+        preferenceSection ||
+        gallery
+      )
+        return;
+      if (element?.closest(".workbench-bottom")) {
+        if (matchCommand(e, prefs.bindings) === "panel") {
+          e.preventDefault();
+          e.stopPropagation();
+          void prefs.update({ panel: !prefs.settings.panel });
+        }
+        return;
+      }
+      if (
+        element?.closest(".tree,.workspace-roots,.explorer-context") &&
+        target.current
+      ) {
+        const item = target.current.entry,
+          root = roots.some((x) => x.id === item.id);
+        const ctrl = (e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey;
+        let action: undefined | (() => void);
+        if (!root && !ctrl && e.key === "F2")
+          action = () => requestMutation("rename", item);
+        if (!root && !ctrl && e.key === "Delete")
+          action = () => requestMutation("trash", item);
+        if (!root && ctrl && e.key.toLowerCase() === "x")
+          action = run(() => clipboardPut(item, true));
+        if (!root && ctrl && e.key.toLowerCase() === "c")
+          action = run(() => clipboardPut(item, false));
+        if (ctrl && e.key.toLowerCase() === "v" && clipboardEntry)
+          action = run(() => clipboardPaste());
+        if (action) {
+          e.preventDefault();
+          e.stopPropagation();
+          action();
+          return;
+        }
+      }
       if (
         e.altKey &&
         !e.ctrlKey &&
@@ -758,37 +1610,60 @@ export function App() {
         navigate(e.key === "ArrowLeft" ? -1 : 1);
         return;
       }
-      if (!(e.ctrlKey || e.metaKey) || e.altKey) return;
+      const configurable = matchCommand(e, prefs.bindings);
       const k = e.key.toLowerCase();
-      let action: undefined | (() => void);
-      if (k === "p" && e.shiftKey) action = showPalette;
-      else if (k === "o")
-        action = e.shiftKey ? run(openFolder) : run(openFiles);
-      else if (k === "n") action = newFile;
-      else if (k === "s")
-        action = run(async () => {
-          await save(active, e.shiftKey);
-        });
-      else if (k === "w") action = () => requestClose(active);
-      else if (
-        k === "f" &&
-        current &&
-        !viewMode &&
-        !(e.target as Element)?.closest(".cm-editor")
-      )
-        action = search;
-      else if (k === "b") action = () => showSidebar((v) => !v);
-      else if (k === "m" && e.shiftKey) action = previewMd;
-      else if (k === "tab" && tabs.length > 1)
-        action = () => {
-          const i = orderedTabs.findIndex((t) => t.uid === active);
-          activateTab(
-            orderedTabs[
-              (i + (e.shiftKey ? -1 : 1) + orderedTabs.length) %
-                orderedTabs.length
-            ],
-          );
-        };
+      const tasks: Record<string, () => void> = {
+        palette: showPalette,
+        openFolder: run(openFolder),
+        openFile: run(openFiles),
+        newFile,
+        save: run(async () => {
+          await save();
+        }),
+        saveAs: run(async () => {
+          await save(undefined, true);
+        }),
+        closeEditor: () => {
+          if (focused) requestClose(focused.uid);
+        },
+        primarySidebar: () => showPrimary(!sidebar),
+        panel: run(async () => {
+          await prefs.update({ panel: !prefs.settings.panel });
+        }),
+        settings: () => setPreferenceSection("settings"),
+      };
+      let action = configurable ? tasks[configurable] : undefined;
+      if (!action && (e.ctrlKey || e.metaKey) && !e.altKey) {
+        if (
+          k === "f" &&
+          focused &&
+          !focused.readonlyMode &&
+          !focused.hexView &&
+          !element?.closest(".cm-editor")
+        )
+          action = () => {
+            (sideFocused ? sideEditor.current : editor.current)?.find();
+          };
+        else if (k === "m" && e.shiftKey) action = previewMd;
+        else if (
+          k === "n" &&
+          e.shiftKey &&
+          window.pywebview?.api.new_editor_window
+        )
+          action = run(async () => {
+            await result(bridge().new_editor_window());
+          });
+        else if (k === "tab" && orderedTabs.length > 1)
+          action = () => {
+            const i = orderedTabs.findIndex((t) => t.uid === selected.current);
+            activateTab(
+              orderedTabs[
+                (i + (e.shiftKey ? -1 : 1) + orderedTabs.length) %
+                  orderedTabs.length
+              ],
+            );
+          };
+      }
       if (action) {
         e.preventDefault();
         e.stopPropagation();
@@ -838,11 +1713,17 @@ export function App() {
                 {name}
               </button>
               {menu === name && (
-                <div className="dropdown" role="menu">
+                <div
+                  className={
+                    "dropdown " + (name === "Arquivo" ? "file-dropdown" : "")
+                  }
+                  role="menu"
+                >
                   {items.map((c) => (
                     <button
                       key={c.label}
                       disabled={c.disabled}
+                      title={c.why}
                       onClick={run(c.run)}
                       role="menuitem"
                     >
@@ -886,7 +1767,11 @@ export function App() {
           className="window-drag-region"
           aria-hidden="true"
           onMouseDown={(event) => {
-            if (event.button !== 0 || event.target !== event.currentTarget || !ready)
+            if (
+              event.button !== 0 ||
+              event.target !== event.currentTarget ||
+              !ready
+            )
               return;
             event.preventDefault();
             run(async () => {
@@ -941,7 +1826,7 @@ export function App() {
           <button
             aria-label="Alternar barra lateral"
             title="Alternar barra lateral"
-            onClick={() => showSidebar((x) => !x)}
+            onClick={() => showPrimary(!sidebar)}
           >
             {sidebar ? <PanelLeftClose /> : <PanelLeftOpen />}
           </button>
@@ -950,64 +1835,286 @@ export function App() {
           <aside className="side" style={{ width: sidebarWidth }}>
             <div className="side-title">
               {panel === "explorer" ? "EXPLORADOR" : "EXTENSÕES"}
-              <span>
-                {panel === "explorer" ? (
-                  <Files size={13} />
-                ) : (
-                  <Puzzle size={13} />
-                )}
-              </span>
+              {panel === "explorer" ? (
+                <ExplorerToolbar
+                  create={(kind) => startCreate(kind)}
+                  refresh={() => advanceTree((n) => n + 1)}
+                  collapse={() => {
+                    setExpanded(new Set());
+                    setCollapsedRoots(new Set(roots.map((r) => r.id)));
+                  }}
+                  sectionsMenu={() =>
+                    setTreeDialog({
+                      x:
+                        shellBody.current?.getBoundingClientRect().left! +
+                        Math.min(sidebarWidth, 260),
+                      y: 91,
+                    })
+                  }
+                  canCreate={roots.length > 0}
+                />
+              ) : (
+                <Puzzle size={13} />
+              )}
             </div>
             {panel === "explorer" ? (
-              <>
-                <div className="workspace-label" ref={rootLabel} tabIndex={-1}>
-                  <ChevronDown size={13} />
-                  <strong>{workspace?.name || "Workspace"}</strong>
-                  <button
-                    aria-label="Novo arquivo"
-                    title="Novo arquivo"
-                    onClick={newFile}
+              <div className="explorer-content">
+                {sectionSet.has("editors") && (
+                  <ExplorerSectionBox
+                    section="editors"
+                    open={!collapsedSections.has("editors")}
+                    toggle={() => toggleSection("editors")}
+                    extra={
+                      <button
+                        title="Novo arquivo de texto"
+                        aria-label="Novo arquivo"
+                        onClick={newFile}
+                      >
+                        <FilePlus2 size={14} />
+                      </button>
+                    }
                   >
-                    <FilePlus2 size={15} />
-                  </button>
-                  <button
-                    aria-label="Abrir pasta"
-                    title="Abrir pasta"
-                    onClick={run(openFolder)}
-                  >
-                    <FolderPlus size={15} />
-                  </button>
-                </div>
-                {workspace ? (
-                  <div className="tree">
-                    <Branch
-                      folder={workspace}
-                      active={folderLocation?.entry.id || current?.id || null}
-                      open={(e) =>
-                        void openEntry(e, workspace, true).catch(message)
-                      }
-                      visit={(dir) =>
-                        revealFolder(dir, workspace, { focus: false })
-                      }
-                      context={showTreeMenu}
-                      error={notify}
-                      expanded={expanded}
-                      toggle={toggleTree}
-                      focus={treeFocus}
-                      epoch={treeEpoch}
+                    <OpenEditors
+                      tabs={orderedTabs}
+                      selected={focused?.uid || ""}
+                      open={activateTab}
+                      close={requestClose}
                     />
-                  </div>
-                ) : (
-                  <div className="side-empty">
-                    <Folder size={22} />
-                    <strong>Nenhuma pasta aberta</strong>
-                    <p>Adicione uma pasta para navegar pelos arquivos.</p>
-                    <button onClick={run(openFolder)}>
-                      Abrir pasta <ChevronRight size={13} />
-                    </button>
-                  </div>
+                  </ExplorerSectionBox>
                 )}
-              </>
+                {sectionSet.has("folders") && (
+                  <ExplorerSectionBox
+                    section="folders"
+                    open={!collapsedSections.has("folders")}
+                    toggle={() => toggleSection("folders")}
+                    extra={
+                      <button
+                        title="Adicionar pasta ao workspace"
+                        aria-label="Adicionar pasta ao espaço de trabalho"
+                        onClick={run(addFolder)}
+                      >
+                        <FolderPlus size={14} />
+                      </button>
+                    }
+                  >
+                    {project.name && (
+                      <p className="explorer-hint" title={project.name}>
+                        {project.name}
+                      </p>
+                    )}
+                    {roots.length ? (
+                      <div className="workspace-roots">
+                        {roots.map((root) => {
+                          const folder = asDirectory(root),
+                            open = !collapsedRoots.has(root.id);
+                          return (
+                            <div className="workspace-root-row" key={root.id}>
+                              <button
+                                className="tree-item"
+                                aria-expanded={open}
+                                title={root.name + " · Pasta do workspace"}
+                                onFocus={() => {
+                                  target.current = { entry: folder, root };
+                                }}
+                                onContextMenu={(e) =>
+                                  showTreeMenu(folder, e, root)
+                                }
+                                onClick={() => {
+                                  setCollapsedRoots((prev) => {
+                                    const next = new Set(prev);
+                                    next.has(root.id)
+                                      ? next.delete(root.id)
+                                      : next.add(root.id);
+                                    return next;
+                                  });
+                                  setWorkspace(root);
+                                  target.current = { entry: folder, root };
+                                  if (!open)
+                                    revealFolder(folder, root, {
+                                      focus: false,
+                                    });
+                                }}
+                              >
+                                {open ? (
+                                  <ChevronDown size={13} />
+                                ) : (
+                                  <ChevronRight size={13} />
+                                )}
+                                <FileGlyph
+                                  name={root.name}
+                                  kind="dir"
+                                  expanded={open}
+                                />
+                                <span>{root.name}</span>
+                              </button>
+                              {open && (
+                                <div
+                                  className="tree"
+                                  ref={
+                                    workspace?.id === root.id
+                                      ? rootLabel
+                                      : undefined
+                                  }
+                                  tabIndex={-1}
+                                >
+                                  <Branch
+                                    folder={root}
+                                    active={
+                                      folderLocation?.entry.id ||
+                                      current?.id ||
+                                      null
+                                    }
+                                    open={(entry) =>
+                                      void openEntry(entry, root, true).catch(
+                                        message,
+                                      )
+                                    }
+                                    select={(entry) => {
+                                      target.current = { entry, root };
+                                    }}
+                                    visit={(dir) =>
+                                      revealFolder(dir, root, { focus: false })
+                                    }
+                                    context={(entry, e) =>
+                                      showTreeMenu(entry, e, root)
+                                    }
+                                    error={notify}
+                                    expanded={expanded}
+                                    toggle={toggleTree}
+                                    focus={treeFocus}
+                                    epoch={treeEpoch}
+                                  />
+                                </div>
+                              )}
+                            </div>
+                          );
+                        })}
+                      </div>
+                    ) : (
+                      <div className="side-empty">
+                        <Folder size={22} />
+                        <strong>Nenhuma pasta aberta</strong>
+                        <p>
+                          Use o explorador para adicionar pastas de trabalho.
+                        </p>
+                        <button onClick={run(openFolder)}>
+                          Abrir pasta <ChevronRight size={13} />
+                        </button>
+                      </div>
+                    )}
+                  </ExplorerSectionBox>
+                )}
+                {sectionSet.has("outline") && (
+                  <ExplorerSectionBox
+                    section="outline"
+                    open={!collapsedSections.has("outline")}
+                    toggle={() => toggleSection("outline")}
+                  >
+                    <div className="explorer-results">
+                      {focused ? (
+                        outlineFor(focused.name, focused.text).map((item) => (
+                          <button
+                            key={item.line}
+                            title={"Ir à linha " + item.line}
+                            onClick={() => jumpTo(item.line, 1)}
+                          >
+                            <Code2 size={13} />
+                            <span>{item.label}</span>
+                          </button>
+                        ))
+                      ) : (
+                        <p className="explorer-hint">Abra um editor.</p>
+                      )}
+                    </div>
+                  </ExplorerSectionBox>
+                )}
+                {sectionSet.has("timeline") && (
+                  <ExplorerSectionBox
+                    section="timeline"
+                    open={!collapsedSections.has("timeline")}
+                    toggle={() => toggleSection("timeline")}
+                    extra={
+                      focused?.id && (
+                        <button
+                          title="Ver histórico do arquivo ativo"
+                          aria-label="Ver histórico do arquivo ativo"
+                          onClick={run(() =>
+                            showTimeline({
+                              id: focused.id!,
+                              name: focused.name,
+                              kind: "file",
+                            }),
+                          )}
+                        >
+                          <List size={13} />
+                        </button>
+                      )
+                    }
+                  >
+                    <TimelineList events={events} />
+                  </ExplorerSectionBox>
+                )}
+                {sectionSet.has("npm") && (
+                  <ExplorerSectionBox
+                    section="npm"
+                    open={!collapsedSections.has("npm")}
+                    toggle={() => toggleSection("npm")}
+                  >
+                    <div className="explorer-results">
+                      {npmError ? (
+                        <p className="explorer-hint">{npmError}</p>
+                      ) : npmScripts.length ? (
+                        npmScripts.map((item) => (
+                          <button
+                            className="explorer-script"
+                            key={item.name}
+                            title={"Copiar comando: " + item.command}
+                            onClick={run(async () => {
+                              await copyWorkbenchText(item.command);
+                              notify("Comando copiado; não executado.");
+                            })}
+                          >
+                            <span>{item.name}</span>
+                            <small>{item.command}</small>
+                          </button>
+                        ))
+                      ) : (
+                        <p className="explorer-hint">
+                          Nenhum script NPM na pasta ativa.
+                        </p>
+                      )}
+                    </div>
+                  </ExplorerSectionBox>
+                )}
+                {sectionSet.has("chat") && (
+                  <ExplorerSectionBox
+                    section="chat"
+                    open={!collapsedSections.has("chat")}
+                    toggle={() => toggleSection("chat")}
+                  >
+                    <p className="explorer-hint">
+                      Rascunho local · sem conexão. Nenhum arquivo é enviado.
+                    </p>
+                    <div className="explorer-results">
+                      {chatDraft.map((item) => (
+                        <button
+                          key={item.id}
+                          title={"Retirar " + item.name}
+                          onClick={() =>
+                            setChatDraft((prev) =>
+                              prev.filter((x) => x.id !== item.id),
+                            )
+                          }
+                        >
+                          <FileGlyph name={item.name} kind={item.kind} />
+                          <span>{item.name}</span>
+                          <X size={12} />
+                        </button>
+                      ))}
+                    </div>
+                  </ExplorerSectionBox>
+                )}
+              </div>
             ) : (
               <div className="extensions">
                 <p>Temas e snippets locais.</p>
@@ -1170,7 +2277,7 @@ export function App() {
                       aria-label="Salvar arquivo"
                       disabled={saving}
                       onClick={run(async () => {
-                        await save();
+                        await save(current.uid);
                       })}
                     >
                       <Save size={14} />
@@ -1180,49 +2287,178 @@ export function App() {
               )}
             </div>
           )}
-          {current ? (
-            <div className="edit-area">
-              {viewMode && current.id ? (
-                <PreviewViewer
-                  key={current.uid + "|" + viewMode}
-                  id={current.id}
-                  name={current.name}
-                  mode={viewMode}
-                  showHex={toggleHex}
-                />
+          {comparison ? (
+            <ComparePanel diff={comparison} close={() => setComparison(null)} />
+          ) : (
+            <div className="editor-split">
+              {current ? (
+                <div
+                  className="edit-area"
+                  onFocusCapture={() => setSideFocused(false)}
+                >
+                  {viewMode && current.id ? (
+                    <PreviewViewer
+                      key={current.uid + "|" + viewMode}
+                      id={current.id}
+                      name={current.name}
+                      mode={viewMode}
+                      showHex={toggleHex}
+                    />
+                  ) : (
+                    <>
+                      <Editor
+                        key={current.uid + "|" + renderEpoch}
+                        ref={editor}
+                        tab={current}
+                        settings={editorScope(current)}
+                        cache={cache.current}
+                        onCursor={(l, c) => setCursor([l, c])}
+                        onEdit={(uid, text) =>
+                          setTabs((xs) =>
+                            xs.map((d) => (d.uid === uid ? { ...d, text } : d)),
+                          )
+                        }
+                      />
+                      {preview && isMd(current.name) && (
+                        <Preview
+                          key={current.uid}
+                          text={current.text}
+                          close={() => setMarkdownPreview(false)}
+                        />
+                      )}
+                    </>
+                  )}
+                </div>
               ) : (
-                <>
-                  <Editor
-                    ref={editor}
-                    tab={current}
-                    cache={cache.current}
-                    onCursor={(l, c) => setCursor([l, c])}
-                    onEdit={(uid, text) =>
-                      setTabs((xs) =>
-                        xs.map((d) => (d.uid === uid ? { ...d, text } : d)),
-                      )
-                    }
-                  />
-                  {preview && isMd(current.name) && (
-                    <Preview
-                      key={current.uid}
-                      text={current.text}
-                      close={() => setMarkdownPreview(false)}
+                <Welcome
+                  folder={run(openFolder)}
+                  file={run(openFiles)}
+                  newFile={newFile}
+                  commands={showPalette}
+                />
+              )}
+              {sideDoc && (
+                <section
+                  className="split-side"
+                  aria-label="Editor lateral"
+                  onFocusCapture={() => setSideFocused(true)}
+                >
+                  <header>
+                    <Columns2 size={15} />
+                    <FileGlyph name={sideDoc.name} />
+                    <span>
+                      {sideDoc.name}
+                      {sideDoc.text !== sideDoc.saved ? " •" : ""}
+                    </span>
+                    {!sideDoc.readonlyMode && !sideDoc.hexView && (
+                      <button
+                        title="Salvar editor lateral"
+                        aria-label="Salvar editor lateral"
+                        onClick={run(async () => {
+                          await save(sideDoc.uid);
+                        })}
+                      >
+                        <Save size={14} />
+                      </button>
+                    )}
+                    <button
+                      title="Fechar divisão"
+                      aria-label="Fechar divisão"
+                      onClick={() => {
+                        setSideUid("");
+                        setSideFocused(false);
+                      }}
+                    >
+                      <X size={15} />
+                    </button>
+                  </header>
+                  {sideDoc.id && (sideDoc.readonlyMode || sideDoc.hexView) ? (
+                    <PreviewViewer
+                      id={sideDoc.id}
+                      name={sideDoc.name}
+                      mode={sideDoc.hexView ? "hex" : sideDoc.readonlyMode!}
+                      showHex={() =>
+                        setTabs((rows) =>
+                          rows.map((t) =>
+                            t.uid === sideDoc.uid ? { ...t, hexView: true } : t,
+                          ),
+                        )
+                      }
+                    />
+                  ) : (
+                    <Editor
+                      key={sideDoc.uid + "|" + renderEpoch}
+                      ref={sideEditor}
+                      tab={sideDoc}
+                      settings={editorScope(sideDoc)}
+                      cache={cache.current}
+                      onCursor={(l, c) => setCursor([l, c])}
+                      onEdit={(uid, text) =>
+                        setTabs((rows) =>
+                          rows.map((t) => (t.uid === uid ? { ...t, text } : t)),
+                        )
+                      }
                     />
                   )}
-                </>
+                </section>
               )}
             </div>
-          ) : (
-            <Welcome
-              folder={run(openFolder)}
-              file={run(openFiles)}
-              newFile={newFile}
-              commands={showPalette}
-            />
           )}
         </section>
+        {prefs.settings.secondarySidebar && (
+          <aside
+            className="side"
+            style={{ width: 220 }}
+            aria-label="Barra lateral secundária"
+          >
+            <ExplorerSectionBox
+              section="outline"
+              open={true}
+              toggle={() => void prefs.update({ secondarySidebar: false })}
+            >
+              {focused ? (
+                outlineFor(focused.name, focused.text).map((item) => (
+                  <button
+                    className="tree-item"
+                    key={item.line}
+                    onClick={() => jumpTo(item.line, 1)}
+                  >
+                    {item.label}
+                  </button>
+                ))
+              ) : (
+                <p className="explorer-hint">Abra um editor.</p>
+              )}
+            </ExplorerSectionBox>
+            <ExplorerSectionBox
+              section="timeline"
+              open={true}
+              toggle={() => void prefs.update({ secondarySidebar: false })}
+            >
+              <TimelineList events={events} />
+            </ExplorerSectionBox>
+          </aside>
+        )}
       </div>
+      <BottomPanel
+        active={bottomTab}
+        onTab={chooseBottom}
+        open={prefs.settings.panel}
+        onToggle={() => void prefs.update({ panel: !prefs.settings.panel })}
+        folderId={workspace?.id}
+        ready={ready}
+        diagnostics={analyzed.diagnostics}
+        diagnosticsBusy={analyzed.busy}
+        fileLabel={focused?.name}
+        onJump={jumpTo}
+        debugFile={
+          focused?.id &&
+          /\.(js|cjs|mjs)$/i.test(focused.name) &&
+          focused.saved === focused.text
+            ? { id: focused.id, name: focused.name }
+            : null
+        }
+      />
       <footer className="statusbar">
         <span className="status-logo">
           <SquareTerminal size={13} />
@@ -1230,6 +2466,20 @@ export function App() {
         <span className="status-ready">
           <i /> {ready ? "Local" : "Conectando"}
         </span>
+        <button
+          aria-label="Alternar painel inferior"
+          title={"Painel (" + prefs.bindings.panel + ")"}
+          onClick={() => void prefs.update({ panel: !prefs.settings.panel })}
+        >
+          <PanelBottom size={13} />
+        </button>
+        <button
+          aria-label="Configurações"
+          title={"Configurações (" + prefs.bindings.settings + ")"}
+          onClick={() => setPreferenceSection("settings")}
+        >
+          <Settings2 size={13} />
+        </button>
         <div className="flex-1" />
         {!!viewMode && (
           <span>
@@ -1256,10 +2506,127 @@ export function App() {
         </button>
       </footer>
       {treeMenu && (
-        <ExplorerMenu
-          menu={treeMenu}
+        <ExplorerContext
+          title={"Ações de " + treeMenu.entry.name}
+          position={treeMenu}
+          actions={menuFor(treeMenu.entry, treeMenuRoot)}
           dismiss={() => setTreeMenu(null)}
-          select={requestMutation}
+        />
+      )}
+      {treeDialog && (
+        <ExplorerContext
+          title="Painéis do explorador"
+          position={treeDialog}
+          actions={(Object.keys(sections) as ExplorerSection[]).map(
+            (section) => ({
+              label:
+                (sectionSet.has(section) ? "☑ " : "☐ ") + sections[section],
+              run: () => requestSection(section),
+            }),
+          )}
+          dismiss={() => setTreeDialog(undefined)}
+        />
+      )}
+      {newEntry && (
+        <CreateEntryDialog
+          kind={newEntry.kind}
+          parent={newEntry.parent}
+          create={createEntry}
+          close={() => setNewEntry(null)}
+        />
+      )}
+      {gallery && (
+        <WorkspaceDialog
+          title={"Prévia PNG · " + gallery.folder.name}
+          close={() => setGallery(null)}
+        >
+          <p>
+            Selecione uma imagem PNG desta pasta. A prévia só lê a imagem
+            escolhida.
+          </p>
+          {gallery.png.length ? (
+            <div className="recent-list">
+              {gallery.png.map((entry) => (
+                <button
+                  key={entry.id}
+                  onClick={run(async () => {
+                    setGallery(null);
+                    await openEntry(entry, gallery.root);
+                  })}
+                >
+                  <FileGlyph name={entry.name} />
+                  {entry.name}
+                </button>
+              ))}
+            </div>
+          ) : (
+            <p>Nenhum PNG nesta pasta.</p>
+          )}
+          {gallery.limited && (
+            <p>
+              Lista limitada a até 60 arquivos PNG e 12 páginas da pasta
+              selecionada.
+            </p>
+          )}
+        </WorkspaceDialog>
+      )}
+      {config && (
+        <JsonSettingsDialog
+          title={
+            config.entry
+              ? "Configurações de " + config.entry.name
+              : "Configuração do espaço de trabalho"
+          }
+          initial={config.data}
+          save={saveScope}
+          close={() => setConfig(null)}
+        />
+      )}
+      {workspaceDialog === "recent" && (
+        <RecentDialog
+          items={recents}
+          open={(id) => void openRecent(id).catch(message)}
+          close={() => setWorkspaceDialog(null)}
+        />
+      )}
+      {workspaceDialog === "revert" && (
+        <WorkspaceDialog
+          title="Reverter arquivo"
+          close={() => setWorkspaceDialog(null)}
+        >
+          <p>
+            Recarregar <strong>{focused?.name}</strong> do disco? Alterações não
+            salvas neste arquivo serão descartadas.
+          </p>
+          <div className="dialog-actions">
+            <button onClick={() => setWorkspaceDialog(null)}>Cancelar</button>
+            <button className="primary" onClick={run(revert)}>
+              Reverter
+            </button>
+          </div>
+        </WorkspaceDialog>
+      )}
+      {preferenceSection && (
+        <PreferencesPanel
+          prefs={prefs}
+          section={preferenceSection}
+          onClose={() => setPreferenceSection(null)}
+          onOpenSnippets={() => {
+            setPreferenceSection(null);
+            if (focused) setSnippetDialog(true);
+            else notify("Abra um arquivo de texto primeiro.");
+          }}
+          tasks={npmScripts.map((item) => ({ label: item.name, type: "npm" }))}
+          onOpenTasks={() => {
+            setPreferenceSection(null);
+            enableSection("npm");
+          }}
+          themes={plugins.flatMap((p) =>
+            Object.keys(p.themes).map((n) => ({
+              id: JSON.stringify([p.id, n]),
+              label: n + " · " + p.name,
+            })),
+          )}
         />
       )}
       {mutation && (
@@ -1299,7 +2666,7 @@ export function App() {
               <kbd>Esc</kbd>
             </div>
             <div className="list-title">COMANDOS</div>
-            {commands
+            {[...fileMenu, ...commands.slice(6), ...extraCommands]
               .filter((c) =>
                 c.label
                   .toLocaleLowerCase()

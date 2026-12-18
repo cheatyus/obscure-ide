@@ -15,9 +15,10 @@ import time
 
 from assets import BundledUI, LocalFrontend, permitted_page
 from bridge import Api, NativeFiles
+from desktop_services import WorkbenchServices
 from win_chrome import WinChrome
 
-VERSION = "0.4.4"
+VERSION = "0.5.0"
 ROOT = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parents[1]))
 
 
@@ -68,7 +69,11 @@ class Dialogs:
         return True
 
 
-class ChromeApi(Api):
+class ChromeApi(WorkbenchServices, Api):
+    def __init__(self, native, gate, profile_name=None):
+        super().__init__(native, gate)
+        self._configure_services(native, profile_name)
+
     def begin_title_drag(self):
         def start():
             chrome = self._native.dialogs.chrome
@@ -146,6 +151,7 @@ def wire_guard(window, ready, dialogs):
 def main(argv=None):
     args = argparse.ArgumentParser(description="Obscure Project - WebView2")
     args.add_argument("--version", action="version", version="Obscure Project " + VERSION)
+    args.add_argument("--profile", metavar="PERFIL", help="Abre uma janela com um perfil local existente")
     args.add_argument("--self-check", type=Path, metavar="REPORT", help="Verificar o DOM e o bridge em uma janela de teste")
     args.add_argument("files", type=Path, nargs="*", help="Arquivos para abrir, escolhidos na linha de comando")
     opt = args.parse_args(argv)
@@ -180,7 +186,7 @@ def launch(opt):
     testdir = Path(scratch.name) if scratch else None
     preferences = testdir or Path(os.environ.get("LOCALAPPDATA", str(Path.home()))) / "ObscureProject"
     native = NativeFiles(dialogs, preferences)
-    bridge = ChromeApi(native, ready.is_set)
+    bridge = ChromeApi(native, ready.is_set, opt.profile)
     engine = LocalFrontend(BundledUI(ROOT / "ui" / "dist"))
     win = webview.create_window("Obscure Project", url=engine.url, js_api=bridge,
                                 width=1180, height=760, min_size=(580, 360),
@@ -212,6 +218,8 @@ def launch(opt):
         subdir.mkdir()
         (subdir / "change.txt").write_text("safe synthetic fixture", encoding="utf-8")
         sample_folder = native.grant_workspace(testdir)
+        debug_fixture = testdir / "debug-fixture.js"
+        debug_fixture.write_text("const sample = 31;\ndebugger;\nconsole.log(sample + 11);\n", encoding="utf-8")
         jscheck = """(async()=>{
           try {
             const api=window.pywebview.api;
@@ -222,7 +230,52 @@ def launch(opt):
             const image=await api.read_image(%s);
             const files=await api.list_folder(%s);
             const nested=files.ok && files.data.items.find(item=>item.name==='nested');
-            let ancestry=false, rename=false, recovery=false;
+            let ancestry=false, rename=false, recovery=false, file_actions=false;
+            const state=await api.load_preferences();
+            let preferences=false;
+            if (state.ok) {
+                const profile=state.data.profiles[state.data.activeProfile];
+                profile.settings.fontSize=15;
+                const saved=await api.save_preferences(state.data,state.data.revision);
+                preferences=saved.ok && saved.data.revision===state.data.revision+1
+                  && saved.data.profiles[saved.data.activeProfile].settings.fontSize===15;
+            }
+            const syntax=await api.diagnose_text('JSON','{"missing": }');
+            const problems=syntax.ok && syntax.data[0]?.severity==='error';
+            const roots=await api.workspace_roots();
+            const rootId=roots.ok && roots.data[0]?.id;
+            if (nested && rootId) {
+                const blank=await api.create_entry(rootId,'new-fixture.txt','file');
+                if (blank.ok) {
+                    const copied=await api.copy_entries([blank.data.id],false);
+                    const pasted=await api.paste_entries(nested.id);
+                    const names=pasted.ok && await api.entry_paths(pasted.data[0]?.id);
+                    const timeline=pasted.ok && await api.timeline(pasted.data[0]?.id);
+                    file_actions=!!(copied.ok && names.ok && names.data.relative.endsWith('new-fixture.txt')
+                        && timeline.ok && timeline.data.length>0);
+                }
+            }
+            const profiles=await api.session_profiles();
+            let terminal=false;
+            if (profiles.ok && profiles.data.some(p=>p.id==='cmd'&&p.available)) {
+                const cmd=await api.session_start('cmd',rootId||null);
+                if (cmd.ok) {
+                    try {
+                        await api.session_input(cmd.data.id,'set /a 31415+9');
+                        let cursor=0, text='';
+                        for (let i=0;i<60&&!terminal;i++){
+                            const result=await api.session_poll(cmd.data.id,cursor);
+                            if (!result.ok) break;
+                            text+=result.data.chunks.map(chunk=>chunk.text).join('');
+                            cursor=result.data.next_cursor;
+                            terminal=text.includes('31424');
+                            if (!terminal) await new Promise(resolve=>setTimeout(resolve,50));
+                        }
+                    } finally {
+                        await api.session_stop(cmd.data.id);
+                    }
+                }
+            }
             if (nested) {
                 const entries=await api.list_folder(nested.id);
                 const item=entries.ok && entries.data.items.find(file=>file.name==='change.txt');
@@ -237,6 +290,38 @@ def launch(opt):
                         const gone=await api.read_file(item.id);
                         recovery=moved.ok && moved.data.trashed && !gone.ok;
                     }
+                }
+            }
+            let debug=false;
+            const debugId=window.obscureDebugSelfCheck;
+            if (debugId) {
+                try {
+                    const waitPause=async minimum=>{
+                        for(let i=0;i<120;i++){
+                            const state=await api.session_debug_state(debugId);
+                            if(state.ok&&state.data.paused&&state.data.line>=minimum) return true;
+                            if(state.ok&&!state.data.connected&&state.data.reason) break;
+                            await new Promise(resolve=>setTimeout(resolve,40));
+                        }
+                        return false;
+                    };
+                    if (await waitPause(1)){
+                        const step=await api.session_debug_action(debugId,'continue');
+                        if(step.ok&&await waitPause(2)){
+                            const go=await api.session_debug_action(debugId,'continue');
+                            let cursor=0, text='';
+                            for(let i=0;go.ok&&i<120;i++){
+                                const log=await api.session_poll(debugId,cursor);
+                                if(!log.ok) break;
+                                text+=log.data.chunks.map(c=>c.text).join('');
+                                cursor=log.data.next_cursor;
+                                if (text.split(/\\r?\\n/).includes('42')) {debug=true;break;}
+                                await new Promise(resolve=>setTimeout(resolve,40));
+                            }
+                        }
+                    }
+                } finally {
+                    await api.session_stop(debugId);
                 }
             }
             let decoded=false;
@@ -265,7 +350,7 @@ def launch(opt):
               image:decoded && image.data.width===1 && image.data.height===1,
               dotfiles:files.ok && files.data.items.some(file=>file.name==='.env'),
               markdown:Array.from(document.querySelectorAll('h1')).some(h=>h.textContent==='Obscure smoke'),
-              fonts:fonts.every(Boolean), ancestry, rename, recovery,
+              fonts:fonts.every(Boolean), ancestry, rename, recovery, preferences, problems, file_actions, terminal, debug,
               dom:document.querySelector('#root')?.childElementCount||0};
           } catch (err) {window.obscureSmoke={bridge:false,input:false,dom:0,error:String(err)}}
         })();""" % (*[json.dumps(e["id"]) for e in (sample, sample, sample, sample_image, sample_folder)], json.dumps(sample))
@@ -282,6 +367,12 @@ def launch(opt):
             if choices:
                 win.run_js("window.obscureOpenEntries?.(" + json.dumps(choices,ensure_ascii=True) + ")")
             if scratch:
+                if any(p["id"] == "node" and p["available"] for p in bridge._sessions.profiles()):
+                    owned = bridge._start_own_debug(debug_fixture)
+                    win.run_js("window.obscureDebugSelfCheck=" + json.dumps(owned["id"]))
+                    result["debug_applicable"] = True
+                else:
+                    result["debug_applicable"] = False
                 win.run_js(jscheck)
                 while time.monotonic() < deadline:
                     details = win.run_js("window.obscureSmoke || null")
@@ -293,7 +384,9 @@ def launch(opt):
                                                    and restored[0].read_text("utf-8") == "safe synthetic fixture")
                         result["ok"] = all(result.get(x) for x in ("dom", "bridge", "input", "hex", "hex_search", "image", "dotfiles",
                                                                   "markdown", "fonts", "ancestry", "rename", "recovery", "chrome", "resize",
-                                                                  "workarea", "normal_client", "restore_bounds"))
+                                                                  "workarea", "normal_client", "restore_bounds", "preferences", "problems", "file_actions", "terminal"))
+                        if result.get("debug_applicable"):
+                            result["ok"] = result["ok"] and result.get("debug") is True
                         if not result["ok"] and "error" not in result:
                             result["error"] = "Uma ou mais verificações da janela WebView2 falharam."
                         break
@@ -311,6 +404,7 @@ def launch(opt):
         webview.start(await_ui if (choices or scratch) else None, gui="edgechromium", debug=False,
                       private_mode=True)
     finally:
+        bridge._close_services()
         engine.stop()
         if scratch:
             with opt.self_check.open("x", encoding="utf-8") as report:

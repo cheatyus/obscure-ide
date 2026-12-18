@@ -12,6 +12,7 @@ import { FileGlyph, fileStyle } from "./FileIcon";
 type TreeProps = {
   folder: Folder;
   active: string | null;
+  select?: (entry: Entry) => void;
   open: (e: Entry) => void;
   visit: (dir: Entry) => void;
   context: (entry: Entry, e: MouseEvent<HTMLButtonElement>) => void;
@@ -26,6 +27,7 @@ export function Branch({
   folder,
   active,
   open,
+  select,
   visit,
   context,
   error,
@@ -101,7 +103,9 @@ export function Branch({
               onContextMenu={(e) => {
                 if (x.kind !== "link") context(x, e);
               }}
+              onFocus={() => select?.(x)}
               onClick={() => {
+                select?.(x);
                 if (isDir) {
                   toggle(x.id);
                   if (!openBranch) visit(x);
@@ -125,6 +129,7 @@ export function Branch({
                 folder={x}
                 active={active}
                 open={open}
+                select={select}
                 visit={visit}
                 error={error}
                 context={context}

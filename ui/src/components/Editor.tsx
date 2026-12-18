@@ -1,5 +1,5 @@
-import { forwardRef, useEffect, useImperativeHandle, useRef } from "react";
-import { EditorState, Prec, type Extension } from "@codemirror/state";
+import { forwardRef, useEffect, useImperativeHandle, useMemo, useRef, type CSSProperties } from "react";
+import { Compartment, EditorState, Prec, type Extension } from "@codemirror/state";
 import {
   EditorView,
   keymap,
@@ -24,6 +24,7 @@ import {
 } from "@codemirror/search";
 import {
   indentOnInput,
+  indentUnit,
   bracketMatching,
   syntaxHighlighting,
   HighlightStyle,
@@ -39,6 +40,7 @@ import { powerShell } from "@codemirror/legacy-modes/mode/powershell";
 import type { Tab } from "../bridge";
 import { isMd } from "../bridge";
 import { floatingFindPanel } from "./FindPanel";
+import "./editor-settings.css";
 
 function batch() {
   return StreamLanguage.define({
@@ -141,31 +143,86 @@ const searchPhrases = EditorState.phrases.of({
   "on line": "na linha",
 });
 
+export type ScopedEditorSettings = {
+  wordWrap?: boolean | "on" | "off";
+  lineNumbers?: boolean | "on" | "off";
+  tabSize?: number;
+  fontFamily?: string;
+  fontSize?: number;
+};
+
+const scopedConfig = new Compartment();
+function boundedInteger(value: number | undefined, min: number, max: number) {
+  return typeof value === "number" && Number.isFinite(value)
+    ? Math.min(max, Math.max(min, Math.round(value))) : undefined;
+}
+
+function localFontFamily(value: string | undefined): string | undefined {
+  if (typeof value !== "string" || !value.length || value.length > 160) return;
+  const familyNames = value.split(",").map(name => name.trim().replace(/^(['"])(.*)\1$/, "$2"));
+  if (!familyNames.length || familyNames.length > 8) return;
+  // Font settings accept installed family names only: no functions, URLs, or CSS markup.
+  if (familyNames.some(name => !/^[\p{L}\p{N} ._-]{1,64}$/u.test(name))) return;
+  const families = familyNames.map(name => {
+    const lower = name.toLowerCase();
+    if (["monospace", "sans-serif", "serif", "system-ui", "ui-monospace"].includes(lower)) return lower;
+    return '"' + (lower === "jetbrains mono" ? "JetBrains Mono Variable" : name) + '"';
+  });
+  return families.join(", ") + ", var(--font-mono)";
+}
+
 export interface EditAPI {
   focus(): void;
   find(): void;
   insert(text: string): void;
+  jumpTo(line:number,column?:number):void;
 }
 interface Props {
   tab: Tab;
   onEdit: (uid: string, text: string) => void;
   onCursor: (a: number, b: number) => void;
   cache: Map<string, EditorState>;
+  settings?: ScopedEditorSettings;
 }
 export const Editor = forwardRef<EditAPI, Props>(function Editor(
-  { tab, onEdit, onCursor, cache },
+  { tab, onEdit, onCursor, cache, settings },
   ref,
 ) {
   const place = useRef<HTMLDivElement>(null);
   const view = useRef<EditorView | null>(null);
   const callbacks = useRef({ onEdit, onCursor });
   callbacks.current = { onEdit, onCursor };
+  const wraps = settings?.wordWrap === true || settings?.wordWrap === "on";
+  const numbers = settings?.lineNumbers !== false && settings?.lineNumbers !== "off";
+  const tabSize = boundedInteger(settings?.tabSize, 1, 16);
+  const family = localFontFamily(settings?.fontFamily);
+  const fontSize = boundedInteger(settings?.fontSize, 8, 64);
+  const currentOptions = useMemo<Extension[]>(() => [
+    ...(wraps ? [EditorView.lineWrapping] : []),
+    ...(numbers ? [lineNumbers(), highlightActiveLineGutter()] : []),
+    ...(tabSize ? [EditorState.tabSize.of(tabSize), indentUnit.of(" ".repeat(tabSize))] : []),
+  ], [numbers, wraps, tabSize]);
+  const initialOptions = useRef(currentOptions);
+  initialOptions.current = currentOptions;
+  const fontOverrides = family || fontSize ? {
+    "--obs-scoped-font-family": family,
+    "--obs-code-font": fontSize ? fontSize + "px" : undefined,
+  } as CSSProperties : undefined;
+
   useImperativeHandle(
     ref,
     () => ({
       focus: () => view.current?.focus(),
       find: () => {
         if (view.current) toggleFind(view.current);
+      },
+      jumpTo: (line,column=1) => {
+        const v=view.current;
+        if(!v)return;
+        const row=v.state.doc.line(Math.max(1,Math.min(v.state.doc.lines,Math.floor(line))));
+        const pos=Math.min(row.to,row.from+Math.max(0,Math.floor(column)-1));
+        v.dispatch({selection:{anchor:pos},effects:EditorView.scrollIntoView(pos,{y:"center"})});
+        v.focus();
       },
       insert: (text) => {
         const v = view.current;
@@ -187,8 +244,7 @@ export const Editor = forwardRef<EditAPI, Props>(function Editor(
         : EditorState.create({
             doc: tab.text,
             extensions: [
-              lineNumbers(),
-              highlightActiveLineGutter(),
+              scopedConfig.of(initialOptions.current),
               highlightActiveLine(),
               drawSelection(),
               highlightSpecialChars(),
@@ -235,5 +291,13 @@ export const Editor = forwardRef<EditAPI, Props>(function Editor(
       view.current = null;
     };
   }, [tab.uid, tab.name, cache]);
-  return <div className="editor-host" data-testid="editor" ref={place} />;
+  useEffect(() => {
+    const editor = view.current;
+    if (editor && scopedConfig.get(editor.state) !== currentOptions) {
+      editor.dispatch({ effects: scopedConfig.reconfigure(currentOptions) });
+    }
+  }, [tab.uid, tab.name, currentOptions]);
+  useEffect(() => view.current?.requestMeasure(), [family, fontSize]);
+  return <div className="editor-host" data-testid="editor" ref={place}
+    data-scoped-font-size={fontSize ? "true" : undefined} style={fontOverrides} />;
 });

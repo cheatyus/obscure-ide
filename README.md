@@ -1,4 +1,4 @@
-# Obscure Project 0.4.4 — WebView2
+# Obscure Project 0.5.0 — WebView2
 
 A interface desktop é feita com React, TypeScript e Tailwind, compilada pelo Vite. No Windows, o pywebview abre a interface local no WebView2. O app final não roda Node/Vite em segundo plano, não baixa scripts de CDN e não leva Electron. O WebView2 Runtime é um requisito do Windows.
 
@@ -51,3 +51,13 @@ O clique direito nos arquivos do projeto oferece renomear e mover para recupera�
 No painel Hex, escolha **Hex** para buscar pares de dígitos (por exemplo 4D 5A ou 00 FF) ou **Texto UTF-8** para buscar a sequência literal de bytes de um texto. Use anterior/próxima para navegar. O painel mostra o endereço, a grade de bytes e a coluna ASCII com destaque sincronizado. O comando **Ir para endereço** aceita decimal ou hexadecimal no modo indicado. A pesquisa trabalha em blocos e o painel não altera o arquivo.
 
 Em janela maximizada, a área de arraste do cabeçalho restaura o tamanho normal. Maximizar respeita a área útil do monitor e mantém a barra de tarefas visível.
+
+### Menus, workspaces e ferramentas
+
+O explorador tem menus de comandos por contexto. Os atalhos exibidos de recortar/copiar/colar, F2 e Delete valem quando o foco está na árvore; não interferem no texto do editor ou do terminal. Abrir um arquivo com outro aplicativo exige escolher o aplicativo. Excluir usa a recuperação privada do Obscure, não remoção permanente.
+
+Workspaces .obscure-workspace guardam raízes e configurações locais. Selecionar ou importar um workspace não executa scripts. Recentes, perfis e preferências são armazenados no computador. O histórico é de operações locais do Obscure, não é o histórico do Git.
+
+O painel inferior roda sessões locais explícitas de CMD, PowerShell, Python e Node quando disponíveis. A saída do ConPTY é exibida em texto com entrada por linha, não em um emulador completo para aplicações de tela cheia. Nenhuma configuração de execução/proteção do Windows é alterada. O Debug JavaScript usa Node Inspector em loopback, limita-se ao processo iniciado pelo app e permite pausar, continuar e avançar. Requer Node instalado. Não implementa integração DAP genérica, breakpoints de editor avançados ou debug de Python. A aba Portas mostra apenas portas reportadas por sessões próprias, sem varrer a rede. A aba Problemas faz análise de sintaxe nas linguagens suportadas e não executa o conteúdo.
+
+Extensões de tema e snippets continuam declarativas. Não executa extensões do VS Code, não sincroniza configurações pela internet e não envia arquivos a qualquer chat sem integração/autorização explícita.

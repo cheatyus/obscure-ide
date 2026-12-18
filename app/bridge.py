@@ -4,6 +4,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 from functools import partial
 import hashlib
+import os
+import tempfile
 from pathlib import Path
 import secrets
 import stat
@@ -17,6 +19,9 @@ from preview import hex_page, image_preview
 from syntax import source_kind
 from themes import choose_theme
 from workspace import PAGE, folder_page, in_workspace, linklike
+from workbench_files import (MAX_COPY_BYTES, MAX_COPY_NODES, Timeline, copy_tree, create_child,
+                             new_application_window, open_with_windows, reveal_windows, snapshot)
+from workspaces import MAX_FOLDERS, Workspaces, folder_path, local_path, read_workspace
 
 MAX_FILE = 16 * 1024 * 1024
 MAX_HANDLES = 50000
@@ -28,6 +33,7 @@ class Entry:
     root: Path
     kind: str
     workspace: Path | None = None
+    file_key: tuple | None = None
     original_hash: bytes | None = None
     encoding: str = "utf-8"
     newline: str = "\n"
@@ -40,6 +46,11 @@ class NativeFiles:
         self.entries = {}
         self.identities = {}
         self.roots = set()
+        self.root_order = []
+        self.direct = set()
+        self.clipboard = None
+        self.workspaces = Workspaces(settings_dir, dialogs)
+        self.activity = Timeline(settings_dir)
         self.lock = threading.RLock()
         self.packages = {}
         for item in sorted(settings_dir.glob("*.obscure-plugin"))[:64]:
@@ -51,8 +62,8 @@ class NativeFiles:
 
     def grant(self, raw, root=None, kind=None, workspace=None, include_ancestors=True):
         path = Path(raw)
-        if not path.is_absolute():
-            raise ValueError("Caminho de seleção inválido.")
+        if not local_path(path):
+            raise ValueError("Caminho local de seleção inválido.")
         if kind is None:
             if linklike(path):
                 raise ValueError("Escolha o arquivo ou a pasta original, não um link.")
@@ -62,12 +73,17 @@ class NativeFiles:
         root = Path(root) if root else path if kind == "dir" else path.parent
         if not in_workspace(path, root) or (kind == "file" and not path.is_file()):
             raise ValueError("A seleção não é um arquivo ou pasta local disponível.")
-        if (key := path) not in self.identities:
+        key = path
+        identity = self.file_identity(path)
+        current = self.identities.get(key)
+        if current and self.entries[current].file_key != identity:
+            self._retire(current)
+        if key not in self.identities:
             if len(self.entries) >= MAX_HANDLES:
                 raise ValueError("Limite de arquivos por sessão atingido. Reinicie o editor.")
             handle = secrets.token_urlsafe(24)
             self.identities[key] = handle
-            self.entries[handle] = Entry(path, root, kind, workspace)
+            self.entries[handle] = Entry(path, root, kind, workspace, identity)
         handle = self.identities[key]
         if workspace is not None:
             entry = self.entries[handle]
@@ -93,9 +109,14 @@ class NativeFiles:
     def entry(self, key, kind):
         if not isinstance(key, str) or (entry := self.entries.get(key)) is None or entry.kind != kind:
             raise ValueError("Identificador de arquivo ou pasta inválido.")
-        if not in_workspace(entry.path, entry.root):
-            raise ValueError("O arquivo mudou de local ou virou um link.")
+        if not in_workspace(entry.path, entry.root) or self.file_identity(entry.path) != entry.file_key:
+            raise ValueError("O item mudou no disco ou virou um link. Atualize o explorador.")
         return entry
+
+    @staticmethod
+    def file_identity(path):
+        st = path.stat()
+        return st.st_dev, st.st_ino, stat.S_IFMT(st.st_mode)
 
     @staticmethod
     def bytes_of(path):
@@ -109,17 +130,128 @@ class NativeFiles:
 
     def choose_folder(self):
         chosen = self.dialogs.pick_folder()
-        return self.grant_workspace(chosen[0]) if chosen else None
+        if not chosen:
+            return None
+        root = folder_path(chosen[0])
+        self.replace_workspace([root], root.name or str(root))
+        return self.descriptor(self.identities[root])
+
+    def add_workspace_folder(self):
+        chosen = self.dialogs.pick_folder()
+        if not chosen:
+            return None
+        result = self.grant_workspace(chosen[0])
+        if len(self.root_order) == 1 and self.workspaces.path is None:
+            self.workspaces.name = result["name"]
+        return result
 
     def grant_workspace(self, path):
-        directory = Path(path)
-        if not directory.is_dir() or linklike(directory) or not in_workspace(directory, directory):
-            raise ValueError("Selecione a pasta original, não um link.")
-        self.roots.add(directory)
-        return self.grant(directory, directory, "dir", directory)
+        directory = folder_path(path)
+        if directory not in self.roots:
+            if len(self.roots) >= MAX_FOLDERS:
+                raise ValueError("O workspace já contém 16 pastas.")
+            if any(directory.is_relative_to(root) or root.is_relative_to(directory) for root in self.roots):
+                raise ValueError("Escolha uma pasta que não esteja dentro de outra raiz do workspace.")
+            self.roots.add(directory)
+            self.root_order.append(directory)
+        result = self.grant(directory, directory, "dir", directory)
+        self.workspaces.remember("folder",directory,result["name"])
+        return result
 
     def choose_files(self):
-        return [self.grant(path) for path in self.dialogs.pick_files()]
+        entries = [self.grant(path) for path in self.dialogs.pick_files()]
+        self.direct.update(row["id"] for row in entries)
+        return entries
+
+    def _retire(self, handle):
+        entry = self.entries.pop(handle, None)
+        if entry is not None and self.identities.get(entry.path) == handle:
+            self.identities.pop(entry.path)
+        self.direct.discard(handle)
+
+    def _drop_under(self, path):
+        for token, entry in list(self.entries.items()):
+            if entry.path.is_relative_to(path):
+                self._retire(token)
+
+    def _remove_root(self, directory):
+        self.roots.remove(directory)
+        self.root_order.remove(directory)
+        for token, entry in list(self.entries.items()):
+            if entry.workspace != directory:
+                continue
+            if token in self.direct and entry.kind == "file":
+                entry.root, entry.workspace = entry.path.parent, None
+            else:
+                self._retire(token)
+        self.clipboard = None
+
+    def remove_workspace_folder(self, handle):
+        directory = self.entry(handle, "dir").path
+        if directory not in self.roots:
+            raise ValueError("Selecione uma raiz do workspace.")
+        self._remove_root(directory)
+        return True
+
+    def workspace_roots(self):
+        return [self.descriptor(self.identities[root]) for root in self.root_order if root in self.identities]
+
+    def workspace_result(self):
+        return {"name":self.workspaces.name,"roots":self.workspace_roots(),"settings":self.workspaces.settings}
+
+    def replace_workspace(self, paths, name, settings=None, active=None):
+        paths = [folder_path(path) for path in paths]
+        for root in list(self.root_order):
+            if root not in paths:
+                self._remove_root(root)
+        for root in paths:
+            self.grant_workspace(root)
+        self.root_order[:] = paths
+        self.workspaces.name, self.workspaces.path = name, active
+        self.workspaces.settings = self.workspaces.local_settings(paths, settings)
+        self.clipboard = None
+        return self.workspace_result()
+
+    def load_workspace_file(self, path):
+        name, roots, settings = read_workspace(path)
+        if not self.workspaces.approve_import(roots):
+            return None
+        state = self.replace_workspace(roots, name, settings, path)
+        self.workspaces.remember("workspace",path,name)
+        return state
+
+    def open_workspace(self):
+        pick = self.workspaces.open_dialog()
+        return self.load_workspace_file(Path(pick[0])) if pick else None
+
+    def save_workspace_as(self, name):
+        saved = self.workspaces.save_as(name,self.root_order)
+        return self.workspace_result() if saved else None
+
+    def duplicate_workspace(self):
+        return self.save_workspace_as(self.workspaces.name[:92] + " (cópia)")
+
+    def recent_workspaces(self):
+        return self.workspaces.public_recent()
+
+    def open_recent_workspace(self, handle):
+        kind, path = self.workspaces.lookup_recent(handle)
+        if kind == "workspace":
+            return self.load_workspace_file(path)
+        folder = folder_path(path)
+        return self.replace_workspace([folder],folder.name or str(folder))
+
+    def workspace_settings(self):
+        return self.workspaces.settings
+
+    def save_workspace_settings(self, settings):
+        return self.workspaces.update_settings(settings,self.root_order)
+
+    def folder_settings(self, handle, settings=None):
+        root = self.entry(handle,"dir").path
+        if root not in self.roots:
+            raise ValueError("Escolha a raiz para editar as configurações da pasta.")
+        return self.workspaces.by_folder(root,settings)
 
     def list_folder(self, handle, offset):
         if type(offset) is not int or not 0 <= offset <= MAX_HANDLES:
@@ -146,6 +278,23 @@ class NativeFiles:
             raise ValueError("O tipo do item mudou no disco. Atualize o explorador.")
         return entry
 
+    def _rebase(self, source, target, new_workspace=None):
+        """Preserve open handles for a move; retire a stale old destination handle."""
+        moving = [(token, e) for token, e in self.entries.items() if e.path.is_relative_to(source)]
+        for token, entry in list(self.entries.items()):
+            if entry.path.is_relative_to(source):
+                self.identities.pop(entry.path, None)
+            elif entry.path.is_relative_to(target):
+                self._retire(token)
+        for token, entry in moving:
+            entry.path = target / entry.path.relative_to(source)
+            if new_workspace is not None:
+                entry.root, entry.workspace = new_workspace, new_workspace
+            elif entry.root.is_relative_to(source):
+                entry.root = target / entry.root.relative_to(source)
+            self.identities[entry.path] = token
+        self.activity.rebase(source,target)
+
     def rename_entry(self, handle, name):
         name = validate_filename(name)
         entry = self.mutable_entry(handle)
@@ -156,31 +305,126 @@ class NativeFiles:
         if any(root.is_relative_to(target) for root in self.roots):
             raise ValueError("O destino está reservado para uma pasta aberta.")
         rename_no_replace(source, target)
-        # Preserve moving handles; discard old handles previously granted to a now-absent
-        # destination so they cannot silently target the renamed file.
-        moving = [(token, e) for token, e in self.entries.items() if e.path.is_relative_to(source)]
-        for token, e in list(self.entries.items()):
-            if e.path.is_relative_to(source):
-                self.identities.pop(e.path, None)
-            elif e.path.is_relative_to(target):
-                self.entries.pop(token)
-                self.identities.pop(e.path, None)
-        for token, e in moving:
-            e.path = target / e.path.relative_to(source)
-            if e.root.is_relative_to(source):
-                e.root = target / e.root.relative_to(source)
-            self.identities[e.path] = token
+        self._rebase(source,target)
+        self.activity.record("rename",target,f"{source.name} → {target.name}")
         return self.descriptor(handle, entry.workspace)
 
     def trash_entry(self, handle):
         entry = self.mutable_entry(handle)
         source = entry.path
         recoverable_move(source, self.settings_dir / "Recovery", entry.kind)
-        for token, e in list(self.entries.items()):
-            if e.path.is_relative_to(source):
-                self.entries.pop(token)
-                self.identities.pop(e.path, None)
+        self._drop_under(source)
+        self.activity.record("trash",source,"Movido para a recuperação do Obscure")
         return {"trashed": True}
+
+    def _any_entry(self, handle):
+        record = self.entries.get(handle) if isinstance(handle,str) else None
+        if record is None:
+            raise ValueError("Selecione um item acessível no explorador.")
+        return self.entry(handle,record.kind)
+
+    def _destination_directory(self, parent):
+        entry = self.entry(parent,"dir")
+        if entry.workspace not in self.roots or not entry.path.is_dir():
+            raise ValueError("Escolha uma pasta válida do workspace.")
+        return entry
+
+    def create_entry(self, parent, name, kind):
+        folder = self._destination_directory(parent)
+        path = create_child(folder.path,name,kind)
+        self._drop_under(path)
+        entry = self.grant(path,folder.root,kind,folder.workspace)
+        self.activity.record("create",path,"Pasta criada" if kind == "dir" else "Arquivo criado")
+        return entry
+
+    def reveal_entry(self, handle):
+        return reveal_windows(self._any_entry(handle).path)
+
+    def open_with(self, handle):
+        entry = self.entry(handle,"file")
+        native = getattr(getattr(self.dialogs,"window",None),"native",None)
+        owner = int(native.Handle.ToInt64()) if native is not None else None
+        return open_with_windows(entry.path,owner)
+
+    def entry_paths(self, handle):
+        entry = self._any_entry(handle)
+        return {"absolute": str(entry.path), "relative": str(entry.path.relative_to(entry.workspace))
+                if entry.workspace in self.roots else entry.path.name}
+
+    def copy_entries(self, handles, cut):
+        if not isinstance(handles,list) or not 1 <= len(handles) <= 32 or type(cut) is not bool:
+            raise ValueError("Selecione de 1 a 32 itens para copiar ou recortar.")
+        if not all(isinstance(token,str) for token in handles) or len(set(handles)) != len(handles):
+            raise ValueError("Seleção do explorador inválida.")
+        frozen = []
+        for token in handles:
+            entry = self.mutable_entry(token) if cut else self._any_entry(token)
+            if entry.path in self.roots:
+                raise ValueError("Os itens selecionados não podem incluir uma raiz do workspace.")
+            stamp = snapshot(entry.path)
+            if stamp[2] not in (stat.S_IFDIR,stat.S_IFREG):
+                raise ValueError("Só arquivos e pastas comuns podem ser copiados.")
+            if any(entry.path.is_relative_to(path) or path.is_relative_to(entry.path) for _,path,_ in frozen):
+                raise ValueError("Não selecione simultaneamente uma pasta e seus itens internos.")
+            frozen.append((token,entry.path,stamp))
+        self.clipboard = cut,frozen
+        return {"count": len(frozen),"cut":cut}
+
+    def paste_entries(self, parent):
+        folder = self._destination_directory(parent)
+        if not self.clipboard:
+            raise ValueError("A área de transferência interna está vazia.")
+        cut,frozen = self.clipboard
+        todo, targets = [], set()
+        for token,path,stamp in frozen:
+            entry = self.mutable_entry(token) if cut else self._any_entry(token)
+            target = folder.path / validate_filename(path.name)
+            if entry.path != path or snapshot(path) != stamp:
+                raise ValueError("Um item da área de transferência mudou; copie novamente.")
+            if os.path.lexists(target) or target in targets or folder.path.is_relative_to(path):
+                raise ValueError("Há um conflito no destino ou a pasta seria colada dentro dela mesma.")
+            if cut and folder.path.stat().st_dev != stamp[0]:
+                raise ValueError("Recortar entre discos não é suportado. Faça uma cópia primeiro.")
+            targets.add(target)
+            todo.append((token,entry,target))
+        done = []
+        if cut:
+            for token,entry,target in todo:
+                source = entry.path
+                try:
+                    self._destination_directory(parent)
+                    self.mutable_entry(token)
+                    rename_no_replace(source,target)
+                except OSError:
+                    if done:
+                        self.clipboard = None
+                        raise ValueError("Parte dos itens foi movida; os restantes continuam na origem. Atualize o explorador.") from None
+                    raise
+                self._rebase(source,target,folder.workspace)
+                self.activity.record("move",target,f"Movido de {source.parent.name}")
+                done.append(self.descriptor(token,folder.workspace))
+            self.clipboard = None
+        else:
+            with tempfile.TemporaryDirectory(prefix=".obscure-copy-",dir=folder.path) as stage:
+                budget = {"items":MAX_COPY_NODES,"bytes":MAX_COPY_BYTES}
+                for index, (_,entry,target) in enumerate(todo):
+                    copy_tree(entry.path,Path(stage)/str(index),entry.root,budget)
+                for index, (_,entry,target) in enumerate(todo):
+                    try:
+                        self._destination_directory(parent)
+                        rename_no_replace(Path(stage)/str(index),target)
+                    except OSError:
+                        if done:
+                            raise ValueError("Parte dos itens foi copiada antes de um conflito; nenhuma origem foi alterada.") from None
+                        raise
+                    self._drop_under(target)
+                    done.append(self.grant(target,folder.root,entry.kind,folder.workspace))
+                    self.activity.record("copy",target,f"Copiado de {entry.path.parent.name}")
+        return done
+
+    def timeline(self, handle):
+        entry = self._any_entry(handle)
+        return self.activity.history(entry.path,entry.kind == "dir")
 
     def read_file(self, handle):
         entry = self.entry(handle, "file")
@@ -212,7 +456,9 @@ class NativeFiles:
         if entry.original_hash is None or hashlib.sha256(self.bytes_of(entry.path)).digest() != entry.original_hash:
             raise ValueError("O arquivo mudou no disco. Reabra ou use Salvar como para não sobrescrevê-lo.")
         write_text(entry.path, text, entry.encoding, entry.newline)
+        entry.file_key = self.file_identity(entry.path)
         entry.original_hash = hashlib.sha256(self.bytes_of(entry.path)).digest()
+        self.activity.record("save",entry.path)
         return {"id": handle, "name": entry.path.name}
 
     def save_as(self, name, text):
@@ -230,7 +476,9 @@ class NativeFiles:
             raise ValueError("O destino está aberto. Use Salvar na aba original ou escolha outro nome.")
         write_text(path, text, "utf-8", "\n")
         granted = self.grant(path)
+        self.direct.add(granted["id"])
         self.read_file(granted["id"])
+        self.activity.record("save",path,"Salvo como")
         return {"id": granted["id"], "name": path.name}
 
     def list_plugins(self):
@@ -291,6 +539,66 @@ class Api:
 
     def trash_entry(self, id):
         return self._reply(partial(self._native.trash_entry, id))
+
+    def add_workspace_folder(self):
+        return self._reply(self._native.add_workspace_folder)
+
+    def remove_workspace_folder(self, id):
+        return self._reply(partial(self._native.remove_workspace_folder,id))
+
+    def workspace_roots(self):
+        return self._reply(self._native.workspace_roots)
+
+    def open_workspace(self):
+        return self._reply(self._native.open_workspace)
+
+    def save_workspace_as(self, name=""):
+        return self._reply(partial(self._native.save_workspace_as,name))
+
+    def duplicate_workspace(self):
+        return self._reply(self._native.duplicate_workspace)
+
+    def recent_workspaces(self):
+        return self._reply(self._native.recent_workspaces)
+
+    def open_recent_workspace(self, id):
+        return self._reply(partial(self._native.open_recent_workspace,id))
+
+    def workspace_settings(self):
+        return self._reply(self._native.workspace_settings)
+
+    def save_workspace_settings(self, settings):
+        return self._reply(partial(self._native.save_workspace_settings,settings))
+
+    def folder_settings(self, id):
+        return self._reply(partial(self._native.folder_settings,id))
+
+    def save_folder_settings(self, id, settings):
+        return self._reply(partial(self._native.folder_settings,id,settings))
+
+    def create_entry(self, parentId, name, kind):
+        return self._reply(partial(self._native.create_entry,parentId,name,kind))
+
+    def reveal_entry(self, id):
+        return self._reply(partial(self._native.reveal_entry,id))
+
+    def open_with(self, id):
+        return self._reply(partial(self._native.open_with,id))
+
+    def entry_paths(self, id):
+        return self._reply(partial(self._native.entry_paths,id))
+
+    def copy_entries(self, ids, cut=False):
+        return self._reply(partial(self._native.copy_entries,ids,cut))
+
+    def paste_entries(self, parentId):
+        return self._reply(partial(self._native.paste_entries,parentId))
+
+    def timeline(self, id):
+        return self._reply(partial(self._native.timeline,id))
+
+    def new_window(self):
+        return self._reply(new_application_window)
 
     def read_file(self, id):
         return self._reply(partial(self._native.read_file, id))

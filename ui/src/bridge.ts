@@ -1,3 +1,11 @@
+import type {
+  LocalProfile,
+  LocalSession,
+  LocalSnapshot,
+  LocalDebugState,
+  LocalDebugAction,
+} from "./workbenchSessions";
+import type { WorkbenchDiagnostic } from "./components/BottomPanel";
 export interface Directory {
   id: string;
   name: string;
@@ -63,14 +71,94 @@ export interface Tab extends Read {
   ancestors?: Directory[];
   workspace?: Folder | null;
 }
+export type WorkspaceSettings = Record<string, unknown>;
+export interface WorkspaceDocument {
+  name: string;
+  roots: Entry[];
+  settings: WorkspaceSettings;
+}
+export interface RecentWorkspace {
+  id: string;
+  name: string;
+  kind: string;
+}
+export interface TimelineEvent {
+  action: string;
+  detail?: string;
+  at: string;
+}
 export type Reply<T> = { ok: boolean; data?: T; error?: string };
 interface Api {
   choose_folder(): Promise<Reply<Folder | null>>;
+  new_editor_window(profile_name?: string | null): Promise<Reply<boolean>>;
+  new_window?(): Promise<Reply<boolean>>;
+  diagnose_text(
+    language: string,
+    text: string,
+  ): Promise<Reply<WorkbenchDiagnostic[]>>;
+  session_profiles(): Promise<Reply<LocalProfile[]>>;
+  session_start(
+    profile: string,
+    folder_id: string | null,
+  ): Promise<Reply<LocalSession>>;
+  session_input(id: string, text: string): Promise<Reply<{ written: number }>>;
+  session_poll(id: string, after: number): Promise<Reply<LocalSnapshot>>;
+  session_stop(id: string): Promise<Reply<{ stopped: boolean }>>;
+  session_resize?(
+    id: string,
+    cols: number,
+    rows: number,
+  ): Promise<Reply<{ resized: boolean }>>;
+  session_debug_state?(id: string): Promise<Reply<LocalDebugState | null>>;
+  session_debug_action?(
+    id: string,
+    action: LocalDebugAction,
+  ): Promise<Reply<boolean>>;
+  session_debug_start?(file_id: string): Promise<Reply<LocalSession | null>>;
+  create_entry(
+    parentId: string,
+    name: string,
+    kind: "file" | "dir",
+  ): Promise<Reply<Entry>>;
+  reveal_entry(id: string): Promise<Reply<boolean>>;
+  open_with(id: string): Promise<Reply<boolean>>;
+  entry_paths(
+    id: string,
+  ): Promise<Reply<{ absolute: string; relative: string | null }>>;
+  copy_entries(
+    ids: string[],
+    cut: boolean,
+  ): Promise<Reply<{ count: number; cut: boolean }>>;
+  paste_entries(parentId: string): Promise<Reply<Entry[]>>;
+  timeline(id: string): Promise<Reply<TimelineEvent[]>>;
+  add_workspace_folder(): Promise<Reply<Entry | null>>;
+  remove_workspace_folder(id: string): Promise<Reply<boolean>>;
+  workspace_roots(): Promise<Reply<Entry[]>>;
+  open_workspace(): Promise<Reply<WorkspaceDocument | null>>;
+  save_workspace_as(name: string): Promise<Reply<WorkspaceDocument | null>>;
+  duplicate_workspace(): Promise<Reply<WorkspaceDocument | null>>;
+  recent_workspaces(): Promise<Reply<RecentWorkspace[]>>;
+  open_recent_workspace(id: string): Promise<Reply<WorkspaceDocument | null>>;
+  workspace_settings(): Promise<Reply<WorkspaceSettings>>;
+  save_workspace_settings(
+    settings: WorkspaceSettings,
+  ): Promise<Reply<WorkspaceSettings>>;
+  folder_settings(id: string): Promise<Reply<WorkspaceSettings>>;
+  save_folder_settings(
+    id: string,
+    settings: WorkspaceSettings,
+  ): Promise<Reply<WorkspaceSettings>>;
   list_folder(id: string, offset: number): Promise<Reply<Page>>;
   choose_files(): Promise<Reply<Entry[]>>;
   read_file(id: string): Promise<Reply<Read>>;
   read_hex(id: string, offset: number): Promise<Reply<HexPage>>;
-  find_bytes(id: string, query: string, mode: "text" | "hex", offset: number, direction: "next" | "prev"): Promise<Reply<HexSearch>>;
+  find_bytes(
+    id: string,
+    query: string,
+    mode: "text" | "hex",
+    offset: number,
+    direction: "next" | "prev",
+  ): Promise<Reply<HexSearch>>;
   read_image(id: string): Promise<Reply<ImageRead>>;
   rename_entry(id: string, name: string): Promise<Reply<Entry>>;
   trash_entry(id: string): Promise<Reply<{ trashed: true }>>;
