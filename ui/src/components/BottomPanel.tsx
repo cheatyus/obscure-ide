@@ -7,6 +7,7 @@ import {
 } from "lucide-react";
 import { useWorkbenchSessions } from "../workbenchSessions";
 import type { LocalDebugAction, SessionTools, WorkbenchSession } from "../workbenchSessions";
+import { WorkbenchPicker } from "./WorkbenchPicker";
 import "./bottom-panel.css";
 
 const TABS = [
@@ -36,20 +37,21 @@ type Props = {
   fileLabel?: string;
   onJump?: (line: number, column: number) => void;
   debugFile?: DebugFile | null;
+  maxHeight?: number;
 };
 
-const minHeight = 120;
-const maxHeight = () => Math.max(minHeight, Math.floor(window.innerHeight * 0.65));
+const preferredMinHeight = 106;
+const viewportHeightLimit = () => Math.floor(Math.min(360, window.innerHeight * 0.46));
 
-function PanelDivider({ height, setHeight }: { height: number; setHeight: (n: number) => void }) {
+function PanelDivider({ height, min, max, setHeight }: {
+  height: number;
+  min: number;
+  max: number;
+  setHeight: (n: number) => void;
+}) {
   const drag = useRef<{ id: number; y: number; h: number } | null>(null);
   const [held, setHeld] = useState(false);
-  const set = (n: number) => setHeight(Math.max(minHeight, Math.min(maxHeight(), Math.round(n))));
-  useEffect(() => {
-    const clamp = () => setHeight(Math.min(height, maxHeight()));
-    window.addEventListener("resize", clamp);
-    return () => window.removeEventListener("resize", clamp);
-  }, [height, setHeight]);
+  const set = (n: number) => setHeight(Math.max(min, Math.min(max, Math.round(n))));
 
   function start(event: PointerEvent<HTMLDivElement>) {
     if (event.button !== 0 || !event.isPrimary) return;
@@ -71,15 +73,15 @@ function PanelDivider({ height, setHeight }: { height: number; setHeight: (n: nu
     const step = event.shiftKey ? 56 : 16;
     if (event.key === "ArrowUp") set(height + step);
     else if (event.key === "ArrowDown") set(height - step);
-    else if (event.key === "Home") set(minHeight);
-    else if (event.key === "End") set(maxHeight());
+    else if (event.key === "Home") set(min);
+    else if (event.key === "End") set(max);
     else return;
     event.preventDefault();
   }
   return <div
     role="separator" tabIndex={0} aria-label="Altura do painel inferior"
-    aria-orientation="horizontal" aria-valuemin={minHeight} aria-valuemax={maxHeight()}
-    aria-valuenow={Math.min(height, maxHeight())} aria-valuetext={Math.min(height, maxHeight()) + " pixels"}
+    aria-orientation="horizontal" aria-valuemin={min} aria-valuemax={max}
+    aria-valuenow={height} aria-valuetext={height + " pixels"}
     title="Arraste para ajustar a altura" className="wb-divider" data-dragging={held || undefined}
     onPointerDown={start} onPointerMove={move} onPointerUp={stop}
     onLostPointerCapture={stop} onPointerCancel={stop} onKeyDown={key}
@@ -95,12 +97,13 @@ function SessionChooser({ options, id, onSelect }: {
   onSelect: (v: string) => void;
 }) {
   if (!options.length) return null;
-  return <select aria-label="Selecionar sessão" value={id}
-    onChange={event => onSelect(event.target.value)} className="wb-select wb-session-select">
-    {options.map((session, n) => <option key={session.id} value={session.id}>
-      {n + 1}. {session.label}{session.running ? "" : " · encerrada"}
-    </option>)}
-  </select>;
+  return <WorkbenchPicker label="Selecionar sessão" value={id} onChange={onSelect}
+    icon={<TerminalIcon size={13} aria-hidden="true" />} className="wb-session-picker"
+    options={options.map((session, index) => ({
+      value: session.id,
+      label: (index + 1) + ". " + session.label,
+      detail: session.running ? undefined : "Encerrada",
+    }))} />;
 }
 function SessionStatus({ session }: { session: WorkbenchSession }) {
   return <span className="wb-session-status" title={session.folder || undefined}>
@@ -237,14 +240,17 @@ function TerminalPane({ shell, folderId, ready, selected, select }: {
 
   return <>
     <div className="wb-toolbar">
-      <select aria-label="Perfil de terminal" value={available?.id ?? ""}
-        disabled={!ready || !available || !!shell.pending} className="wb-select"
-        onChange={event => setProfile(event.target.value)}>
-        {!available && <option value="">{shell.profilesStatus === "loading" ? "Carregando perfis…" : "Nenhum perfil disponível"}</option>}
-        {shell.profiles.map(p => <option value={p.id} key={p.id} disabled={!p.available}>
-          {p.label}{p.available ? "" : " · indisponível"}
-        </option>)}
-      </select>
+      <WorkbenchPicker label="Perfil de terminal" value={available?.id ?? ""} onChange={setProfile}
+        icon={<TerminalIcon size={13} aria-hidden="true" />}
+        disabled={!ready || !shell.profiles.length || !!shell.pending}
+        placeholder={shell.profilesStatus === "loading" ? "Carregando perfis…" : "Sem perfil disponível"}
+        options={shell.profiles.map(profile => ({
+          value: profile.id,
+          label: profile.label,
+          group: /^(powershell|cmd|pwsh)/i.test(profile.id) ? "Shell do Windows" : "Ambientes interativos",
+          disabled: !profile.available,
+          detail: profile.available ? undefined : "Indisponível",
+        }))} />
       <button type="button" className="wb-action" onClick={() => void start()}
         disabled={!ready || !available || !!shell.pending}>
         <Plus size={14} /> Nova sessão
@@ -314,11 +320,14 @@ function OutputPane({ shell }: { shell: SessionTools }) {
   const values = shell.events.filter(event => filter === "all" || event.channel === filter);
   return <>
     <div className="wb-toolbar">
-      <select aria-label="Filtrar saída" value={filter} onChange={event => setFilter(event.target.value)}
-        className="wb-select">
-        <option value="all">Todos os registros</option><option value="terminal">Terminal</option>
-        <option value="debug">Depuração</option><option value="application">Obscure</option>
-      </select>
+      <WorkbenchPicker label="Filtrar saída" value={filter} onChange={setFilter}
+        icon={<Activity size={13} aria-hidden="true" />} className="wb-filter-picker"
+        options={[
+          { value: "all", label: "Todos os registros" },
+          { value: "terminal", label: "Terminal" },
+          { value: "debug", label: "Depuração" },
+          { value: "application", label: "Obscure" },
+        ]} />
       <span className="wb-spacer" />
       <button type="button" className="wb-action" disabled={!shell.events.length} onClick={shell.clearEvents}>
         <Trash2 size={14} /> Limpar registros
@@ -416,9 +425,18 @@ function PortsPane({ sessions }: {sessions: readonly WorkbenchSession[]}) {
 
 export function BottomPanel({
   active, onTab, open, onToggle, ready = true, folderId = null,
-  diagnostics, diagnosticsBusy, fileLabel, onJump, debugFile,
+  diagnostics, diagnosticsBusy, fileLabel, onJump, debugFile, maxHeight,
 }: Props) {
-  const [height, setHeight] = useState(230);
+  const [height, setHeight] = useState(195);
+  const [viewportLimit, setViewportLimit] = useState(viewportHeightLimit);
+  useEffect(() => {
+    const measure = () => setViewportLimit(viewportHeightLimit());
+    window.addEventListener("resize", measure);
+    return () => window.removeEventListener("resize", measure);
+  }, []);
+  const max = Math.max(1, Math.min(viewportLimit, maxHeight ?? viewportLimit));
+  const min = Math.min(max, preferredMinHeight);
+  const actualHeight = Math.max(min, Math.min(height, max));
   const [terminalSelected, setTerminalSelected] = useState("");
   const [debugSelected, setDebugSelected] = useState("");
   const shell = useWorkbenchSessions(open, ready);
@@ -440,9 +458,9 @@ export function BottomPanel({
     tabs.current?.querySelectorAll("button")[next]?.focus();
   }
   return <section aria-label="Painel inferior" className="workbench-bottom" hidden={!open}
-    style={{ height: "min(" + height + "px, 65vh)" }}>
+    style={{ height: actualHeight }}>
     {open && <>
-      <PanelDivider height={height} setHeight={setHeight} />
+      <PanelDivider height={actualHeight} min={min} max={max} setHeight={setHeight} />
       <header className="wb-head">
         <div className="wb-tabs" role="tablist" ref={tabs} onKeyDown={navigate} aria-label="Ferramentas do painel">
           {TABS.map(([key, label]) => {
@@ -455,7 +473,7 @@ export function BottomPanel({
             </button>;
           })}
         </div>
-        <button type="button" className="wb-icon-button" title="Ocultar painel inferior"
+        <button type="button" className="wb-icon-button wb-close-panel" title="Ocultar painel inferior"
           aria-label="Ocultar painel inferior" onClick={onToggle}><X size={16} /></button>
       </header>
       <div className="wb-content" id={id + "-body"} role="tabpanel" aria-labelledby={id + "-tab-" + active}>

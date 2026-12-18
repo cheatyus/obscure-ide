@@ -57,7 +57,8 @@ export function PreferencesPanel({prefs,section,onClose,onOpenSnippets,onOpenTas
       {page==="layout"&&<>
         {toggle("primarySidebar","Barra lateral principal","Explorador de arquivos e extensões.")}
         {toggle("secondarySidebar","Barra lateral secundária","Área adicional de ferramentas ao lado do editor.")}
-        {toggle("panel","Painel inferior","Problemas, saída, depuração e terminais.")}
+        {toggle("panel","Painel inferior","Problemas, saída, depuração e terminais na coluna do editor.")}
+        <button className="pref-action" onClick={()=>{if(attempt(()=>update({primarySidebar:true,secondarySidebar:false,panel:false})))setMsg("Visibilidade padrão restaurada.");}}>Restaurar regiões padrão</button>
       </>}
       {page==="profiles"&&<>
         <p className="pref-lead">Cada perfil guarda seu layout, tema, fonte, atalhos e salvamento automático.</p>

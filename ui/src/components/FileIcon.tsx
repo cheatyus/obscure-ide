@@ -6,6 +6,8 @@ import {
   Link,
 } from "lucide-react";
 import seti from "../assets/seti/seti-dark.json";
+import ink from "../assets/seti/ink.json";
+import "./file-icons.css";
 
 type Glyph = readonly [character: string, color: string];
 type Kind = "seti" | "folder" | "config-folder" | "git-folder" | "link";
@@ -151,7 +153,7 @@ export function fileStyle(name: string, kind = "file"): Style {
 
 export function FileGlyph({
   name,
-  size = 17,
+  size = 20,
   kind = "file",
   expanded = false,
 }: {
@@ -172,6 +174,12 @@ export function FileGlyph({
             ? FolderOpen
             : FolderClosed;
 
+  const mark = style.glyph?.[0];
+  const [centerX, centerY, box] =
+    (mark && own(ink, mark)) || [0.5, 0.5, 0.7];
+  const fontSize = Math.min(28, 16.5 / box);
+  const vectorSize = Math.round(size * 0.8);
+
   return (
     <span
       className="file-icon"
@@ -182,21 +190,24 @@ export function FileGlyph({
       }}
       aria-hidden="true"
       data-icon-kind={style.kind}
-      title={style.type}
       data-file-type={style.type}
     >
       {style.glyph ? (
-        <span
-          className="seti-glyph"
-          style={{
-            fontSize: Math.round(size * 1.5),
-            color: "color-mix(in srgb, " + style.glyph[1] + " 78%, #e7e7ec)",
-          }}
-        >
-          {style.glyph[0]}
-        </span>
+        <svg className="file-icon-viewport" viewBox="0 0 20 20" aria-hidden="true">
+          <text
+            className="seti-glyph"
+            fontSize={fontSize}
+            x={10 - centerX * fontSize}
+            y={10 + centerY * fontSize}
+            style={{
+              color: "color-mix(in srgb, " + style.glyph[1] + " 78%, #e7e7ec)",
+            }}
+          >
+            {mark}
+          </text>
+        </svg>
       ) : (
-        <Vector size={size - 1} />
+        <Vector size={vectorSize} />
       )}
     </span>
   );

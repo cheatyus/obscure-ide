@@ -18,7 +18,7 @@ from bridge import Api, NativeFiles
 from desktop_services import WorkbenchServices
 from win_chrome import WinChrome
 
-VERSION = "0.5.1"
+VERSION = "0.5.2"
 ROOT = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parents[1]))
 
 

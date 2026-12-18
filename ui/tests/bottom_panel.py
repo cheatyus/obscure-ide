@@ -17,7 +17,7 @@ const docs={
 const runtime={
   powershell:{label:'PowerShell',kind:'shell',available:true},
   cmd:{label:'CMD',kind:'shell',available:true},
-  python:{label:'Python',kind:'repl',available:true},
+  python:{label:'Python',kind:'repl',available:false},
   node:{label:'Node.js',kind:'repl',available:true},
 };
 const sessions=new Map();
@@ -83,11 +83,30 @@ window.pywebview={api:{
 """
 
 
+def select(page, trigger, label, option):
+    trigger.click()
+    menu = page.get_by_role("listbox", name=label, exact=True)
+    menu.get_by_role("option", name=re.compile("^" + re.escape(option))).click()
+    expect(menu).to_have_count(0)
+    expect(trigger).to_be_focused()
+
+
+def assert_docked(page, panel):
+    bounds = panel.bounding_box()
+    stage = page.locator(".stage").bounding_box()
+    assert abs(bounds["x"] - stage["x"]) < 2 and abs(bounds["width"] - stage["width"]) < 2, (bounds, stage)
+    assert bounds["height"] <= stage["height"] * .45 + 2, (bounds, stage)
+    head = panel.locator(".wb-head").bounding_box()
+    close = panel.get_by_role("button", name="Ocultar painel inferior").bounding_box()
+    assert 26 <= close["width"] <= 28 and abs(head["y"]+head["height"]/2-close["y"]-close["height"]/2) <= 1, (head, close)
+    assert panel.locator("select").count() == 0
+
+
 def test():
     with served() as url, sync_playwright() as p:
         browser = p.chromium.launch(executable_path=os.environ.get("CHROME_PATH", "/usr/bin/chromium"),
                                     headless=True, args=["--no-sandbox", "--disable-dev-shm-usage"])
-        page = browser.new_page(viewport={"width": 1216, "height": 778})
+        page = browser.new_page(viewport={"width": 1180, "height": 740})
         page.set_default_timeout(4000)
         errors = []
         page.on("pageerror", lambda error: errors.append(str(error)))
@@ -103,9 +122,25 @@ def test():
         expect(panel).to_be_visible()
         assert page.evaluate("panelFixture.started.length") == 0
         panel.get_by_role("tab", name=re.compile("^Terminal")).click()
-        profile = panel.get_by_role("combobox", name="Perfil de terminal")
-        expect(profile.locator("option")).to_have_count(4)
-        profile.select_option("powershell")
+        assert_docked(page, panel)
+        profile = panel.get_by_role("button", name="Perfil de terminal", exact=True)
+        expect(profile).to_be_enabled()
+        profile.press("ArrowDown")
+        options = page.get_by_role("listbox", name="Perfil de terminal", exact=True)
+        expect(options).to_be_focused()
+        expect(options.get_by_role("option")).to_have_count(4)
+        expect(options.get_by_role("option", name=re.compile("^Python"))).to_have_attribute("aria-disabled", "true")
+        expect(options.get_by_role("group", name="Shell do Windows")).to_be_visible()
+        page.keyboard.press("ArrowDown")
+        page.keyboard.press("Enter")
+        expect(profile).to_have_attribute("data-selected-value", "cmd")
+        expect(profile).to_be_focused()
+        profile.click()
+        page.keyboard.press("Escape")
+        expect(options).to_have_count(0)
+        expect(profile).to_be_focused()
+        select(page, profile, "Perfil de terminal", "PowerShell")
+        assert page.evaluate("panelFixture.started.length") == 0
         start = panel.get_by_role("button", name="Nova sessão", exact=True)
         start.click()
         command = panel.get_by_role("textbox", name="Comando da sessão")
@@ -119,16 +154,18 @@ def test():
         command.press("ArrowUp")
         expect(command).to_have_value("echo Obscure")
         assert page.evaluate("panelFixture.started[0].folder") == "workspace"
-        profile.select_option("cmd")
+        select(page, profile, "Perfil de terminal", "CMD")
         start.click()
-        chooser = panel.get_by_role("combobox", name="Selecionar sessão")
-        expect(chooser.locator("option")).to_have_count(2)
-        expect(chooser).to_have_value("task-2")
-        chooser.select_option("task-1")
+        chooser = panel.get_by_role("button", name="Selecionar sessão", exact=True)
+        expect(chooser).to_have_attribute("data-selected-value", "task-2")
+        chooser.click()
+        session_options = page.get_by_role("listbox", name="Selecionar sessão", exact=True)
+        expect(session_options.get_by_role("option")).to_have_count(2)
+        session_options.get_by_role("option", name=re.compile("1. PowerShell")).click()
         panel.get_by_role("button", name="Ocultar painel inferior").click()
         expect(panel).to_be_hidden()
         toggle.click()
-        expect(chooser).to_have_value("task-1")
+        expect(chooser).to_have_attribute("data-selected-value", "task-1")
         divider = panel.get_by_role("separator", name="Altura do painel inferior")
         starting_height = int(divider.get_attribute("aria-valuenow"))
         divider.press("ArrowUp")
@@ -159,7 +196,24 @@ def test():
         panel.get_by_role("tab", name=re.compile("^Portas")).click()
         expect(panel.get_by_role("table")).to_contain_text("127.0.0.1:45351")
         assert not errors, errors
-        print("PASS: profiles, line input, bounded plain output, concurrent sessions, graceful drain, pane toggle/resize, logs, diagnostics jump, debugger controls and known ports")
+        page.set_viewport_size({"width": 800, "height": 560})
+        panel.get_by_role("tab", name=re.compile("^Terminal")).click()
+        divider.press("End")
+        assert_docked(page, panel)
+        divider.press("Home")
+        profile.click()
+        expect(options).to_be_visible()
+        box = options.bounding_box()
+        field = profile.bounding_box()
+        assert box["x"] >= 7 and box["y"] >= 7 and box["x"] + box["width"] <= 793 and box["y"] + box["height"] <= 553, box
+        assert box["y"] + box["height"] < field["y"], (box, field)
+        if snapshot := os.environ.get("OBSCURE_PICKER_SHOT"):
+            page.screenshot(path=snapshot)
+        page.keyboard.press("Escape")
+        expect(profile).to_be_focused()
+        expect(options).to_have_count(0)
+        assert not errors, errors
+        print("PASS: compact central tray and custom keyboard picker at two viewports; profiles, line input, bounded plain output, concurrent sessions, graceful drain, pane toggle/resize, logs, diagnostics jump, debugger controls and known ports")
         browser.close()
 
 

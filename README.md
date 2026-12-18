@@ -1,4 +1,4 @@
-# Obscure Project 0.5.1 — WebView2
+# Obscure Project 0.5.2 — WebView2
 
 A interface desktop é feita com React, TypeScript e Tailwind, compilada pelo Vite. No Windows, o pywebview abre a interface local no WebView2. O app final não roda Node/Vite em segundo plano, não baixa scripts de CDN e não leva Electron. O WebView2 Runtime é um requisito do Windows.
 
@@ -65,3 +65,8 @@ Extensões de tema e snippets continuam declarativas. Não executa extensões do
 ### Correção 0.5.1
 
 O menu de contexto foi separado em grupos e tem geometria estável. Ele se reposiciona ao abrir perto de uma borda. Se a lista não couber, role dentro do menu. Os atalhos e comandos da versão anterior foram preservados.
+
+### Correção 0.5.2
+
+O painel inferior fica encaixado na coluna central do editor. Os limites de altura preservam a área do código, e os painéis laterais e a barra de status não são cobertos. O seletor de perfil do terminal agora usa os controles visuais do aplicativo. Nomes e ícones de arquivos têm espaçamento fixo no explorador e nas abas.
+Use **Visualizar → Layout** para mostrar ou ocultar cada região e restaurar o encaixe padrão.

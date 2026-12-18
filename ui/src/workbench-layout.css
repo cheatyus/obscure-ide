@@ -1,0 +1,81 @@
+/* Workbench regions: title bar + bounded body + status bar. The center alone
+   owns the editor and its bottom panel; sidebars never become panel columns. */
+.workbench[data-obscure-version] {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  grid-template-areas: "topbar" "workarea" "status";
+  min-inline-size: 0;
+  min-block-size: 0;
+}
+.workbench[data-obscure-version] > .topbar {
+  grid-area: topbar;
+  min-inline-size: 0;
+}
+.workbench[data-obscure-version] > .body {
+  grid-area: workarea;
+  min-inline-size: 0;
+  min-block-size: 0;
+  display: flex;
+  align-items: stretch;
+  overflow: hidden;
+}
+.workbench[data-obscure-version] > .statusbar {
+  grid-area: status;
+  min-inline-size: 0;
+  min-block-size: 0;
+  overflow: hidden;
+}
+.workbench[data-obscure-version] > .body > .rail,
+.workbench[data-obscure-version] > .body > .explorer-divider,
+.workbench[data-obscure-version] > .body > .primary-side,
+.workbench[data-obscure-version] > .body > .secondary-side {
+  min-block-size: 0;
+  flex: 0 0 auto;
+}
+.workbench[data-obscure-version] > .body > .primary-side {
+  min-inline-size: 0;
+  max-inline-size: 48%;
+}
+.workbench[data-obscure-version] > .body.has-secondary > .primary-side {
+  max-inline-size: 35%;
+}
+.workbench[data-obscure-version] > .body > .secondary-side {
+  min-inline-size: 0;
+  max-inline-size: 28%;
+  overflow: auto;
+  border-left: 1px solid var(--line);
+}
+.workbench[data-obscure-version] .body > .stage {
+  flex: 1 1 0;
+  min-inline-size: 0;
+  min-block-size: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.stage > .editor-split,
+.stage > .compare-panel,
+.stage > .edit-area {
+  flex: 1 1 0;
+  min-inline-size: 0;
+  min-block-size: 0;
+  overflow: hidden;
+}
+.stage > .tab-strip,
+.stage > .crumb {
+  flex: 0 0 auto;
+  min-inline-size: 0;
+}
+.workbench[data-obscure-version] .stage > .workbench-bottom {
+  flex: 0 0 auto;
+  min-inline-size: 0;
+  min-block-size: 0;
+  max-block-size: 45%;
+  inline-size: 100%;
+  box-sizing: border-box;
+  overflow: hidden;
+}
+.stage > .workbench-bottom[hidden] {
+  display: none;
+}

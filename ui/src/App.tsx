@@ -76,6 +76,7 @@ import { useWorkspaceState } from "./workspace-state";
 import { matchCommand, usePreferences } from "./prefs";
 import { PreferencesPanel } from "./PreferencesPanel";
 import { BottomPanel, type BottomPanelTab } from "./components/BottomPanel";
+import "./workbench-layout.css";
 import { readNpmScripts, useLocalDiagnostics } from "./workbench-local";
 import {
   ComparePanel,
@@ -163,7 +164,7 @@ function rid() {
     Math.random().toString(36).slice(2) + Date.now()
   );
 }
-const DISPLAY_VERSION = "0.5.1";
+const DISPLAY_VERSION = "0.5.2";
 export function App() {
   const project = useWorkspaceState();
   const { workspace, setWorkspace, roots } = project;
@@ -266,7 +267,33 @@ export function App() {
   const rootLabel = useRef<HTMLDivElement>(null),
     tabList = useRef<HTMLDivElement>(null),
     shellBody = useRef<HTMLDivElement>(null),
+    centerStage = useRef<HTMLElement>(null),
     inMutation = useRef(false);
+  const [layoutBox, setLayoutBox] = useState({ width: 1000, height: 0 });
+  useEffect(() => {
+    const body = shellBody.current, stage = centerStage.current;
+    if (!body || !stage) return;
+    const measure = () => {
+      const width = body.clientWidth, height = stage.clientHeight;
+      setLayoutBox((before) => before.width === width && before.height === height
+        ? before : { width, height });
+    };
+    const observer = new ResizeObserver(measure);
+    observer.observe(body);
+    observer.observe(stage);
+    measure();
+    return () => observer.disconnect();
+  }, []);
+  const narrowLayout = layoutBox.width < 620;
+  const primaryRatio = prefs.settings.secondarySidebar
+    ? (narrowLayout ? .31 : .35)
+    : (narrowLayout ? .42 : .48);
+  const primaryCap = Math.max(64, Math.floor(layoutBox.width * primaryRatio));
+  const primaryActual = Math.min(sidebarWidth, primaryCap);
+  const secondaryActual = Math.min(220, Math.floor(layoutBox.width * (narrowLayout ? .24 : .28)));
+  const centerPanelCap = layoutBox.height > 0
+    ? Math.floor(layoutBox.height * .45)
+    : undefined;
   const openBridge = useRef<(e: Entry) => Promise<void>>(async () => {});
   const focusSequence = useRef(0);
   const docs = useRef<Tab[]>([]);
@@ -352,7 +379,7 @@ export function App() {
     setFolderLocation(visit);
     if (root) setWorkspace(root);
     setPanel("explorer");
-    showSidebar(true);
+    showPrimary(true);
     setExpanded(
       (prev) =>
         new Set([
@@ -384,7 +411,7 @@ export function App() {
     if (reveal && visit?.workspace) {
       setWorkspace(visit.workspace);
       setPanel("explorer");
-      showSidebar(true);
+      showPrimary(true);
       setExpanded(
         (prev) =>
           new Set([...prev, ...(visit.entry.ancestors || []).map((x) => x.id)]),
@@ -718,7 +745,7 @@ export function App() {
     if (added) {
       project.add(added);
       setPanel("explorer");
-      showSidebar(true);
+      showPrimary(true);
       enableSection("folders");
     }
   }
@@ -758,7 +785,7 @@ export function App() {
       discardClosedRoots(doc.roots);
       project.fromDocument(doc);
       setPanel("explorer");
-      showSidebar(true);
+      showPrimary(true);
       enableSection("folders");
     }
   }
@@ -775,7 +802,7 @@ export function App() {
       project.fromDocument(doc);
       setWorkspaceDialog(null);
       setPanel("explorer");
-      showSidebar(true);
+      showPrimary(true);
     }
   }
   async function saveWorkspace(duplicate: boolean) {
@@ -959,7 +986,7 @@ export function App() {
     setSectionSet((prev) => new Set([...prev, sec]));
     setCollapsedSections((prev) => new Set([...prev].filter((x) => x !== sec)));
     setPanel("explorer");
-    showSidebar(true);
+    showPrimary(true);
   }
   function toggleSection(sec: ExplorerSection) {
     setCollapsedSections((prev) => {
@@ -1068,7 +1095,7 @@ export function App() {
     if (p) {
       await loadPlugins();
       setPanel("extensions");
-      showSidebar(true);
+      showPrimary(true);
       notify("Extensão importada: " + p.name);
     }
   }
@@ -1285,7 +1312,7 @@ export function App() {
         label: "Gerenciar extensões",
         run: () => {
           setPanel("extensions");
-          showSidebar(true);
+          showPrimary(true);
         },
       },
     ],
@@ -1721,7 +1748,7 @@ export function App() {
           })}
         />
       </header>
-      <div className="body" ref={shellBody}>
+      <div className={"body"+(prefs.settings.secondarySidebar?" has-secondary":"")} ref={shellBody}>
         <nav className="rail" aria-label="Atividades">
           <button
             aria-label="Explorador"
@@ -1757,7 +1784,7 @@ export function App() {
           </button>
         </nav>
         {sidebar && (
-          <aside className="side" style={{ width: sidebarWidth }}>
+          <aside className="side primary-side" style={{ width: primaryActual }} aria-label="Barra lateral principal">
             <div className="side-title">
               {panel === "explorer" ? "EXPLORADOR" : "EXTENSÕES"}
               {panel === "explorer" ? (
@@ -2092,13 +2119,13 @@ export function App() {
         )}
         {sidebar && (
           <ExplorerDivider
-            width={sidebarWidth}
+            width={primaryActual}
             setWidth={setSidebarWidth}
-            min={155}
-            max={Math.max(160, (shellBody.current?.clientWidth || 1000) - 370)}
+            min={Math.min(145, primaryCap)}
+            max={primaryCap}
           />
         )}
-        <section className="stage">
+        <section className="stage" ref={centerStage} aria-label="Coluna central">
           {tabs.length > 0 && (
             <div className="tab-strip">
               <div
@@ -2329,11 +2356,31 @@ export function App() {
               )}
             </div>
           )}
+          <BottomPanel
+            maxHeight={centerPanelCap}
+            active={bottomTab}
+            onTab={chooseBottom}
+            open={prefs.settings.panel}
+            onToggle={() => void prefs.update({ panel: !prefs.settings.panel })}
+            folderId={workspace?.id}
+            ready={ready}
+            diagnostics={analyzed.diagnostics}
+            diagnosticsBusy={analyzed.busy}
+            fileLabel={focused?.name}
+            onJump={jumpTo}
+            debugFile={
+              focused?.id &&
+              /\.(js|cjs|mjs)$/i.test(focused.name) &&
+              focused.saved === focused.text
+                ? { id: focused.id, name: focused.name }
+                : null
+            }
+          />
         </section>
         {prefs.settings.secondarySidebar && (
           <aside
-            className="side"
-            style={{ width: 220 }}
+            className="side secondary-side"
+            style={{ width: secondaryActual }}
             aria-label="Barra lateral secundária"
           >
             <ExplorerSectionBox
@@ -2365,25 +2412,6 @@ export function App() {
           </aside>
         )}
       </div>
-      <BottomPanel
-        active={bottomTab}
-        onTab={chooseBottom}
-        open={prefs.settings.panel}
-        onToggle={() => void prefs.update({ panel: !prefs.settings.panel })}
-        folderId={workspace?.id}
-        ready={ready}
-        diagnostics={analyzed.diagnostics}
-        diagnosticsBusy={analyzed.busy}
-        fileLabel={focused?.name}
-        onJump={jumpTo}
-        debugFile={
-          focused?.id &&
-          /\.(js|cjs|mjs)$/i.test(focused.name) &&
-          focused.saved === focused.text
-            ? { id: focused.id, name: focused.name }
-            : null
-        }
-      />
       <footer className="statusbar">
         <span className="status-logo">
           <SquareTerminal size={13} />

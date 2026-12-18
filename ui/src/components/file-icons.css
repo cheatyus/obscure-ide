@@ -1,0 +1,43 @@
+/* Every file, folder and link uses the same slot. Seti ink is aligned by
+   outline in the SVG, not its irregular font metrics or text baseline. */
+.file-icon.file-icon {
+  flex: none;
+  place-items: center;
+  overflow: hidden;
+  line-height: 1;
+}
+.file-icon > .file-icon-viewport {
+  display: block;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+}
+.file-icon .seti-glyph {
+  display: inline;
+  font-family: "Obscure Seti";
+  fill: currentColor;
+  text-rendering: geometricPrecision;
+  transform: none;
+}
+:root .tree-item.tree-item:has(> .file-icon),
+:root .open-editor > button:first-child:has(> .file-icon),
+:root .tab > button[role="tab"]:has(> .file-icon) {
+  gap: 8px;
+  font-size: var(--obs-ui-font, 12px);
+  line-height: 1.25;
+}
+:root:not([data-density]) :is(.tree-item, .open-editor > button:first-child, .tab > button[role="tab"]):has(> .file-icon) {
+  font-size: 12px;
+}
+.tree-item > :is(.tree-spacer, svg):first-child {
+  flex: 0 0 12px;
+  width: 12px;
+}
+.tree-item > span:not(.file-icon),
+.open-editor > button:first-child > span:not(.file-icon),
+.tab > button[role="tab"] > span:not(.file-icon) {
+  min-width: 0;
+}
+.tree .tree-item:has(> .file-icon) {
+  font-weight: 450;
+}
