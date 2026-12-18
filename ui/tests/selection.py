@@ -58,8 +58,10 @@ def test():
         page.get_by_role("button",name="Visualizar",exact=True).first.click()
         menu=page.locator(".obscure-context-menu")
         menu.wait_for()
-        assert actual(menu,"animation-name")=="obscure-popup-in"
+        assert actual(menu,"animation-name")!="none"
+        assert 0<float(actual(menu,"animation-duration").removesuffix("s"))<=0.1
         assert actual(menu,"transform")=="none"
+        assert actual(menu,"filter")=="none"
         orig=menu.bounding_box();page.wait_for_timeout(160);assert menu.bounding_box()==orig
         page.wait_for_function("() => document.querySelector('.obscure-context-menu')?.contains(document.activeElement)")
         page.keyboard.press("Escape")
@@ -71,6 +73,7 @@ def test():
         no_motion_menu.wait_for()
         assert actual(no_motion_menu,"animation-name")=="none"
         assert actual(no_motion_menu,"transform")=="none"
+        assert actual(no_motion_menu,"filter")=="none"
         b.close()
         print("PASS: actual CodeMirror keyboard/pointer selection, focused/unfocused contrast, theme states, stable open animation and reduced-motion.")
 

@@ -1,22 +1,18 @@
-/* Enter only. Neither the popup anchors nor content under the mouse move while
-   the layout is measured. Keep blur off the editor, terminal and search field. */
-@keyframes obscure-popup-in {
-  from { opacity: .64; filter: blur(.6px); }
-  to { opacity: 1; filter: none; }
-}
-@keyframes obscure-panel-in {
-  from { opacity: .74; }
+/* Enter-only opacity. No filters, backdrop blur, position changes, or retained layers. */
+@keyframes obscure-entry-fade {
+  from { opacity: .86; }
   to { opacity: 1; }
 }
 @media (prefers-reduced-motion: no-preference) {
   .obscure-context-menu,
   .wb-picker-popup,
-  .backdrop > :is(.palette,.dialog) {
-    animation: obscure-popup-in 120ms cubic-bezier(.2,.7,.3,1);
-  }
-  dialog.obs-preferences[open],
-  .workbench-bottom:not([hidden]),
+  .backdrop > .dialog,
   .cm-panel.obscure-floating-find {
-    animation: obscure-panel-in 110ms ease-out;
+    animation: obscure-entry-fade 72ms ease-out;
+  }
+  /* Fade small headers, not the terminal/editor surface or its scrolling output. */
+  dialog.obs-preferences[open] > .pref-header,
+  .workbench-bottom:not([hidden]) > .wb-head {
+    animation: obscure-entry-fade 72ms ease-out;
   }
 }
