@@ -5,6 +5,31 @@ type Invalidator = (bitmap: boolean) => void;
 const subscribers = new WeakMap<EditorView, Invalidator>();
 const sampleLimit = 680;
 const columns = 112;
+const mapMargin = 3;
+const maxPixelsPerLine = 1.75;
+const minimumHitSize = 22;
+const boundaryInset = .08;
+
+function projectLines(trackHeight: number, lineCount: number) {
+  const top = Math.min(mapMargin, trackHeight / 2);
+  const height = Math.max(0, Math.min(trackHeight - top * 2, lineCount * maxPixelsPerLine));
+  return { top, height, lineCount, pitch: height / lineCount };
+}
+
+function scrollGeometry(view: EditorView) {
+  const scroll = view.scrollDOM;
+  // CodeMirror's BlockInfo heights and documentTop are both screen-space values,
+  // including CSS transforms/zoom. scrollTop/clientHeight here are layout values.
+  view.lineBlockAtHeight(0); // Flush pending measurements before reading scale and origin.
+  const scale = view.scaleY || 1;
+  const rect = scroll.getBoundingClientRect();
+  return {
+    top: rect.top + scroll.clientTop * scale - view.documentTop,
+    height: scroll.clientHeight * scale,
+    scale,
+    max: Math.max(0, scroll.scrollHeight - scroll.clientHeight),
+  };
+}
 
 export const minimapUpdates = EditorView.updateListener.of(update => {
   if (update.docChanged || update.geometryChanged || update.heightChanged)
@@ -24,17 +49,17 @@ function paintCanvas(canvas: HTMLCanvasElement, track: HTMLElement, view: Editor
   ctx.clearRect(0, 0, width, height);
   ctx.fillStyle = getComputedStyle(track).color;
   const doc = view.state.doc;
+  const map = projectLines(height, doc.lines);
+  if (!map.pitch || !doc.length) return;
   if (doc.lines === 1 && doc.length > 120_000) {
-    ctx.fillRect(4, 3, width - 8, 1.2);
+    ctx.fillRect(4, map.top + map.pitch / 4, width - 8, map.pitch / 2);
     return;
   }
   const margin = 5;
   const xscale = Math.max(.4, (width - margin * 2) / columns);
-  const displayHeight = Math.min(height - 6, doc.lines * 1.75);
-  if (displayHeight <= 0) return;
-  const rows = Math.max(1, Math.min(sampleLimit, doc.lines, Math.floor(displayHeight)));
-  const rowStep = displayHeight / rows;
-  const stroke = Math.max(.55, Math.min(1.12, rowStep * .65));
+  const rows = Math.max(1, Math.min(sampleLimit, doc.lines, Math.floor(map.height)));
+  const rowStep = map.height / rows;
+  const stroke = Math.max(.24, Math.min(1.12, rowStep * .65));
   const tabWidth = view.state.tabSize;
   for (let index = 0; index < rows; index++) {
     const lo = Math.floor(index * doc.lines / rows);
@@ -45,7 +70,7 @@ function paintCanvas(canvas: HTMLCanvasElement, track: HTMLElement, view: Editor
     if (!line && hi - lo > 2) line = doc.line(Math.min(doc.lines, hi)).text;
     if (!line) continue;
     const text = line.length > columns ? line.slice(0, columns) : line;
-    const y = 3 + index * rowStep;
+    const y = map.top + (index + .12) * rowStep;
     let col = 0;
     let start = -1;
     for (const ch of text) {
@@ -66,13 +91,29 @@ function paintCanvas(canvas: HTMLCanvasElement, track: HTMLElement, view: Editor
 }
 
 function bounds(track: HTMLElement, view: EditorView) {
-  const { scrollHeight, clientHeight, scrollTop } = view.scrollDOM;
-  const max = Math.max(0, scrollHeight - clientHeight);
-  const height = track.clientHeight;
-  const thumbHeight = max ? Math.min(height, Math.max(17, height * clientHeight / scrollHeight)) : height;
-  const travel = height - thumbHeight;
-  const top = max ? Math.min(travel, Math.max(0, travel * scrollTop / max)) : 0;
-  return { max, height, thumbHeight, travel, top, value: max ? Math.round(100 * scrollTop / max) : 0 };
+  const scroll = scrollGeometry(view);
+  const doc = view.state.doc;
+  const map = projectLines(track.clientHeight, doc.lines);
+  const maxDocY = Math.max(0, view.contentHeight - view.documentPadding.top - view.documentPadding.bottom);
+  const fromY = Math.min(maxDocY, Math.max(0, scroll.top + boundaryInset));
+  const toY = Math.max(fromY, Math.min(maxDocY, scroll.top + scroll.height - boundaryInset));
+  const first = doc.lineAt(view.lineBlockAtHeight(fromY).from).number;
+  const last = doc.lineAt(view.lineBlockAtHeight(toY).to).number;
+  const top = map.top + (first - 1) * map.pitch;
+  const thumbHeight = (last - first + 1) * map.pitch;
+  // The visual range is exact even when only a few pixels high. Make the
+  // pointer's grab area more forgiving without painting extra document lines.
+  const hitHeight = Math.min(track.clientHeight, Math.max(minimumHitSize, thumbHeight));
+  const hitTop = Math.max(0, Math.min(track.clientHeight - hitHeight, top + (thumbHeight - hitHeight) / 2));
+  const value = scroll.max ? Math.max(0, Math.min(100, Math.round(100 * view.scrollDOM.scrollTop / scroll.max))) : 0;
+  return { map, scroll, first, last, top, thumbHeight, hitTop, hitBottom: hitTop + hitHeight, value };
+}
+
+function pointerY(event: PointerEvent<HTMLDivElement>) {
+  const rail = event.currentTarget;
+  const rect = rail.getBoundingClientRect();
+  const scale = rail.offsetHeight ? rect.height / rail.offsetHeight : 1;
+  return (event.clientY - rect.top) / (scale || 1);
 }
 
 export function EditorMinimap({ view }: { view: EditorView | null }) {
@@ -95,10 +136,15 @@ export function EditorMinimap({ view }: { view: EditorView | null }) {
       const size = bounds(rail, view);
       marker.style.height = size.thumbHeight + "px";
       marker.style.transform = "translateY(" + size.top + "px)";
-      marker.hidden = size.max <= 0;
+      marker.hidden = !view.state.doc.length || !size.map.pitch || !size.scroll.height;
+      rail.dataset.firstLine = String(size.first);
+      rail.dataset.lastLine = String(size.last);
+      rail.dataset.mapTop = String(size.map.top);
+      rail.dataset.mapHeight = String(size.map.height);
+      rail.dataset.mapLines = String(size.map.lineCount);
       rail.setAttribute("aria-valuenow", String(size.value));
-      rail.setAttribute("aria-valuetext", size.value + "%");
-      rail.setAttribute("aria-disabled", String(size.max <= 0));
+      rail.setAttribute("aria-valuetext", "Linhas " + size.first + "–" + size.last + " de " + size.map.lineCount);
+      rail.setAttribute("aria-disabled", String(size.scroll.max <= 0));
     }
     function schedule(bitmap: boolean) {
       if (!rail || !view || !image) return;
@@ -129,35 +175,43 @@ export function EditorMinimap({ view }: { view: EditorView | null }) {
       cancelAnimationFrame(frame);
       window.clearTimeout(paintTimer);
       drag.current = null;
+      delete rail.dataset.dragging;
     };
   }, [scrollId, view]);
 
-  function seek(rail: HTMLElement, dist: number, grab: number) {
+  function seek(rail: HTMLElement, y: number, center = false) {
     if (!view) return;
-    const size = bounds(rail, view);
-    if (!size.travel || !size.max) return;
-    const top = Math.max(0, Math.min(size.travel, dist - grab));
-    view.scrollDOM.scrollTop = Math.round(size.max * top / size.travel);
+    const map = projectLines(rail.clientHeight, view.state.doc.lines);
+    const scroll = scrollGeometry(view);
+    if (!map.pitch || !scroll.max) return;
+    const logical = Math.max(0, Math.min(map.lineCount - .0001, (y - map.top) / map.pitch));
+    const index = Math.floor(logical);
+    const line = view.state.doc.line(index + 1);
+    const block = view.lineBlockAt(line.from);
+    const at = block.top + (logical - index) * block.height;
+    const target = view.scrollDOM.scrollTop + (at - scroll.top - (center ? scroll.height / 2 : 0)) / scroll.scale;
+    view.scrollDOM.scrollTop = Math.max(0, Math.min(scroll.max, target));
   }
   function down(event: PointerEvent<HTMLDivElement>) {
     if (!view || event.button !== 0 || !event.isPrimary) return;
     const rail = event.currentTarget;
-    const size = bounds(rail, view);
-    if (!size.max || !size.travel) return;
-    const y = event.clientY - rail.getBoundingClientRect().top;
-    const offset = y >= size.top && y <= size.top + size.thumbHeight
-      ? y - size.top : size.thumbHeight / 2;
-    drag.current = { pointer: event.pointerId, offset };
+    let size = bounds(rail, view);
+    if (!size.scroll.max || !size.map.pitch) return;
+    const y = pointerY(event);
+    const grabbed = y >= size.hitTop && y <= size.hitBottom;
+    if (!grabbed) {
+      seek(rail, y, true);
+      size = bounds(rail, view);
+    }
+    drag.current = { pointer: event.pointerId, offset: y - size.top };
     rail.setPointerCapture(event.pointerId);
     rail.dataset.dragging = "true";
     rail.focus({ preventScroll: true });
-    seek(rail, y, offset);
     event.preventDefault();
   }
   function move(event: PointerEvent<HTMLDivElement>) {
     if (drag.current?.pointer !== event.pointerId) return;
-    const rail = event.currentTarget;
-    seek(rail, event.clientY - rail.getBoundingClientRect().top, drag.current.offset);
+    seek(event.currentTarget, pointerY(event) - drag.current.offset);
   }
   function end(event: PointerEvent<HTMLDivElement>) {
     if (drag.current?.pointer !== event.pointerId) return;
@@ -168,7 +222,7 @@ export function EditorMinimap({ view }: { view: EditorView | null }) {
     if (!view || event.altKey || event.ctrlKey || event.metaKey) return;
     const scroll = view.scrollDOM;
     if (scroll.scrollHeight <= scroll.clientHeight) return;
-    const step = Math.max(12, view.defaultLineHeight) * 3;
+    const step = Math.max(12, view.defaultLineHeight / (view.scaleY || 1)) * 3;
     if (event.key === "ArrowUp") scroll.scrollTop -= step;
     else if (event.key === "ArrowDown") scroll.scrollTop += step;
     else if (event.key === "PageUp") scroll.scrollTop -= scroll.clientHeight * .9;
