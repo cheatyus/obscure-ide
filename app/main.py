@@ -18,7 +18,7 @@ from bridge import Api, NativeFiles
 from desktop_services import WorkbenchServices
 from win_chrome import WinChrome
 
-VERSION = "0.5.4"
+VERSION = "0.5.5"
 ROOT = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parents[1]))
 
 
@@ -214,6 +214,10 @@ def launch(opt):
         except (ValueError, OSError):
             continue
     if scratch:
+        startup_preferences = bridge._settings.load()
+        startup_profile = startup_preferences["profiles"][startup_preferences["activeProfile"]]
+        startup_profile["settings"]["fontSize"] = 19
+        bridge._settings.save(startup_preferences, startup_preferences["revision"])
         fixture = testdir / "sample.md"
         fixture.write_text("# Obscure smoke\n", encoding="utf-8")
         sample = native.grant(fixture)
@@ -241,6 +245,8 @@ def launch(opt):
             const files=await api.list_folder(%s);
             const nested=files.ok && files.data.items.find(item=>item.name==='nested');
             let ancestry=false, rename=false, recovery=false, file_actions=false;
+            const frontend_preferences=document.documentElement.dataset.obscurePreferences==='true'
+                && getComputedStyle(document.documentElement).getPropertyValue('--obs-code-font')==='19px';
             const state=await api.load_preferences();
             let preferences=false;
             if (state.ok) {
@@ -360,7 +366,7 @@ def launch(opt):
               image:decoded && image.data.width===1 && image.data.height===1,
               dotfiles:files.ok && files.data.items.some(file=>file.name==='.env'),
               markdown:Array.from(document.querySelectorAll('h1')).some(h=>h.textContent==='Obscure smoke'),
-              fonts:fonts.every(Boolean), ancestry, rename, recovery, preferences, problems, file_actions, terminal, debug,
+              fonts:fonts.every(Boolean), ancestry, rename, recovery, preferences, frontend_preferences, problems, file_actions, terminal, debug,
               dom:document.querySelector('#root')?.childElementCount||0};
           } catch (err) {window.obscureSmoke={bridge:false,input:false,dom:0,error:String(err)}}
         })();""" % (*[json.dumps(e["id"]) for e in (sample, sample, sample, sample_image, sample_folder)], json.dumps(sample))
@@ -369,7 +375,8 @@ def launch(opt):
         try:
             deadline = time.monotonic()+45
             while time.monotonic() < deadline:
-                if win.run_js("Boolean(window.obscureReady && window.pywebview?.api?.read_file && document.querySelector('#root')?.childElementCount)"):
+                prefs_guard = " && document.documentElement.dataset.obscurePreferences === 'true'" if scratch else ""
+                if win.run_js("Boolean(window.obscureReady && typeof window.pywebview?.api?.read_file === 'function' && document.querySelector('#root')?.childElementCount" + prefs_guard + ")"):
                     break
                 time.sleep(.12)
             else:
@@ -396,7 +403,7 @@ def launch(opt):
                                                    and restored[0].read_text("utf-8") == "safe synthetic fixture")
                         result["ok"] = all(result.get(x) for x in ("dom", "bridge", "input", "hex", "hex_search", "image", "dotfiles",
                                                                   "markdown", "fonts", "ancestry", "rename", "recovery", "chrome", "resize",
-                                                                  "workarea", "normal_client", "restore_bounds", "preferences", "problems", "file_actions", "terminal"))
+                                                                  "workarea", "normal_client", "restore_bounds", "preferences", "frontend_preferences", "problems", "file_actions", "terminal"))
                         if result.get("debug_applicable"):
                             result["ok"] = result["ok"] and result.get("debug") is True
                         if not result["ok"] and "error" not in result:

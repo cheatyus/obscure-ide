@@ -1,4 +1,5 @@
 import {useCallback, useEffect, useRef, useState} from "react";
+import {watchDesktopApi} from "./desktop-ready";
 
 export const commands = {
   newFile: ["Novo arquivo de texto", "Ctrl+N"], openFile: ["Abrir arquivo", "Ctrl+O"],
@@ -97,25 +98,27 @@ export function usePreferences(){
   const [store,setStore]=useState<Store>(fresh), [ready,setReady]=useState(false),[error,setError]=useState("");
   const state=useRef(store), writable=useRef(false),diskRevision=useRef(0), revision=useRef(0), queue=useRef(Promise.resolve());
   useEffect(()=>{
-    let abandoned=false,busy=false;let timer:ReturnType<typeof setTimeout>|undefined;
-    const load=async()=>{
-      if(busy||abandoned)return;
-      const native=nativeApi();
-      if(!native&&!(import.meta as unknown as {env?:{DEV?:boolean}}).env?.DEV)return;
-      busy=true;
+    let abandoned=false;
+    const hydrate=async(native?:Api)=>{
       try{
-        let value:unknown;
-        if(native){
-          if(!native.load_preferences)throw Error("O host não oferece armazenamento de preferências.");
-          value=unwrap(await native.load_preferences());
-        }else value=JSON.parse(localStorage.getItem(localKey)||"null");
-        if(!abandoned){const loaded=parseStore(value);diskRevision.current=object(value)&&typeof value.revision==="number"?value.revision:0;state.current=loaded;setStore(loaded);writable.current=true;setReady(true);setError("");}
-      }catch(e){if(!abandoned){setError("Preferências não carregadas: "+errText(e));setReady(false);}}
+        const value=native?unwrap(await native.load_preferences()):JSON.parse(localStorage.getItem(localKey)||"null");
+        if(!abandoned){
+          const loaded=parseStore(value);
+          diskRevision.current=object(value)&&typeof value.revision==="number"?value.revision:0;
+          state.current=loaded;setStore(loaded);writable.current=true;setReady(true);setError("");
+        }
+      }catch(e){
+        if(!abandoned){setError("Preferências não carregadas: "+errText(e));setReady(false);}
+      }
     };
-    const start=()=>void load();
-    window.addEventListener("pywebviewready",start);start();
-    if(!busy)timer=setTimeout(()=>{if(!abandoned&&!busy)setError("Aguardando a conexão com o aplicativo.");},3000);
-    return ()=>{abandoned=true;writable.current=false;clearTimeout(timer);window.removeEventListener("pywebviewready",start)};
+    const dev=!nativeApi()&&(import.meta as unknown as {env?:{DEV?:boolean}}).env?.DEV;
+    if(dev)void hydrate();
+    const stop=dev ? ()=>{} : watchDesktopApi(["load_preferences","save_preferences"], api=>{
+      void hydrate(api as unknown as Api);
+    },()=>{
+      if(!abandoned)setError("Aguardando a conexão com o aplicativo.");
+    });
+    return ()=>{abandoned=true;writable.current=false;stop();};
   },[]);
   const commit=useCallback((change:(old:Store)=>Store)=>{
     if(!writable.current)throw Error("Aguarde o carregamento das configurações.");
@@ -172,7 +175,12 @@ export function usePreferences(){
     const profiles={...s.profiles};delete profiles[name];return {...s,profiles,activeProfile:s.activeProfile===name?baseName:s.activeProfile};
   });
   const {settings,bindings}=store.profiles[store.activeProfile];
-  useEffect(()=>{applyPreferences(settings)},[settings]);
+  useEffect(()=>{
+    applyPreferences(settings);
+    if(ready)document.documentElement.dataset.obscurePreferences="true";
+    else delete document.documentElement.dataset.obscurePreferences;
+    return ()=>{delete document.documentElement.dataset.obscurePreferences;};
+  },[ready,settings]);
   const resetBindings=()=>modifyProfile(p=>({...p,bindings:{...defaultBindings}}));
   return {ready,error,settings,update,bindings,setBinding,resetBindings,profiles:Object.keys(store.profiles),activeProfile:store.activeProfile,selectProfile,createProfile,deleteProfile};
 }

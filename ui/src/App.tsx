@@ -111,6 +111,7 @@ import {
   type Tab,
 } from "./bridge";
 import { applyTheme, builtinThemes, builtinThemeColors } from "./theme";
+import { watchDesktopApi } from "./desktop-ready";
 
 type Panel = "explorer" | "extensions";
 type Cmd = {
@@ -164,7 +165,7 @@ function rid() {
     Math.random().toString(36).slice(2) + Date.now()
   );
 }
-const DISPLAY_VERSION = "0.5.4";
+const DISPLAY_VERSION = "0.5.5";
 export function App() {
   const project = useWorkspaceState();
   const { workspace, setWorkspace, roots } = project;
@@ -363,8 +364,7 @@ export function App() {
 
   const selected = useRef(active);
   selected.current = focused?.uid || "";
-  const live = useRef(false),
-    count = useRef(0),
+  const count = useRef(0),
     opening = useRef(new Set<string>()),
     editor = useRef<EditAPI>(null),
     cache = useRef(new Map<string, EditorState>()),
@@ -1389,29 +1389,27 @@ export function App() {
   }
   const paletteCommands = Object.values(menus).flatMap(flattenMenu);
   useEffect(() => {
-    const init = async () => {
-      if (live.current || !window.pywebview?.api) return;
-      live.current = true;
-      setReady(true);
-      document.body.dataset.obscureReady = "true";
-      window.obscureReady = true;
-      try {
-        baseTheme.current = (await result(bridge().builtin_theme())) || {};
+    let mounted = true;
+    const stop = watchDesktopApi(["builtin_theme", "list_plugins", "set_dirty"], (api) => {
+      void (async () => {
+        try {
+          baseTheme.current = (await result(api.builtin_theme())) || {};
+        } catch (error) {
+          if (mounted) message(error);
+        }
+        if (!mounted) return;
+        setReady(true);
+        document.body.dataset.obscureReady = "true";
+        window.obscureReady = true;
         await project.sync().catch(message);
-        await loadPlugins();
-      } catch (e) {
-        message(e);
-      }
-    };
-    window.addEventListener("pywebviewready", init);
-    void init();
-    const t = window.setInterval(() => {
-      if (live.current) window.clearInterval(t);
-      else void init();
-    }, 200);
+        if (mounted) await loadPlugins().catch(message);
+      })();
+    }, () => notify("Aguardando a conexão com a janela do Obscure."));
     return () => {
-      window.removeEventListener("pywebviewready", init);
-      window.clearInterval(t);
+      mounted = false;
+      stop();
+      delete document.body.dataset.obscureReady;
+      delete window.obscureReady;
     };
   }, []);
   useEffect(() => {

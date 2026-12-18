@@ -88,7 +88,7 @@ export interface TimelineEvent {
   at: string;
 }
 export type Reply<T> = { ok: boolean; data?: T; error?: string };
-interface Api {
+export interface Api {
   choose_folder(): Promise<Reply<Folder | null>>;
   new_editor_window(profile_name?: string | null): Promise<Reply<boolean>>;
   new_window?(): Promise<Reply<boolean>>;
