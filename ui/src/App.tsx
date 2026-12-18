@@ -1,5 +1,7 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type MouseEvent as ReactMouseEvent } from "react";
 import {
+  ArrowLeft,
+  ArrowRight,
   Boxes,
   Check,
   ChevronDown,
@@ -31,6 +33,26 @@ import {
 import type { EditorState } from "@codemirror/state";
 import { Editor, type EditAPI } from "./components/Editor";
 import { Branch } from "./components/Explorer";
+import { Breadcrumb } from "./components/Breadcrumb";
+import {
+  ExplorerMenu,
+  MutationDialog,
+  type Mutation,
+  type TreeAction,
+  type TreeMenu,
+} from "./components/TreeActions";
+import { ExplorerDivider } from "./components/ExplorerDivider";
+import { WindowControls } from "./components/WindowControls";
+import {
+  asDirectory,
+  below,
+  moved,
+  tabWithin,
+  trailFor,
+  useNavigation,
+  visitFromTab,
+  type Visit,
+} from "./navigation";
 import { FileGlyph, fileStyle } from "./components/FileIcon";
 import { PreviewViewer } from "./components/PreviewViewer";
 import { MarkdownPreview as Preview } from "./components/MarkdownPreview";
@@ -92,7 +114,7 @@ function rid() {
     Math.random().toString(36).slice(2) + Date.now()
   );
 }
-const emptyMap = new Map<string, EditorState>();
+const DISPLAY_VERSION = "0.4.3";
 export function App() {
   const [tabs, setTabs] = useState<Tab[]>([]),
     [active, setActive] = useState(""),
@@ -111,9 +133,46 @@ export function App() {
     [saving, setSaving] = useState(false);
   const [snippetDialog, setSnippetDialog] = useState(false),
     [themeNames, setThemeNames] = useState<Record<string, string>>({});
+  const [sidebarWidth, setSidebarWidth] = useState(260),
+    [maximized, setMaximized] = useState(false),
+    [folderLocation, setFolderLocation] = useState<Visit | null>(null),
+    [expanded, setExpanded] = useState<Set<string>>(new Set()),
+    [treeFocus, setTreeFocus] = useState<{ id: string; nonce: number }>(),
+    [treeEpoch, advanceTree] = useState(0),
+    [treeMenu, setTreeMenu] = useState<TreeMenu | null>(null),
+    [mutation, setMutation] = useState<Mutation | null>(null),
+    [mutationBusy, setMutationBusy] = useState(false),
+    [mutationError, setMutationError] = useState("");
+  const history = useNavigation();
+  const workspaceRef = useRef<Workspace | null>(null);
+  workspaceRef.current = workspace;
+  const rootLabel = useRef<HTMLDivElement>(null),
+    tabList = useRef<HTMLDivElement>(null),
+    shellBody = useRef<HTMLDivElement>(null),
+    inMutation = useRef(false);
+  const openBridge = useRef<(e: Entry) => Promise<void>>(async () => {});
+  const focusSequence = useRef(0);
   const docs = useRef<Tab[]>([]);
   docs.current = tabs;
   const current = tabs.find((d) => d.uid === active);
+  const orderedTabs = [
+    ...tabs.filter((d) => d.text !== d.saved),
+    ...tabs.filter((d) => d.text === d.saved),
+  ];
+  const trail = folderLocation
+    ? trailFor(folderLocation.entry, folderLocation.workspace)
+    : current?.id
+      ? trailFor(
+          {
+            id: current.id,
+            name: current.name,
+            kind: "file",
+            ancestors: current.ancestors,
+          },
+          current.workspace || null,
+        )
+      : trailFor(null, null);
+  const draftTitle = current && !current.id ? current.name : "";
   const viewMode = current?.hexView ? "hex" : current?.readonlyMode;
   const preview =
     !!current && isMd(current.name) && !previewHidden.has(current.uid);
@@ -133,7 +192,7 @@ export function App() {
     count = useRef(0),
     opening = useRef(new Set<string>()),
     editor = useRef<EditAPI>(null),
-    cache = useRef(emptyMap),
+    cache = useRef(new Map<string, EditorState>()),
     baseTheme = useRef<Record<string, string>>({}),
     lastDirty = useRef<boolean | null>(null);
   const dirty = tabs.some((d) => d.saved !== d.text);
@@ -155,10 +214,77 @@ export function App() {
       }
     };
   }
-  async function openEntry(entry: Entry) {
+  function toggleTree(id: string) {
+    setExpanded((prev) => {
+      const n = new Set(prev);
+      n.has(id) ? n.delete(id) : n.add(id);
+      return n;
+    });
+  }
+  function revealFolder(
+    entry: Entry,
+    root: Workspace | null,
+    { record = true, focus = true }: { record?: boolean; focus?: boolean } = {},
+  ) {
+    if (entry.kind !== "dir") return;
+    const visit = { entry, workspace: root };
+    if (record) history.record(visit);
+    setFolderLocation(visit);
+    if (root) setWorkspace(root);
+    setPanel("explorer");
+    showSidebar(true);
+    setExpanded(
+      (prev) =>
+        new Set([
+          ...prev,
+          ...(entry.ancestors || []).map((x) => x.id),
+          entry.id,
+        ]),
+    );
+    if (focus) {
+      if (root?.id === entry.id)
+        window.setTimeout(() => rootLabel.current?.focus(), 0);
+      else setTreeFocus({ id: entry.id, nonce: ++focusSequence.current });
+    }
+  }
+  function activateTab(
+    tab: Tab,
+    {
+      record = true,
+      reveal = false,
+    }: { record?: boolean; reveal?: boolean } = {},
+  ) {
+    setActive(tab.uid);
+    setFolderLocation(null);
+    const visit = visitFromTab(tab);
+    if (record && visit) history.record(visit);
+    if (reveal && visit?.workspace) {
+      setWorkspace(visit.workspace);
+      setPanel("explorer");
+      showSidebar(true);
+      setExpanded(
+        (prev) =>
+          new Set([...prev, ...(visit.entry.ancestors || []).map((x) => x.id)]),
+      );
+    }
+  }
+  function navigate(direction: -1 | 1) {
+    const visit = history.step(direction);
+    if (!visit) return;
+    if (visit.entry.kind === "dir")
+      revealFolder(visit.entry, visit.workspace, { record: false });
+    else
+      void openEntry(visit.entry, visit.workspace, false, true).catch(message);
+  }
+  async function openEntry(
+    entry: Entry,
+    root: Workspace | null = null,
+    record = true,
+    reveal = false,
+  ) {
     const hit = docs.current.find((d) => d.id === entry.id);
     if (hit) {
-      setActive(hit.uid);
+      activateTab(hit, { record, reveal });
       return;
     }
     if (entry.kind !== "file" || opening.current.has(entry.id)) return;
@@ -169,6 +295,8 @@ export function App() {
           id: entry.id,
           uid,
           name: entry.name,
+          ancestors: entry.ancestors,
+          workspace: root,
           text: "",
           saved: "",
           encoding: "",
@@ -191,22 +319,19 @@ export function App() {
         }
       }
       setTabs((ts) => [...ts, newTab]);
-      setActive(uid);
+      activateTab(newTab, { record, reveal });
     } finally {
       opening.current.delete(entry.id);
     }
   }
+  openBridge.current = async (e) => openEntry(e);
   async function openFiles() {
     const files = await result(bridge().choose_files());
     for (const item of files || []) await openEntry(item);
   }
   async function openFolder() {
     const folder = await result(bridge().choose_folder());
-    if (folder) {
-      setWorkspace(folder);
-      setPanel("explorer");
-      showSidebar(true);
-    }
+    if (folder) revealFolder(asDirectory(folder), folder, { focus: false });
   }
   function newFile() {
     const uid = rid(),
@@ -225,6 +350,7 @@ export function App() {
       },
     ]);
     setActive(uid);
+    setFolderLocation(null);
   }
   async function save(which = selected.current, as = false): Promise<boolean> {
     const d = docs.current.find((x) => x.uid === which);
@@ -247,10 +373,18 @@ export function App() {
                 name: stored.name,
                 saved: d.text,
                 language: lang(stored.name),
+                ...(stored.id === d.id
+                  ? {}
+                  : { workspace: null, ancestors: undefined }),
               }
             : x,
         ),
       );
+      if (d.uid === selected.current && stored.id !== d.id)
+        history.record({
+          entry: { id: stored.id, name: stored.name, kind: "file" },
+          workspace: null,
+        });
       notify("Arquivo salvo.");
       return true;
     } finally {
@@ -262,7 +396,13 @@ export function App() {
       i = ts.findIndex((x) => x.uid === uid),
       next = ts[i + 1] || ts[i - 1];
     setTabs((t) => t.filter((x) => x.uid !== uid));
-    if (selected.current === uid) setActive(next?.uid || "");
+    if (selected.current === uid) {
+      if (next) activateTab(next, { record: false });
+      else {
+        setActive("");
+        setFolderLocation(null);
+      }
+    }
     setConfirm(null);
     setPreviewHidden((prev) => {
       if (!prev.has(uid)) return prev;
@@ -280,6 +420,111 @@ export function App() {
     if (!t) return;
     if (t.saved !== t.text) setConfirm(uid);
     else remove(uid);
+  }
+  function showTreeMenu(entry: Entry, e: ReactMouseEvent<HTMLButtonElement>) {
+    if (entry.kind === "link" || entry.id === workspaceRef.current?.id) return;
+    e.preventDefault();
+    setMenu("");
+    setTreeMenu({ entry, x: e.clientX, y: e.clientY });
+  }
+  function requestMutation(kind: TreeAction) {
+    if (!treeMenu) return;
+    const entry = treeMenu.entry;
+    setTreeMenu(null);
+    if (
+      docs.current.some(
+        (tab) => tabWithin(tab, entry.id) && tab.saved !== tab.text,
+      )
+    ) {
+      notify("Salve ou feche as alterações neste item antes de continuar.");
+      return;
+    }
+    setMutationError("");
+    setMutation({ kind, entry });
+  }
+  async function submitMutation(name: string) {
+    if (!mutation || inMutation.current) return;
+    const { kind, entry } = mutation;
+    if (
+      docs.current.some(
+        (tab) => tabWithin(tab, entry.id) && tab.saved !== tab.text,
+      )
+    ) {
+      setMutationError(
+        "Salve ou feche as alterações neste item antes de continuar.",
+      );
+      return;
+    }
+    inMutation.current = true;
+    setMutationBusy(true);
+    setMutationError("");
+    try {
+      if (kind === "rename") {
+        const updated = await result(bridge().rename_entry(entry.id, name));
+        setTabs((old) =>
+          old.map((tab) =>
+            tabWithin(tab, entry.id)
+              ? {
+                  ...tab,
+                  name: tab.id === entry.id ? updated.name : tab.name,
+                  language:
+                    tab.id === entry.id && !tab.readonlyMode
+                      ? lang(updated.name)
+                      : tab.language,
+                  ancestors:
+                    tab.id === entry.id
+                      ? updated.ancestors || tab.ancestors
+                      : tab.ancestors?.map((dir) =>
+                          dir.id === entry.id
+                            ? { ...dir, name: updated.name }
+                            : dir,
+                        ),
+                }
+              : tab,
+          ),
+        );
+        history.rename(updated);
+        setFolderLocation((old) =>
+          old ? { ...old, entry: moved(old.entry, updated) } : old,
+        );
+        setTreeFocus({ id: updated.id, nonce: ++focusSequence.current });
+        notify("Renomeado: " + updated.name);
+      } else {
+        const response = await result(bridge().trash_entry(entry.id));
+        if (!response?.trashed)
+          throw Error("Não foi possível mover esse item para a recuperação.");
+        const gone = docs.current.filter((tab) => tabWithin(tab, entry.id));
+        const survivors = docs.current.filter(
+          (tab) => !tabWithin(tab, entry.id),
+        );
+        setTabs(survivors);
+        if (gone.some((x) => x.uid === selected.current))
+          setActive(survivors.at(-1)?.uid || "");
+        setFolderLocation((old) =>
+          old && below(old.entry, entry.id) ? null : old,
+        );
+        setPreviewHidden(
+          (prev) =>
+            new Set(
+              [...prev].filter((uid) => !gone.some((t) => t.uid === uid)),
+            ),
+        );
+        window.setTimeout(() => {
+          for (const k of cache.current.keys())
+            if (gone.some((t) => k.startsWith(t.uid + "|")))
+              cache.current.delete(k);
+        }, 0);
+        history.forget(entry.id);
+        notify("Movido para a recuperação do Obscure.");
+      }
+      advanceTree((x) => x + 1);
+      setMutation(null);
+    } catch (e) {
+      setMutationError(e instanceof Error ? e.message : String(e));
+    } finally {
+      inMutation.current = false;
+      setMutationBusy(false);
+    }
   }
   async function loadPlugins() {
     const p = await result(bridge().list_plugins());
@@ -446,7 +691,7 @@ export function App() {
     window.obscureNeedsSave = () =>
       docs.current.some((x) => x.text !== x.saved);
     window.obscureOpenEntries = async (items) => {
-      for (const e of items) await openEntry(e);
+      for (const e of items) await openBridge.current(e);
     };
     return () => {
       delete window.obscureNeedsSave;
@@ -471,14 +716,41 @@ export function App() {
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
+        if (mutation) {
+          if (!mutationBusy) setMutation(null);
+          return;
+        }
+        if (treeMenu) {
+          setTreeMenu(null);
+          return;
+        }
+        if (
+          (e.target as Element)?.closest(".cm-editor") &&
+          !menu &&
+          !palette &&
+          !snippetDialog &&
+          !confirm
+        )
+          return;
         setMenu("");
         setPalette(false);
         setSnippetDialog(false);
         if (!saving) setConfirm(null);
         return;
       }
-      if (!(e.ctrlKey || e.metaKey) || e.altKey || confirm || snippetDialog)
+      if (confirm || snippetDialog || mutation) return;
+      if (
+        e.altKey &&
+        !e.ctrlKey &&
+        !e.metaKey &&
+        (e.key === "ArrowLeft" || e.key === "ArrowRight")
+      ) {
+        e.preventDefault();
+        e.stopPropagation();
+        navigate(e.key === "ArrowLeft" ? -1 : 1);
         return;
+      }
+      if (!(e.ctrlKey || e.metaKey) || e.altKey) return;
       const k = e.key.toLowerCase();
       let action: undefined | (() => void);
       if (k === "p" && e.shiftKey) action = showPalette;
@@ -490,14 +762,23 @@ export function App() {
           await save(active, e.shiftKey);
         });
       else if (k === "w") action = () => requestClose(active);
-      else if (k === "f" && current && !viewMode) action = search;
+      else if (
+        k === "f" &&
+        current &&
+        !viewMode &&
+        !(e.target as Element)?.closest(".cm-editor")
+      )
+        action = search;
       else if (k === "b") action = () => showSidebar((v) => !v);
       else if (k === "m" && e.shiftKey) action = previewMd;
       else if (k === "tab" && tabs.length > 1)
         action = () => {
-          const i = tabs.findIndex((t) => t.uid === active);
-          setActive(
-            tabs[(i + (e.shiftKey ? -1 : 1) + tabs.length) % tabs.length].uid,
+          const i = orderedTabs.findIndex((t) => t.uid === active);
+          activateTab(
+            orderedTabs[
+              (i + (e.shiftKey ? -1 : 1) + orderedTabs.length) %
+                orderedTabs.length
+            ],
           );
         };
       if (action) {
@@ -508,7 +789,13 @@ export function App() {
     };
     window.addEventListener("keydown", key, true);
     return () => window.removeEventListener("keydown", key, true);
-  }, [tabs, active, current, confirm, snippetDialog, saving]);
+  });
+  useEffect(() => {
+    if (!active || !tabList.current) return;
+    tabList.current
+      .querySelector('[aria-selected="true"]')
+      ?.scrollIntoView({ block: "nearest", inline: "nearest" });
+  }, [active, orderedTabs.map((t) => t.uid).join("|")]);
   useEffect(() => {
     if (!menu) return;
     const off = (e: MouseEvent) => {
@@ -522,12 +809,16 @@ export function App() {
       p.snippets.map((s) => ({ ...s, plugin: p.name })),
     );
   return (
-    <main className="workbench" data-obscure-version="0.4.2">
+    <main className="workbench" data-obscure-version={DISPLAY_VERSION}>
       <header className="topbar">
-        <span className="brand-mark">
+        <span
+          className="brand-mark"
+          title="Obscure"
+          role="img"
+          aria-label="Obscure"
+        >
           <Glyph />
         </span>
-        <b className="wordmark">Obscure</b>
         <nav className="menus" aria-label="Menu principal">
           {Object.entries(menus).map(([name, items]) => (
             <div className="menu-slot" key={name}>
@@ -556,18 +847,55 @@ export function App() {
             </div>
           ))}
         </nav>
+        <div className="history-nav" aria-label="Histórico de navegação">
+          <button
+            title="Voltar (Alt+←)"
+            aria-label="Voltar na navegação"
+            disabled={!history.canBack}
+            onClick={() => navigate(-1)}
+          >
+            <ArrowLeft size={15} />
+          </button>
+          <button
+            title="Avançar (Alt+→)"
+            aria-label="Avançar na navegação"
+            disabled={!history.canForward}
+            onClick={() => navigate(1)}
+          >
+            <ArrowRight size={15} />
+          </button>
+        </div>
         <button
           className="command-button"
           onClick={showPalette}
           title="Paleta de comandos"
         >
           <Search size={13} />
-          <span>{workspace?.name || "Buscar comando"}</span>
+          <span>Buscar comando</span>
           <kbd>Ctrl ⇧ P</kbd>
         </button>
-        <span className="version">v0.4.2</span>
+        <div
+          className="window-drag-region pywebview-drag-region"
+          aria-hidden="true"
+        />
+        <WindowControls
+          maximized={maximized}
+          minimize={run(async () => {
+            await result(bridge().minimize_window());
+          })}
+          toggleMaximize={run(async () => {
+            const state = await result(bridge().toggle_maximize());
+            setMaximized(state.maximized);
+          })}
+          close={run(async () => {
+            await result(
+              bridge().set_dirty(docs.current.some((d) => d.saved !== d.text)),
+            );
+            await result(bridge().close_window());
+          })}
+        />
       </header>
-      <div className="body">
+      <div className="body" ref={shellBody}>
         <nav className="rail" aria-label="Atividades">
           <button
             aria-label="Explorador"
@@ -603,7 +931,7 @@ export function App() {
           </button>
         </nav>
         {sidebar && (
-          <aside className="side">
+          <aside className="side" style={{ width: sidebarWidth }}>
             <div className="side-title">
               {panel === "explorer" ? "EXPLORADOR" : "EXTENSÕES"}
               <span>
@@ -616,7 +944,7 @@ export function App() {
             </div>
             {panel === "explorer" ? (
               <>
-                <div className="workspace-label">
+                <div className="workspace-label" ref={rootLabel} tabIndex={-1}>
                   <ChevronDown size={13} />
                   <strong>{workspace?.name || "Workspace"}</strong>
                   <button
@@ -638,9 +966,19 @@ export function App() {
                   <div className="tree">
                     <Branch
                       folder={workspace}
-                      active={current?.id || null}
-                      open={(e) => void openEntry(e).catch(message)}
+                      active={folderLocation?.entry.id || current?.id || null}
+                      open={(e) =>
+                        void openEntry(e, workspace, true).catch(message)
+                      }
+                      visit={(dir) =>
+                        revealFolder(dir, workspace, { focus: false })
+                      }
+                      context={showTreeMenu}
                       error={notify}
+                      expanded={expanded}
+                      toggle={toggleTree}
+                      focus={treeFocus}
+                      epoch={treeEpoch}
                     />
                   </div>
                 ) : (
@@ -704,35 +1042,54 @@ export function App() {
             )}
           </aside>
         )}
+        {sidebar && (
+          <ExplorerDivider
+            width={sidebarWidth}
+            setWidth={setSidebarWidth}
+            min={155}
+            max={Math.max(160, (shellBody.current?.clientWidth || 1000) - 370)}
+          />
+        )}
         <section className="stage">
           {tabs.length > 0 && (
-            <div className="tabs" role="tablist" aria-label="Arquivos abertos">
-              {tabs.map((t) => (
-                <div
-                  className={"tab " + (t.uid === active ? "selected" : "")}
-                  key={t.uid}
-                >
-                  <button
-                    role="tab"
-                    aria-selected={t.uid === active}
-                    title={t.name + " · " + fileStyle(t.name).type}
-                    aria-description={fileStyle(t.name).type}
-                    onClick={() => setActive(t.uid)}
+            <div className="tab-strip">
+              <div
+                className="tabs"
+                ref={tabList}
+                role="tablist"
+                aria-label="Arquivos abertos"
+              >
+                {orderedTabs.map((t) => (
+                  <div
+                    className={
+                      "tab " +
+                      (t.uid === active ? "selected " : "") +
+                      (t.text !== t.saved ? "tab-dirty" : "")
+                    }
+                    key={t.uid}
                   >
-                    <FileGlyph name={t.name} />
-                    <span>{t.name}</span>
-                    {t.saved !== t.text && <i className="dirty" />}
-                  </button>
-                  <button
-                    className="tab-x"
-                    aria-label={"Fechar " + t.name}
-                    title="Fechar aba"
-                    onClick={() => requestClose(t.uid)}
-                  >
-                    <X size={13} />
-                  </button>
-                </div>
-              ))}
+                    <button
+                      role="tab"
+                      aria-selected={t.uid === active}
+                      title={t.name + " · " + fileStyle(t.name).type}
+                      aria-description={fileStyle(t.name).type}
+                      onClick={() => activateTab(t)}
+                    >
+                      <FileGlyph name={t.name} />
+                      <span>{t.name}</span>
+                      {t.saved !== t.text && <i className="dirty" />}
+                    </button>
+                    <button
+                      className="tab-x"
+                      aria-label={"Fechar " + t.name}
+                      title="Fechar aba"
+                      onClick={() => requestClose(t.uid)}
+                    >
+                      <X size={13} />
+                    </button>
+                  </div>
+                ))}
+              </div>
               <button
                 title="Novo arquivo"
                 aria-label="Nova aba"
@@ -743,94 +1100,103 @@ export function App() {
               </button>
             </div>
           )}
-          {current ? (
-            <>
-              <div className="crumb">
-                <Folder size={13} />
-                <span>{workspace?.name || "Workspace"}</span>
-                <ChevronRight size={12} />
-                <FileGlyph name={current.name} size={13} />
-                <strong>{current.name}</strong>
-                <span className="flex-1" />
-                {viewMode && current.saved !== current.text && (
-                  <small title="Os bytes exibidos correspondem à versão salva no disco.">
-                    Rascunho preservado
-                  </small>
-                )}
-                {isMd(current.name) && !viewMode && (
-                  <button
-                    title="Prévia Markdown"
-                    aria-label="Prévia Markdown"
-                    className={preview ? "on" : ""}
-                    onClick={previewMd}
-                  >
-                    <PanelRightOpen size={15} />
-                  </button>
-                )}
-                {current.id && current.readonlyMode !== "hex" && (
-                  <button
-                    title={
-                      current.hexView
-                        ? "Voltar à visualização normal"
-                        : "Visualizar bytes em hexadecimal"
-                    }
-                    aria-label={
-                      current.hexView
-                        ? "Voltar à visualização normal"
-                        : "Visualizar bytes em hexadecimal"
-                    }
-                    className={viewMode === "hex" ? "on" : ""}
-                    onClick={toggleHex}
-                  >
-                    <Hash size={15} />
-                  </button>
-                )}
-                {!viewMode && (
-                  <button
-                    title="Salvar"
-                    aria-label="Salvar arquivo"
-                    disabled={saving}
-                    onClick={run(async () => {
-                      await save();
-                    })}
-                  >
-                    <Save size={14} />
-                  </button>
-                )}
-              </div>
-              <div className="edit-area">
-                {viewMode && current.id ? (
-                  <PreviewViewer
-                    key={current.uid + "|" + viewMode}
-                    id={current.id}
-                    name={current.name}
-                    mode={viewMode}
-                    showHex={toggleHex}
-                  />
-                ) : (
-                  <>
-                    <Editor
-                      ref={editor}
-                      tab={current}
-                      cache={cache.current}
-                      onCursor={(l, c) => setCursor([l, c])}
-                      onEdit={(uid, text) =>
-                        setTabs((xs) =>
-                          xs.map((d) => (d.uid === uid ? { ...d, text } : d)),
-                        )
+          {(current || folderLocation) && (
+            <div className="crumb">
+              <Breadcrumb
+                trail={trail}
+                reveal={(entry) =>
+                  revealFolder(
+                    entry,
+                    folderLocation?.workspace || current?.workspace || null,
+                  )
+                }
+              />
+              {draftTitle && !folderLocation && <strong>{draftTitle}</strong>}
+              <span className="flex-1" />
+              {current && (
+                <>
+                  {viewMode && current.saved !== current.text && (
+                    <small title="Os bytes exibidos correspondem à versão salva no disco.">
+                      Rascunho preservado
+                    </small>
+                  )}
+                  {isMd(current.name) && !viewMode && (
+                    <button
+                      title="Prévia Markdown"
+                      aria-label="Prévia Markdown"
+                      className={preview ? "on" : ""}
+                      onClick={previewMd}
+                    >
+                      <PanelRightOpen size={15} />
+                    </button>
+                  )}
+                  {current.id && current.readonlyMode !== "hex" && (
+                    <button
+                      title={
+                        current.hexView
+                          ? "Voltar à visualização normal"
+                          : "Visualizar bytes em hexadecimal"
                       }
+                      aria-label={
+                        current.hexView
+                          ? "Voltar à visualização normal"
+                          : "Visualizar bytes em hexadecimal"
+                      }
+                      className={viewMode === "hex" ? "on" : ""}
+                      onClick={toggleHex}
+                    >
+                      <Hash size={15} />
+                    </button>
+                  )}
+                  {!viewMode && (
+                    <button
+                      title="Salvar"
+                      aria-label="Salvar arquivo"
+                      disabled={saving}
+                      onClick={run(async () => {
+                        await save();
+                      })}
+                    >
+                      <Save size={14} />
+                    </button>
+                  )}
+                </>
+              )}
+            </div>
+          )}
+          {current ? (
+            <div className="edit-area">
+              {viewMode && current.id ? (
+                <PreviewViewer
+                  key={current.uid + "|" + viewMode}
+                  id={current.id}
+                  name={current.name}
+                  mode={viewMode}
+                  showHex={toggleHex}
+                />
+              ) : (
+                <>
+                  <Editor
+                    ref={editor}
+                    tab={current}
+                    cache={cache.current}
+                    onCursor={(l, c) => setCursor([l, c])}
+                    onEdit={(uid, text) =>
+                      setTabs((xs) =>
+                        xs.map((d) => (d.uid === uid ? { ...d, text } : d)),
+                      )
+                    }
+                  />
+                  {preview && isMd(current.name) && (
+                    <Preview
+                      key={current.uid}
+                      text={current.text}
+                      close={() => setMarkdownPreview(false)}
                     />
-                    {preview && isMd(current.name) && (
-                      <Preview
-                        key={current.uid}
-                        text={current.text}
-                        close={() => setMarkdownPreview(false)}
-                      />
-                    )}
-                  </>
-                )}
-              </div>
-            </>
+                  )}
+                </>
+              )}
+            </div>
           ) : (
             <Welcome
               folder={run(openFolder)}
@@ -848,7 +1214,6 @@ export function App() {
         <span className="status-ready">
           <i /> {ready ? "Local" : "Conectando"}
         </span>
-        <span className="status-work">{workspace?.name || "Sem pasta"}</span>
         <div className="flex-1" />
         {!!viewMode && (
           <span>
@@ -874,6 +1239,23 @@ export function App() {
           <Command size={12} />
         </button>
       </footer>
+      {treeMenu && (
+        <ExplorerMenu
+          menu={treeMenu}
+          dismiss={() => setTreeMenu(null)}
+          select={requestMutation}
+        />
+      )}
+      {mutation && (
+        <MutationDialog
+          key={mutation.entry.id + mutation.kind}
+          action={mutation}
+          busy={mutationBusy}
+          error={mutationError}
+          onCancel={() => setMutation(null)}
+          submit={(name) => void submitMutation(name)}
+        />
+      )}
       {notification && (
         <div role="status" className="toast">
           {notification}

@@ -1,5 +1,5 @@
 import { forwardRef, useEffect, useImperativeHandle, useRef } from "react";
-import { EditorState, type Extension } from "@codemirror/state";
+import { EditorState, Prec, type Extension } from "@codemirror/state";
 import {
   EditorView,
   keymap,
@@ -15,7 +15,13 @@ import {
   historyKeymap,
   indentWithTab,
 } from "@codemirror/commands";
-import { search, searchKeymap, openSearchPanel } from "@codemirror/search";
+import {
+  search,
+  searchKeymap,
+  openSearchPanel,
+  closeSearchPanel,
+  searchPanelOpen,
+} from "@codemirror/search";
 import {
   indentOnInput,
   bracketMatching,
@@ -32,6 +38,7 @@ import { python } from "@codemirror/lang-python";
 import { powerShell } from "@codemirror/legacy-modes/mode/powershell";
 import type { Tab } from "../bridge";
 import { isMd } from "../bridge";
+import { floatingFindPanel } from "./FindPanel";
 
 function batch() {
   return StreamLanguage.define({
@@ -98,6 +105,42 @@ const highlighting = HighlightStyle.define([
     color: "#c2c8ed",
   },
 ]);
+function closeFind(view: EditorView): boolean {
+  const closed = closeSearchPanel(view);
+  if (closed) view.focus();
+  return closed;
+}
+function toggleFind(view: EditorView): boolean {
+  return searchPanelOpen(view.state) ? closeFind(view) : openSearchPanel(view);
+}
+
+const findKeymap = Prec.highest(
+  keymap.of([
+    {
+      key: "Mod-f",
+      run: toggleFind,
+      scope: "editor search-panel",
+      preventDefault: true,
+    },
+    { key: "Escape", run: closeFind, scope: "editor search-panel" },
+  ]),
+);
+const searchPhrases = EditorState.phrases.of({
+  Find: "Localizar",
+  Replace: "Substituir",
+  next: "Próximo",
+  previous: "Anterior",
+  all: "Todos",
+  "match case": "Maiúsculas/minúsculas",
+  regexp: "Regex",
+  "by word": "Palavra inteira",
+  replace: "Substituir",
+  "replace all": "Substituir todos",
+  close: "Fechar busca",
+  "current match": "Correspondência atual",
+  "on line": "na linha",
+});
+
 export interface EditAPI {
   focus(): void;
   find(): void;
@@ -122,7 +165,7 @@ export const Editor = forwardRef<EditAPI, Props>(function Editor(
     () => ({
       focus: () => view.current?.focus(),
       find: () => {
-        if (view.current) openSearchPanel(view.current);
+        if (view.current) toggleFind(view.current);
       },
       insert: (text) => {
         const v = view.current;
@@ -155,6 +198,9 @@ export const Editor = forwardRef<EditAPI, Props>(function Editor(
               syntaxHighlighting(highlighting),
               language(tab.name),
               search({ top: true }),
+              searchPhrases,
+              floatingFindPanel,
+              findKeymap,
               keymap.of([
                 indentWithTab,
                 ...defaultKeymap,

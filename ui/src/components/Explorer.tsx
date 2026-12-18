@@ -1,25 +1,47 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState, type MouseEvent } from "react";
 import { ChevronDown, ChevronRight, MoreHorizontal } from "lucide-react";
-import { bridge, result, type Entry, type Folder } from "../bridge";
+import {
+  bridge,
+  result,
+  type Entry,
+  type Folder,
+  type Directory,
+} from "../bridge";
 import { FileGlyph, fileStyle } from "./FileIcon";
+
 type TreeProps = {
   folder: Folder;
   active: string | null;
   open: (e: Entry) => void;
+  visit: (dir: Entry) => void;
+  context: (entry: Entry, e: MouseEvent<HTMLButtonElement>) => void;
   error: (s: string) => void;
+  expanded: ReadonlySet<string>;
+  toggle: (id: string) => void;
+  focus?: { id: string; nonce: number };
+  epoch: number;
 };
+
 export function Branch({
   folder,
   active,
   open,
+  visit,
+  context,
   error,
+  expanded,
+  toggle,
+  focus,
+  epoch,
   depth = 0,
-}: { depth?: number } & TreeProps) {
+  chain = [],
+}: { depth?: number; chain?: Directory[] } & TreeProps) {
   const [rows, setRows] = useState<Entry[]>([]),
     [more, setMore] = useState<number | null>(null),
-    [expanded, setExpanded] = useState<Set<string>>(new Set()),
     [pending, loading] = useState(true),
     [retry, setRetry] = useState(0);
+  const marker = useRef<HTMLButtonElement>(null);
+
   useEffect(() => {
     let alive = true;
     loading(true);
@@ -39,7 +61,14 @@ export function Branch({
     return () => {
       alive = false;
     };
-  }, [folder.id, retry]);
+  }, [folder.id, retry, epoch]);
+  useEffect(() => {
+    if (marker.current) {
+      marker.current.focus({ preventScroll: true });
+      marker.current.scrollIntoView({ block: "nearest", inline: "nearest" });
+    }
+  }, [focus, rows]);
+
   async function loadMore() {
     if (more === null || pending) return;
     loading(true);
@@ -55,53 +84,64 @@ export function Branch({
   }
   return (
     <div role="group">
-      {rows.map((x) => (
-        <div key={x.id}>
-          <button
-            className={"tree-item " + (active === x.id ? "selected" : "")}
-            style={{ paddingLeft: 12 + depth * 14 }}
-            title={x.name + " · " + fileStyle(x.name, x.kind).type}
-            aria-description={fileStyle(x.name, x.kind).type}
-            disabled={x.kind === "link"}
-            aria-expanded={x.kind === "dir" ? expanded.has(x.id) : undefined}
-            onClick={() => {
-              if (x.kind === "dir") {
-                setExpanded((s) => {
-                  const n = new Set(s);
-                  if (n.has(x.id)) n.delete(x.id);
-                  else n.add(x.id);
-                  return n;
-                });
-              } else open(x);
-            }}
-          >
-            {x.kind === "dir" ? (
-              expanded.has(x.id) ? (
-                <ChevronDown size={12} />
+      {rows.map((raw) => {
+        const x = { ...raw, ancestors: raw.ancestors || chain };
+        const isDir = x.kind === "dir";
+        const openBranch = isDir && expanded.has(x.id);
+        return (
+          <div key={x.id}>
+            <button
+              ref={focus?.id === x.id ? marker : undefined}
+              className={"tree-item " + (active === x.id ? "selected" : "")}
+              style={{ paddingLeft: 12 + depth * 14 }}
+              title={x.name + " · " + fileStyle(x.name, x.kind).type}
+              aria-description={fileStyle(x.name, x.kind).type}
+              disabled={x.kind === "link"}
+              aria-expanded={isDir ? openBranch : undefined}
+              onContextMenu={(e) => {
+                if (x.kind !== "link") context(x, e);
+              }}
+              onClick={() => {
+                if (isDir) {
+                  toggle(x.id);
+                  if (!openBranch) visit(x);
+                } else open(x);
+              }}
+            >
+              {isDir ? (
+                openBranch ? (
+                  <ChevronDown size={12} />
+                ) : (
+                  <ChevronRight size={12} />
+                )
               ) : (
-                <ChevronRight size={12} />
-              )
-            ) : (
-              <i className="tree-spacer" />
+                <i className="tree-spacer" />
+              )}
+              <FileGlyph name={x.name} kind={x.kind} expanded={openBranch} />
+              <span>{x.name}</span>
+            </button>
+            {openBranch && (
+              <Branch
+                folder={x}
+                active={active}
+                open={open}
+                visit={visit}
+                error={error}
+                context={context}
+                expanded={expanded}
+                toggle={toggle}
+                focus={focus}
+                epoch={epoch}
+                chain={[
+                  ...(x.ancestors || []),
+                  { id: x.id, name: x.name, kind: "dir" },
+                ]}
+                depth={depth + 1}
+              />
             )}
-            <FileGlyph
-              name={x.name}
-              kind={x.kind}
-              expanded={expanded.has(x.id)}
-            />
-            <span>{x.name}</span>
-          </button>
-          {x.kind === "dir" && expanded.has(x.id) && (
-            <Branch
-              folder={x}
-              active={active}
-              open={open}
-              error={error}
-              depth={depth + 1}
-            />
-          )}
-        </div>
-      ))}
+          </div>
+        );
+      })}
       {pending && <p className="tree-note">Carregando…</p>}
       {!pending && !rows.length && (
         <button

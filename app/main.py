@@ -2,6 +2,8 @@
 from __future__ import annotations
 
 import argparse
+import ctypes
+from ctypes import wintypes
 from base64 import b64decode
 import json
 import os
@@ -14,7 +16,7 @@ import time
 from assets import BundledUI, LocalFrontend, permitted_page
 from bridge import Api, NativeFiles
 
-VERSION = "0.4.2"
+VERSION = "0.4.3"
 ROOT = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parents[1]))
 
 
@@ -44,9 +46,46 @@ class Dialogs:
         # call into JS on the UI thread or block it waiting for a bridge promise.
         self.window.confirm_close = changed
 
+    def minimize(self):
+        self.window.minimize()
+        return True
+
+    def toggle_maximize(self):
+        hwnd = wintypes.HWND(int(self.window.native.Handle.ToInt64()))
+        is_zoomed = ctypes.WinDLL("user32").IsZoomed
+        is_zoomed.argtypes = [wintypes.HWND]
+        is_zoomed.restype = wintypes.BOOL
+        if is_zoomed(hwnd):
+            self.window.restore()
+        else:
+            self.window.maximize()
+        return {"maximized": bool(is_zoomed(hwnd))}
+
     def close(self):
         threading.Thread(target=self.window.destroy, daemon=True).start()
         return True
+
+
+def native_resize_border(window):
+    """Give a frameless WinForms window standard resize hit targets, without a caption."""
+    user32 = ctypes.WinDLL("user32", use_last_error=True)
+    handle = wintypes.HWND(int(window.native.Handle.ToInt64()))
+    get_style = user32.GetWindowLongW
+    get_style.argtypes = [wintypes.HWND, ctypes.c_int]
+    get_style.restype = ctypes.c_long
+    set_style = user32.SetWindowLongW
+    set_style.argtypes = [wintypes.HWND, ctypes.c_int, ctypes.c_long]
+    set_style.restype = ctypes.c_long
+    frame_changed = user32.SetWindowPos
+    frame_changed.argtypes = [wintypes.HWND, wintypes.HWND, ctypes.c_int, ctypes.c_int,
+                              ctypes.c_int, ctypes.c_int, wintypes.UINT]
+    frame_changed.restype = wintypes.BOOL
+    STYLE, CAPTION, SIZE, MAXIMIZE, MINIMIZE = -16, 0xC00000, 0x40000, 0x10000, 0x20000
+    style = get_style(handle, STYLE)
+    ctypes.set_last_error(0)
+    prior = set_style(handle, STYLE, (style | SIZE | MAXIMIZE | MINIMIZE) & ~CAPTION)
+    if (prior == 0 and ctypes.get_last_error()) or not frame_changed(handle, None, 0, 0, 0, 0, 0x37):
+        raise ctypes.WinError(ctypes.get_last_error())
 
 
 def wire_guard(window, ready):
@@ -65,6 +104,11 @@ def wire_guard(window, ready):
             # The external-drop setting may be unavailable before initialization;
             # NavigationStarting above still blocks any non-app destination.
             pass
+        try:
+            native_resize_border(window)
+        except OSError:
+            # Keep the editor usable if the host refuses optional native resize borders.
+            pass
         ready.set()
     window.events.before_show += before_show
 
@@ -79,6 +123,22 @@ def main(argv=None):
         args.error("O relatório já existe. Escolha um novo nome.")
     if os.name != "nt":
         args.error("Este host usa Microsoft Edge WebView2 no Windows.")
+    try:
+        return launch(opt)
+    except Exception as exc:
+        message = f"Falha ao iniciar o Obscure/WebView2: {exc}"
+        if opt.self_check:
+            if not opt.self_check.exists():
+                with opt.self_check.open("x", encoding="utf-8") as report:
+                    json.dump({"ok": False, "version": VERSION, "error": message}, report, ensure_ascii=False)
+        elif sys.stderr:
+            print(message, file=sys.stderr)
+        else:
+            ctypes.WinDLL("user32").MessageBoxW(None, message, "Obscure Project", 0x10)
+        return 1
+
+
+def launch(opt):
     import webview
     webview.settings["ALLOW_DOWNLOADS"] = False
     webview.settings["ALLOW_FILE_URLS"] = False
@@ -94,6 +154,7 @@ def main(argv=None):
     engine = LocalFrontend(BundledUI(ROOT / "ui" / "dist"))
     win = webview.create_window("Obscure Project", url=engine.url, js_api=bridge,
                                 width=1180, height=760, min_size=(580, 360),
+                                frameless=True, easy_drag=False, resizable=True,
                                 background_color="#111117", text_select=True,
                                 localization={"global.quitConfirmation":
                                   "Existem alterações não salvas. Deseja sair sem salvá-las?"})
@@ -117,7 +178,10 @@ def main(argv=None):
             "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4z9AAAAOBAYCirZaBAAAAAElFTkSuQmCC"
         ))
         sample_image = native.grant(image)
-        sample_folder = native.grant(testdir)
+        subdir = testdir / "nested"
+        subdir.mkdir()
+        (subdir / "change.txt").write_text("safe synthetic fixture", encoding="utf-8")
+        sample_folder = native.grant_workspace(testdir)
         jscheck = """(async()=>{
           try {
             const api=window.pywebview.api;
@@ -126,6 +190,24 @@ def main(argv=None):
             const bytes=await api.read_hex(%s);
             const image=await api.read_image(%s);
             const files=await api.list_folder(%s);
+            const nested=files.ok && files.data.items.find(item=>item.name==='nested');
+            let ancestry=false, rename=false, recovery=false;
+            if (nested) {
+                const entries=await api.list_folder(nested.id);
+                const item=entries.ok && entries.data.items.find(file=>file.name==='change.txt');
+                ancestry=!!item && item.ancestors?.length===1 && item.ancestors[0].id===nested.id;
+                if (item) {
+                    const changed=await api.rename_entry(item.id,'changed.txt');
+                    const current=await api.read_file(item.id);
+                    rename=changed.ok && changed.data.id===item.id && changed.data.name==='changed.txt'
+                        && current.ok && current.data.text==='safe synthetic fixture';
+                    if (rename) {
+                        const moved=await api.trash_entry(item.id);
+                        const gone=await api.read_file(item.id);
+                        recovery=moved.ok && moved.data.trashed && !gone.ok;
+                    }
+                }
+            }
             let decoded=false;
             if (image.ok && image.data.mime==='image/png'){
                 const raster=new Image();
@@ -151,9 +233,9 @@ def main(argv=None):
               image:decoded && image.data.width===1 && image.data.height===1,
               dotfiles:files.ok && files.data.items.some(file=>file.name==='.env'),
               markdown:Array.from(document.querySelectorAll('h1')).some(h=>h.textContent==='Obscure smoke'),
-              fonts:fonts.every(Boolean),
+              fonts:fonts.every(Boolean), ancestry, rename, recovery,
               dom:document.querySelector('#root')?.childElementCount||0};
-          } catch (_e) {window.obscureSmoke={bridge:false,input:false,dom:0}}
+          } catch (err) {window.obscureSmoke={bridge:false,input:false,dom:0,error:String(err)}}
         })();""" % (*[json.dumps(e["id"]) for e in (sample, sample, sample_image, sample_folder)], json.dumps(sample))
 
     def await_ui():
@@ -173,9 +255,24 @@ def main(argv=None):
                     details = win.run_js("window.obscureSmoke || null")
                     if isinstance(details, dict):
                         result.update(details)
-                        result["ok"] = all(details.get(x) for x in ("dom", "bridge", "input", "hex", "image", "dotfiles", "markdown", "fonts"))
+                        hwnd = wintypes.HWND(int(win.native.Handle.ToInt64()))
+                        get_style = ctypes.WinDLL("user32").GetWindowLongW
+                        get_style.argtypes = [wintypes.HWND, ctypes.c_int]
+                        get_style.restype = ctypes.c_long
+                        style = get_style(hwnd, -16)
+                        result["chrome"] = bool(win.frameless and not style & 0xC00000)
+                        result["resize"] = bool(style & 0x40000)
+                        restored = list((testdir / "Recovery").glob("*/files/changed.txt"))
+                        result["recovery"] = bool(details.get("recovery") and len(restored) == 1
+                                                   and restored[0].read_text("utf-8") == "safe synthetic fixture")
+                        result["ok"] = all(result.get(x) for x in ("dom", "bridge", "input", "hex", "image", "dotfiles",
+                                                                  "markdown", "fonts", "ancestry", "rename", "recovery", "chrome", "resize"))
+                        if not result["ok"] and "error" not in result:
+                            result["error"] = "Uma ou mais verificações da janela WebView2 falharam."
                         break
                     time.sleep(.08)
+                else:
+                    raise RuntimeError("Não houve resposta aos testes da interface WebView2.")
         except Exception as exc:
             result["error"] = str(exc)
         finally:

@@ -1,4 +1,4 @@
-# Obscure Project 0.4.2 — WebView2
+# Obscure Project 0.4.3 — WebView2
 
 A interface desktop é feita com React, TypeScript e Tailwind, compilada pelo Vite. No Windows, o pywebview abre a interface local no WebView2. O app final não roda Node/Vite em segundo plano, não baixa scripts de CDN e não leva Electron. O WebView2 Runtime é um requisito do Windows.
 
@@ -37,3 +37,11 @@ README e arquivos Markdown abrem com editor e prévia lado a lado. Arraste o div
 ### Visual
 
 A interface usa Inter, o editor e o painel hex usam JetBrains Mono, e o explorador e as abas reutilizam os ícones Seti do Code - OSS. As fontes são arquivos locais, sem CDN; os avisos de licença acompanham a build.
+
+### Navegação e organização da janela
+
+Use os botões voltar/avançar ou Alt+setas para navegar entre arquivos. O caminho mostra as pastas intermediárias do projeto; clique numa delas para revelá-la no explorador. A largura do explorador é ajustável pelo divisor vertical. As abas têm largura estável e rolagem horizontal, com alterações não salvas à frente das abas limpas.
+
+Ctrl+F abre e fecha a busca do arquivo. Arraste a alça do painel flutuante para reposicionar a busca, ou feche com Esc. O topo tem uma única barra integrada, com os controles de janela do Obscure.
+
+O clique direito nos arquivos do projeto oferece renomear e mover para recuperação. O app não exclui permanentemente: guarda a cópia e um manifesto da origem em %LOCALAPPDATA%\ObscureProject\Recovery. Se não puder mover com segurança, mantém o original. Salve ou feche os arquivos com alterações antes de mover ou renomear a pasta que os contém.

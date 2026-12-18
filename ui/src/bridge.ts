@@ -1,7 +1,13 @@
+export interface Directory {
+  id: string;
+  name: string;
+  kind: "dir";
+}
 export interface Entry {
   id: string;
   name: string;
   kind: "dir" | "file" | "link";
+  ancestors?: Directory[];
 }
 export interface Folder {
   id: string;
@@ -48,6 +54,8 @@ export interface Tab extends Read {
   saved: string;
   readonlyMode?: "hex" | "image";
   hexView?: boolean;
+  ancestors?: Directory[];
+  workspace?: Folder | null;
 }
 export type Reply<T> = { ok: boolean; data?: T; error?: string };
 interface Api {
@@ -57,6 +65,11 @@ interface Api {
   read_file(id: string): Promise<Reply<Read>>;
   read_hex(id: string, offset: number): Promise<Reply<HexPage>>;
   read_image(id: string): Promise<Reply<ImageRead>>;
+  rename_entry(id: string, name: string): Promise<Reply<Entry>>;
+  trash_entry(id: string): Promise<Reply<{ trashed: true }>>;
+  minimize_window(): Promise<Reply<boolean>>;
+  toggle_maximize(): Promise<Reply<{ maximized: boolean }>>;
+  close_window(): Promise<Reply<boolean>>;
   save_file(id: string, text: string): Promise<Reply<Folder>>;
   save_as(name: string, text: string): Promise<Reply<Folder | null>>;
   list_plugins(): Promise<Reply<Plugin[]>>;

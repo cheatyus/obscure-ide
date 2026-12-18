@@ -22,7 +22,7 @@ export function Welcome({
       <div className="welcome-content">
         <div className="welcome-brand">
           <i />
-          OBSCURE PROJECT<span> / </span>WORKBENCH
+          PROJETOS E ARQUIVOS
         </div>
         <h1>
           Espaço de trabalho<span>.</span>

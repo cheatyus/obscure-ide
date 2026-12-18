@@ -9,6 +9,7 @@ import secrets
 import stat
 import threading
 
+from file_actions import recoverable_move, rename_no_replace, validate_filename
 from file_io import detected_format, write_text
 from plugins import export_plugin, load_plugin
 from preview import hex_page, image_preview
@@ -25,6 +26,7 @@ class Entry:
     path: Path
     root: Path
     kind: str
+    workspace: Path | None = None
     original_hash: bytes | None = None
     encoding: str = "utf-8"
     newline: str = "\n"
@@ -36,6 +38,7 @@ class NativeFiles:
         self.settings_dir = settings_dir
         self.entries = {}
         self.identities = {}
+        self.roots = set()
         self.lock = threading.RLock()
         self.packages = {}
         for item in sorted(settings_dir.glob("*.obscure-plugin"))[:64]:
@@ -45,7 +48,7 @@ class NativeFiles:
             except (ValueError, OSError):
                 continue
 
-    def grant(self, raw, root=None, kind=None):
+    def grant(self, raw, root=None, kind=None, workspace=None, include_ancestors=True):
         path = Path(raw)
         if not path.is_absolute():
             raise ValueError("Caminho de seleção inválido.")
@@ -63,8 +66,28 @@ class NativeFiles:
                 raise ValueError("Limite de arquivos por sessão atingido. Reinicie o editor.")
             handle = secrets.token_urlsafe(24)
             self.identities[key] = handle
-            self.entries[handle] = Entry(path, root, kind)
-        return {"id": self.identities[key], "name": path.name or str(path), "kind": kind}
+            self.entries[handle] = Entry(path, root, kind, workspace)
+        handle = self.identities[key]
+        if workspace is not None:
+            entry = self.entries[handle]
+            if path not in self.roots or workspace == path:
+                entry.workspace, entry.root = workspace, root
+        return self.descriptor(handle, workspace, include_ancestors)
+
+    def descriptor(self, handle, workspace=None, include_ancestors=True):
+        entry = self.entries[handle]
+        path = entry.path
+        result = {"id": handle, "name": path.name or str(path), "kind": entry.kind}
+        if include_ancestors and workspace in self.roots and path != workspace and path.is_relative_to(workspace):
+            hops = []
+            parent = workspace
+            for part in path.relative_to(workspace).parts[:-1]:
+                parent = parent / part
+                token = self.identities.get(parent)
+                hops.append(self.descriptor(token, include_ancestors=False) if token
+                            else self.grant(parent, workspace, "dir", workspace, include_ancestors=False))
+            result["ancestors"] = hops
+        return result
 
     def entry(self, key, kind):
         if not isinstance(key, str) or (entry := self.entries.get(key)) is None or entry.kind != kind:
@@ -85,7 +108,14 @@ class NativeFiles:
 
     def choose_folder(self):
         chosen = self.dialogs.pick_folder()
-        return self.grant(chosen[0]) if chosen else None
+        return self.grant_workspace(chosen[0]) if chosen else None
+
+    def grant_workspace(self, path):
+        directory = Path(path)
+        if not directory.is_dir() or linklike(directory) or not in_workspace(directory, directory):
+            raise ValueError("Selecione a pasta original, não um link.")
+        self.roots.add(directory)
+        return self.grant(directory, directory, "dir", directory)
 
     def choose_files(self):
         return [self.grant(path) for path in self.dialogs.pick_files()]
@@ -98,10 +128,58 @@ class NativeFiles:
         items = []
         for kind, path in rows:
             try:
-                items.append(self.grant(path, entry.root, kind))
+                items.append(self.grant(path, entry.root, kind, entry.workspace))
             except FileNotFoundError:
                 continue
         return {"items": items, "next_offset": offset + PAGE if more else None}
+
+    def mutable_entry(self, handle):
+        record = self.entries.get(handle) if isinstance(handle, str) else None
+        if not record or record.kind not in ("file", "dir"):
+            raise ValueError("Selecione um arquivo ou pasta comum.")
+        entry = self.entry(handle, record.kind)
+        if entry.path == entry.root or any(root.is_relative_to(entry.path) for root in self.roots):
+            raise ValueError("A raiz de uma pasta aberta não pode ser alterada pelo explorador.")
+        mode = entry.path.lstat().st_mode
+        if not (stat.S_ISDIR(mode) if entry.kind == "dir" else stat.S_ISREG(mode)):
+            raise ValueError("O tipo do item mudou no disco. Atualize o explorador.")
+        return entry
+
+    def rename_entry(self, handle, name):
+        name = validate_filename(name)
+        entry = self.mutable_entry(handle)
+        source = entry.path
+        target = source.with_name(name)
+        if source.name == name:
+            return self.descriptor(handle, entry.workspace)
+        if any(root.is_relative_to(target) for root in self.roots):
+            raise ValueError("O destino está reservado para uma pasta aberta.")
+        rename_no_replace(source, target)
+        # Preserve moving handles; discard old handles previously granted to a now-absent
+        # destination so they cannot silently target the renamed file.
+        moving = [(token, e) for token, e in self.entries.items() if e.path.is_relative_to(source)]
+        for token, e in list(self.entries.items()):
+            if e.path.is_relative_to(source):
+                self.identities.pop(e.path, None)
+            elif e.path.is_relative_to(target):
+                self.entries.pop(token)
+                self.identities.pop(e.path, None)
+        for token, e in moving:
+            e.path = target / e.path.relative_to(source)
+            if e.root.is_relative_to(source):
+                e.root = target / e.root.relative_to(source)
+            self.identities[e.path] = token
+        return self.descriptor(handle, entry.workspace)
+
+    def trash_entry(self, handle):
+        entry = self.mutable_entry(handle)
+        source = entry.path
+        recoverable_move(source, self.settings_dir / "Recovery", entry.kind)
+        for token, e in list(self.entries.items()):
+            if e.path.is_relative_to(source):
+                self.entries.pop(token)
+                self.identities.pop(e.path, None)
+        return {"trashed": True}
 
     def read_file(self, handle):
         entry = self.entry(handle, "file")
@@ -204,6 +282,12 @@ class Api:
     def list_folder(self, id, offset=0):
         return self._reply(partial(self._native.list_folder, id, offset))
 
+    def rename_entry(self, id, name):
+        return self._reply(partial(self._native.rename_entry, id, name))
+
+    def trash_entry(self, id):
+        return self._reply(partial(self._native.trash_entry, id))
+
     def read_file(self, id):
         return self._reply(partial(self._native.read_file, id))
 
@@ -238,6 +322,12 @@ class Api:
             self._native.dialogs.dirty(flag)
             return True
         return self._reply(update)
+
+    def minimize_window(self):
+        return self._reply(self._native.dialogs.minimize)
+
+    def toggle_maximize(self):
+        return self._reply(self._native.dialogs.toggle_maximize)
 
     def close_window(self):
         return self._reply(self._native.dialogs.close)

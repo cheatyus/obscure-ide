@@ -181,6 +181,7 @@ export function FileGlyph({
         color: style.glyph?.[1] || style.color,
       }}
       aria-hidden="true"
+      data-icon-kind={style.kind}
       title={style.type}
       data-file-type={style.type}
     >
