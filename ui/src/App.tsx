@@ -522,7 +522,7 @@ export function App() {
       p.snippets.map((s) => ({ ...s, plugin: p.name })),
     );
   return (
-    <main className="workbench" data-obscure-version="0.4.1">
+    <main className="workbench" data-obscure-version="0.4.2">
       <header className="topbar">
         <span className="brand-mark">
           <Glyph />
@@ -565,7 +565,7 @@ export function App() {
           <span>{workspace?.name || "Buscar comando"}</span>
           <kbd>Ctrl ⇧ P</kbd>
         </button>
-        <span className="version">v0.4.1</span>
+        <span className="version">v0.4.2</span>
       </header>
       <div className="body">
         <nav className="rail" aria-label="Atividades">

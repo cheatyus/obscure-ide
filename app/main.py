@@ -14,7 +14,7 @@ import time
 from assets import BundledUI, LocalFrontend, permitted_page
 from bridge import Api, NativeFiles
 
-VERSION = "0.4.1"
+VERSION = "0.4.2"
 ROOT = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parents[1]))
 
 
@@ -133,14 +133,28 @@ def main(argv=None):
                 await raster.decode();
                 decoded=raster.naturalWidth===1 && raster.naturalHeight===1;
             }
+            if (typeof window.obscureOpenEntries === 'function') {
+                await window.obscureOpenEntries([%s]);
+            }
+            for (let i=0; i<30 && !Array.from(document.querySelectorAll('h1')).some(h=>h.textContent==='Obscure smoke'); i++) {
+                await new Promise(resolve=>setTimeout(resolve,50));
+            }
+            const families=['inter','jetbrains','seti'];
+            const fonts=await Promise.all(families.map(async name=>{
+                const face=Array.from(document.fonts).find(font=>font.family.toLowerCase().includes(name));
+                if (!face) return false;
+                try { await face.load(); return face.status==='loaded'; } catch (_error) { return false; }
+            }));
             window.obscureSmoke={bridge:!!theme.ok && !!theme.data['editor.background'],
               input:doc.ok && doc.data.text.startsWith('# Obscure smoke'),
               hex:bytes.ok && bytes.data.hex.startsWith('23204f62'),
               image:decoded && image.data.width===1 && image.data.height===1,
               dotfiles:files.ok && files.data.items.some(file=>file.name==='.env'),
+              markdown:Array.from(document.querySelectorAll('h1')).some(h=>h.textContent==='Obscure smoke'),
+              fonts:fonts.every(Boolean),
               dom:document.querySelector('#root')?.childElementCount||0};
           } catch (_e) {window.obscureSmoke={bridge:false,input:false,dom:0}}
-        })();""" % tuple(json.dumps(e["id"]) for e in (sample, sample, sample_image, sample_folder))
+        })();""" % (*[json.dumps(e["id"]) for e in (sample, sample, sample_image, sample_folder)], json.dumps(sample))
 
     def await_ui():
         try:
@@ -159,7 +173,7 @@ def main(argv=None):
                     details = win.run_js("window.obscureSmoke || null")
                     if isinstance(details, dict):
                         result.update(details)
-                        result["ok"] = all(details.get(x) for x in ("dom", "bridge", "input", "hex", "image", "dotfiles"))
+                        result["ok"] = all(details.get(x) for x in ("dom", "bridge", "input", "hex", "image", "dotfiles", "markdown", "fonts"))
                         break
                     time.sleep(.08)
         except Exception as exc:

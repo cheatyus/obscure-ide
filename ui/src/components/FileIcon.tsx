@@ -1,118 +1,157 @@
 import {
-  Braces,
-  CodeXml,
-  Database,
-  File,
-  FileImage,
-  FileText,
   FolderClosed,
   FolderCog,
   FolderGit2,
   FolderOpen,
-  GitBranch,
-  KeyRound,
   Link,
-  Lock,
-  Terminal,
 } from "lucide-react";
-type Style = { type: string; kind: string; color: string; mark?: string };
-const byExt: Record<string, Style> = {
-  json: { type: "JSON", kind: "braces", color: "gold" },
-  jsonc: { type: "JSON com comentários", kind: "braces", color: "gold" },
-  js: { type: "JavaScript", kind: "mark", color: "gold", mark: "JS" },
-  mjs: { type: "JavaScript", kind: "mark", color: "gold", mark: "JS" },
-  cjs: { type: "JavaScript", kind: "mark", color: "gold", mark: "JS" },
-  jsx: { type: "React JavaScript", kind: "mark", color: "sky", mark: "⚛" },
-  ts: { type: "TypeScript", kind: "mark", color: "sky", mark: "TS" },
-  tsx: { type: "React TypeScript", kind: "mark", color: "sky", mark: "⚛" },
-  cs: { type: "C#", kind: "mark", color: "orchid", mark: "C#" },
-  c: { type: "C", kind: "mark", color: "sky", mark: "C" },
-  h: { type: "Cabeçalho C", kind: "mark", color: "sky", mark: "H" },
-  cpp: { type: "C++", kind: "mark", color: "indigo", mark: "C+" },
-  cxx: { type: "C++", kind: "mark", color: "indigo", mark: "C+" },
-  cc: { type: "C++", kind: "mark", color: "indigo", mark: "C+" },
-  hpp: { type: "Cabeçalho C++", kind: "mark", color: "indigo", mark: "H+" },
-  py: { type: "Python", kind: "mark", color: "gold", mark: "Py" },
-  pyw: { type: "Python", kind: "mark", color: "gold", mark: "Py" },
-  rs: { type: "Rust", kind: "mark", color: "copper", mark: "Rs" },
-  java: { type: "Java", kind: "mark", color: "rose", mark: "Jv" },
-  sql: { type: "SQL", kind: "database", color: "rose" },
-  ps1: { type: "PowerShell", kind: "terminal", color: "sky" },
-  psm1: { type: "PowerShell", kind: "terminal", color: "sky" },
-  psd1: { type: "PowerShell", kind: "terminal", color: "sky" },
-  cmd: { type: "CMD", kind: "terminal", color: "teal" },
-  bat: { type: "Batch", kind: "terminal", color: "teal" },
-  md: { type: "Markdown", kind: "text", color: "orchid" },
-  markdown: { type: "Markdown", kind: "text", color: "orchid" },
-  mdown: { type: "Markdown", kind: "text", color: "orchid" },
-  txt: { type: "Texto", kind: "text", color: "neutral" },
-  png: { type: "Imagem PNG", kind: "image", color: "teal" },
-  jpg: { type: "Imagem JPEG", kind: "image", color: "teal" },
-  jpeg: { type: "Imagem JPEG", kind: "image", color: "teal" },
-  webp: { type: "Imagem WebP", kind: "image", color: "teal" },
-  gif: { type: "Imagem GIF", kind: "image", color: "teal" },
-  xml: { type: "XML", kind: "code", color: "copper" },
-  html: { type: "HTML", kind: "code", color: "copper" },
-  svg: { type: "SVG (código)", kind: "code", color: "copper" },
-  css: { type: "CSS", kind: "mark", color: "indigo", mark: "#" },
-  yml: { type: "YAML", kind: "mark", color: "rose", mark: "Y" },
-  yaml: { type: "YAML", kind: "mark", color: "rose", mark: "Y" },
-  toml: { type: "TOML", kind: "mark", color: "teal", mark: "T" },
+import seti from "../assets/seti/seti-dark.json";
+
+type Glyph = readonly [character: string, color: string];
+type Kind = "seti" | "folder" | "config-folder" | "git-folder" | "link";
+type Style = {
+  type: string;
+  kind: Kind;
+  glyph?: Glyph;
+  color?: string;
 };
+
+const { names, exts, languages, icons } = seti as {
+  names: Record<string, string>;
+  exts: Record<string, string>;
+  languages: Record<string, string>;
+  icons: Record<string, readonly string[]>;
+};
+
+const known: Record<string, [type: string, language: string]> = {
+  json: ["JSON", "json"],
+  jsonc: ["JSON com comentários", "jsonc"],
+  js: ["JavaScript", "javascript"],
+  mjs: ["JavaScript", "javascript"],
+  cjs: ["JavaScript", "javascript"],
+  jsx: ["React JavaScript", "javascriptreact"],
+  ts: ["TypeScript", "typescript"],
+  mts: ["TypeScript", "typescript"],
+  cts: ["TypeScript", "typescript"],
+  tsx: ["React TypeScript", "typescriptreact"],
+  cs: ["C#", "csharp"],
+  c: ["C", "c"],
+  h: ["Cabeçalho C", "c"],
+  cpp: ["C++", "cpp"],
+  cxx: ["C++", "cpp"],
+  cc: ["C++", "cpp"],
+  hpp: ["Cabeçalho C++", "cpp"],
+  py: ["Python", "python"],
+  pyw: ["Python", "python"],
+  rs: ["Rust", "rust"],
+  java: ["Java", "java"],
+  sql: ["SQL", "sql"],
+  ps1: ["PowerShell", "powershell"],
+  psm1: ["PowerShell", "powershell"],
+  psd1: ["PowerShell", "powershell"],
+  cmd: ["CMD", "bat"],
+  bat: ["Batch", "bat"],
+  md: ["Markdown", "markdown"],
+  markdown: ["Markdown", "markdown"],
+  mdown: ["Markdown", "markdown"],
+  txt: ["Texto", ""],
+  png: ["Imagem PNG", ""],
+  jpg: ["Imagem JPEG", ""],
+  jpeg: ["Imagem JPEG", ""],
+  webp: ["Imagem WebP", ""],
+  gif: ["Imagem GIF", ""],
+  xml: ["XML", "xml"],
+  html: ["HTML", "html"],
+  svg: ["SVG (código)", "xml"],
+  css: ["CSS", "css"],
+  yml: ["YAML", "yaml"],
+  yaml: ["YAML", "yaml"],
+  toml: ["TOML", ""],
+  go: ["Go", "go"],
+  php: ["PHP", "php"],
+  rb: ["Ruby", "ruby"],
+};
+
+const exactLocal: Record<string, [label: string, id: string]> = {
+  ".gitignore": ["Configuração Git", "_git"],
+  ".gitattributes": ["Configuração Git", "_git"],
+  ".gitmodules": ["Configuração Git", "_git"],
+  ".firebaserc": ["Configuração Firebase", "_firebase"],
+  "firebase.json": ["Configuração Firebase", "_firebase"],
+  "tsconfig.json": ["Configuração TypeScript", "_tsconfig"],
+  "package.json": ["Pacote npm", "_npm"],
+  dockerfile: ["Dockerfile", "_docker"],
+  readme: ["Markdown", "_info"],
+  "readme.md": ["Markdown", "_info"],
+};
+
+const own = <T,>(object: Record<string, T>, key: string): T | undefined =>
+  Object.prototype.hasOwnProperty.call(object, key) ? object[key] : undefined;
+
+function glyph(id: string): Glyph {
+  const pair = own(icons, id) || icons[seti.fallback];
+  return [pair[0], pair[1]];
+}
+
 export function fileStyle(name: string, kind = "file"): Style {
   const lower = name.toLowerCase();
   if (kind === "link")
-    return { type: "Link não seguido", kind: "link", color: "neutral" };
+    return { type: "Link não seguido", kind: "link", color: "#a2a0ad" };
   if (kind === "dir") {
     if (lower === ".git")
-      return { type: "Pasta Git", kind: "git-folder", color: "copper" };
+      return { type: "Pasta Git", kind: "git-folder", color: "#e5a781" };
     if (lower === ".firebase")
-      return { type: "Pasta Firebase", kind: "config-folder", color: "gold" };
+      return {
+        type: "Pasta Firebase",
+        kind: "config-folder",
+        color: "#dbbd80",
+      };
     if (lower.startsWith("."))
       return {
         type: "Pasta de configuração",
         kind: "config-folder",
-        color: "orchid",
+        color: "#c4aae7",
       };
-    return { type: "Pasta", kind: "folder", color: "neutral" };
+    return { type: "Pasta", kind: "folder", color: "#a6a9b8" };
   }
   if (lower === ".env" || lower.startsWith(".env."))
-    return { type: "Variáveis de ambiente", kind: "key", color: "gold" };
-  if ([".gitignore", ".gitattributes", ".gitmodules"].includes(lower))
-    return { type: "Configuração Git", kind: "git", color: "copper" };
-  if (lower === "readme") return byExt.md;
-  if (lower.endsWith(".lock") || lower.endsWith("-lock.json"))
+    return {
+      type: "Variáveis de ambiente",
+      kind: "seti",
+      glyph: glyph("_config"),
+    };
+
+  const parts = lower.split(".");
+  const ext = parts.at(-1) || "";
+  const [type, lang] = own(known, ext) || ["Arquivo", ""];
+  const exact = own(exactLocal, lower);
+  if (exact) return { type: exact[0], kind: "seti", glyph: glyph(exact[1]) };
+
+  let resolved = own(names, lower);
+  // Seti mixes filenames, compound suffixes (example.test.tsx), and language IDs.
+  if (!resolved) {
+    for (let i = 1; i < parts.length; i++) {
+      resolved = own(exts, parts.slice(i).join("."));
+      if (resolved) break;
+    }
+  }
+  if (!resolved && (lower.endsWith(".lock") || lower.endsWith("-lock.json")))
     return {
       type: "Arquivo de versões travadas",
-      kind: "lock",
-      color: "neutral",
+      kind: "seti",
+      glyph: glyph("_lock"),
     };
-  return (
-    byExt[lower.split(".").pop() || ""] || {
-      type: "Arquivo",
-      kind: "file",
-      color: "neutral",
-    }
-  );
+
+  return {
+    type,
+    kind: "seti",
+    glyph: glyph(resolved || own(languages, lang) || seti.fallback),
+  };
 }
-const glyphs = {
-  braces: Braces,
-  code: CodeXml,
-  database: Database,
-  terminal: Terminal,
-  text: FileText,
-  image: FileImage,
-  key: KeyRound,
-  git: GitBranch,
-  lock: Lock,
-  link: Link,
-  "git-folder": FolderGit2,
-  "config-folder": FolderCog,
-  file: File,
-} as const;
+
 export function FileGlyph({
   name,
-  size = 15,
+  size = 17,
   kind = "file",
   expanded = false,
 }: {
@@ -121,25 +160,42 @@ export function FileGlyph({
   kind?: string;
   expanded?: boolean;
 }) {
-  const style = fileStyle(name, kind),
-    Icon =
-      style.kind === "folder"
-        ? expanded
-          ? FolderOpen
-          : FolderClosed
-        : glyphs[style.kind as keyof typeof glyphs] || File;
+  const style = fileStyle(name, kind);
+  const Vector =
+    style.kind === "link"
+      ? Link
+      : style.kind === "git-folder"
+        ? FolderGit2
+        : style.kind === "config-folder"
+          ? FolderCog
+          : expanded
+            ? FolderOpen
+            : FolderClosed;
+
   return (
     <span
-      className={"file-icon ic-" + style.color}
-      style={{ width: size, height: size }}
+      className="file-icon"
+      style={{
+        width: size,
+        height: size,
+        color: style.glyph?.[1] || style.color,
+      }}
       aria-hidden="true"
       title={style.type}
       data-file-type={style.type}
     >
-      {style.mark ? (
-        <span className="file-mark">{style.mark}</span>
+      {style.glyph ? (
+        <span
+          className="seti-glyph"
+          style={{
+            fontSize: Math.round(size * 1.5),
+            color: "color-mix(in srgb, " + style.glyph[1] + " 78%, #e7e7ec)",
+          }}
+        >
+          {style.glyph[0]}
+        </span>
       ) : (
-        <Icon size={size} />
+        <Vector size={size - 1} />
       )}
     </span>
   );

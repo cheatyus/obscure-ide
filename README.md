@@ -1,4 +1,4 @@
-# Obscure Project 0.4.1 — WebView2
+# Obscure Project 0.4.2 — WebView2
 
 A interface desktop é feita com React, TypeScript e Tailwind, compilada pelo Vite. No Windows, o pywebview abre a interface local no WebView2. O app final não roda Node/Vite em segundo plano, não baixa scripts de CDN e não leva Electron. O WebView2 Runtime é um requisito do Windows.
 
@@ -33,3 +33,7 @@ O explorador lista arquivos e pastas com ponto (como .env e .gitignore) quando v
 ### Markdown
 
 README e arquivos Markdown abrem com editor e prévia lado a lado. Arraste o divisor ou use as setas quando ele estiver focado. Para fechar ou reabrir a prévia, use **Ctrl+Shift+M**. O renderizador CommonMark/GFM reconhece títulos, blocos de código, listas aninhadas, tabelas, citações e listas de tarefas. HTML cru, imagens externas e navegação externa não são executados na prévia.
+
+### Visual
+
+A interface usa Inter, o editor e o painel hex usam JetBrains Mono, e o explorador e as abas reutilizam os ícones Seti do Code - OSS. As fontes são arquivos locais, sem CDN; os avisos de licença acompanham a build.
