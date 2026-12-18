@@ -9,12 +9,11 @@
   overflow: auto;
   overflow-x: hidden;
   overscroll-behavior: contain;
-  scrollbar-gutter: stable;
   padding: 4px;
-  border: 1px solid #575264;
+  border: 1px solid var(--menu-border, #575264);
   border-radius: 7px;
-  background: #25242c;
-  color: var(--text);
+  background: var(--menu-surface, #25242c);
+  color: var(--menu-text, var(--text));
   font: 12px/1.15 var(--font-sans);
   box-shadow: 0 8px 24px #0008, 0 1px 3px #0009;
   user-select: none;
@@ -36,70 +35,39 @@
   text-align: left;
   white-space: nowrap;
   overflow: hidden;
-  color: var(--text);
+  color: var(--menu-text, var(--text));
   font: 500 12px/1.1 var(--font-sans);
 }
-.context-menu-icon {display:grid;place-items:center;color:#b7a8cf;height:14px}
+.context-menu-icon {display:grid;place-items:center;color:var(--menu-icon, #b7a8cf);height:14px}
 .context-menu-label {min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .obscure-context-menu .context-menu-row kbd {
   min-width: 0;
   padding: 0;
   margin: 0;
-  color: #aaa4b6;
+  color: var(--menu-muted, #aaa4b6);
   font: 11px/1.15 var(--font-mono);
   white-space: nowrap;
 }
 .obscure-context-menu .context-menu-row:is(:hover,:focus-visible):not(:disabled) {
-  background: #a28aca37;
+  background: var(--menu-focus, #a28aca37);
+  color: var(--menu-focus-text, var(--menu-text, var(--text)));
   outline: none;
-  box-shadow: inset 0 0 0 1px #b599ea50;
+  box-shadow: inset 0 0 0 1px var(--menu-focus-border, #b599ea50);
 }
 .obscure-context-menu .context-menu-row:disabled {opacity:.45}
-.obscure-context-menu .context-menu-row.is-destructive,.context-menu-row.is-destructive .context-menu-icon {color:#f0b7bd}
-.context-menu-divider {height:1px;margin:3px 4px;background:#5a5367}
-.context-menu-heading {
-  height: 17px;
-  display: flex;
-  align-items: center;
-  padding: 0 7px;
+.obscure-context-menu .context-menu-row.is-destructive,.context-menu-row.is-destructive .context-menu-icon {color:var(--menu-danger, #f0b7bd)}
+.context-menu-divider {height:1px;margin:3px 4px;background:var(--menu-separator, var(--menu-border, #5a5367))}
+.context-menu-icon.is-checked {color:var(--menu-check, var(--menu-icon, #cbb7ff))}
+.context-menu-chevron {color:var(--menu-muted, #b6afc2)}
+.context-menu-current {
+  max-width: 105px;
   overflow: hidden;
-  color: #b1a7c3;
+  color: var(--menu-muted, #b6afc2);
   text-overflow: ellipsis;
   white-space: nowrap;
-  text-transform: uppercase;
-  font: 620 9px/1 var(--font-sans);
-  letter-spacing: .65px;
+  font-size: 10px;
 }
-
-/* Arquivo usa o mesmo orçamento de geometria, sem afetar os outros menus. */
-:root[data-density] .dropdown.file-dropdown, .dropdown.file-dropdown {
-  box-sizing:border-box;
-  width:252px;
-  min-width:0;
-  max-width:calc(100vw - 12px);
-  max-height:min(348px,calc(100vh - 46px));
-  overflow:auto;
-  overflow-x:hidden;
-  scrollbar-gutter:stable;
-  overscroll-behavior:contain;
-  padding:4px;
+ .obscure-context-menu:focus {outline:none}
+.obscure-context-menu .context-menu-row:is(:hover,:focus-visible) :is(.context-menu-icon, .context-menu-chevron, kbd) {
+  color: var(--menu-focus-text, var(--menu-text, var(--text)));
 }
-:root[data-density] .file-dropdown > button,.file-dropdown > button {
-  width:100%;
-  min-height:26px;
-  height:26px;
-  max-height:26px;
-  padding:0 7px;
-  display:flex;
-  align-items:center;
-  gap:6px;
-  font:500 12px/1.1 var(--font-sans);
-  white-space:nowrap;
-}
-.file-dropdown .menu-command-label {flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;text-align:left}
-:root[data-density] .file-dropdown > button > kbd,.file-dropdown > button > kbd {
-  flex:none;
-  margin:0;
-  font:11px/1.1 var(--font-mono);
-}
-.file-dropdown .context-menu-divider {margin-block:3px}

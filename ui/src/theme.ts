@@ -1,18 +1,83 @@
-const keys: Record<string, string> = {
-  "editor.background": "--editor",
-  "editor.foreground": "--text",
-  "editor.selectionBackground": "--select",
-  "sideBar.background": "--sidebar",
-  "activityBar.background": "--rail",
-  "tab.activeBackground": "--active-tab",
-  "tab.inactiveBackground": "--tab",
-  "editorLineNumber.foreground": "--gutter",
-};
-export function applyTheme(colors: Record<string, string> | null) {
-  const s = document.documentElement.style;
-  for (const [k, v] of Object.entries(keys)) {
-    const c = colors?.[k];
-    if (c && /^#[0-9a-f]{6}([0-9a-f]{2})?$/i.test(c)) s.setProperty(v, c);
-    else s.removeProperty(v);
-  }
+import themes from "./assets/themes/builtins.json";
+import "./theme-surfaces.css";
+
+type Colors = Record<string,string>;
+type Mode = "dark"|"light"|"contrast";
+const options = themes as unknown as {id:string;label:string;mode:Mode;colors:Colors}[];
+export const builtinThemes = options.map(({id,label,mode})=>({id,label,mode}));
+export const builtinThemeColors = (id:string) => options.find(theme=>theme.id===id)?.colors;
+
+function normal(value:unknown) {
+  if(typeof value!=="string")return null;
+  if (/^#[0-9a-f]{3}$/i.test(value)) return "#"+value.slice(1).split("").map(x=>x+x).join("");
+  if (/^#[0-9a-f]{6}([0-9a-f]{2})?$/i.test(value)) return value;
+  return null;
+}
+const rgb = (hex:string) => [1,3,5].map(i=>Number.parseInt(hex.slice(i,i+2),16));
+const lum = (hex:string) => rgb(hex).reduce((sum,v,i)=>sum+[.2126,.7152,.0722][i]*(v/255<=.04045?v/3294.6:((v/255+.055)/1.055)**2.4),0);
+const ratio = (a:string,b:string) => (Math.max(lum(a),lum(b))+.05)/(Math.min(lum(a),lum(b))+.05);
+function blend(a:string,b:string,amount:number){
+  const y=rgb(b);
+  return "#"+rgb(a).map((v,i)=>Math.round(v*(1-amount)+y[i]*amount).toString(16).padStart(2,"0")).join("");
+}
+function legible(a:string,b:string,target=4.5){
+  const anchor=ratio("#000000",b)>ratio("#ffffff",b)?"#000000":"#ffffff";
+  let result=a;
+  for(let i=0; i<20 && ratio(result,b)<target;i++)result=blend(a,anchor,(i+1)/20);
+  return result.slice(0,7);
+}
+const syntaxDark={keyword:"#c59bed",string:"#a4c99c",number:"#deb68e",comment:"#858998",property:"#9dc7de",type:"#e7ba90",heading:"#d8b9ff",link:"#a7b5ff",function:"#c2c8ed"};
+const syntaxLight={keyword:"#743999",string:"#285f2c",number:"#8a410c",comment:"#52626e",property:"#245d79",type:"#854213",heading:"#6536a3",link:"#214da4",function:"#30458d"};
+
+export function applyTheme(colors:Colors|null){
+  const theme=colors || builtinThemeColors("builtin") || {};
+  const value=(k:string,fallback:string)=>normal(theme[k])||fallback;
+  const editor=value("editor.background","#1c1c21").slice(0,7);
+  const light=lum(editor)>.35;
+  const high=theme["obscure.contrast"]==="high";
+  const target=high?7:4.5;
+  const txt=legible(value("editor.foreground",light?"#24232a":"#e2e0ea"),editor,target);
+  const accent=legible(value("textLink.foreground",value("focusBorder",light?"#315a9d":"#b8a4f6")),editor,high?7:4.5);
+  const shade=(bg:string,p:number)=>blend(bg,light?"#000000":"#ffffff",p);
+  const side=value("sideBar.background",shade(editor,.055));
+  const menu=value("menu.background",value("editorWidget.background",shade(editor,.08)));
+  const top=value("titleBar.activeBackground",shade(editor,.045));
+  const status=value("statusBar.background",top);
+  const panel=value("panel.background",editor);
+  const active=value("tab.activeBackground",shade(editor,.09));
+  const selected=blend(editor,accent,light?.16:.22);
+  const line=value("contrastBorder","#"+(light?"000000":"ffffff")+(high?"a0":light?"30":"28"));
+  const muted=legible(value("descriptionForeground",light?"#545767":"#a6a3b3"),editor,target);
+  const marked=legible(value("errorForeground",light?"#ab202b":"#f6a3ad"),menu);
+  const statusText=legible(value("statusBar.foreground",txt),status,target);
+  const vars: Record<string,string>={
+    "--bg":top,"--editor":editor,"--rail":value("activityBar.background",top),"--sidebar":side,
+    "--text":txt,"--muted":muted,"--dim":muted,"--accent":accent,"--accent-bold":accent,
+    "--line":line,"--hover":light?"#00000012":"#ffffff13",
+    "--tab":value("tab.inactiveBackground",top),"--active-tab":active,
+    "--select":value("editor.selectionBackground",selected),
+    "--gutter":legible(value("editorLineNumber.foreground",muted),editor),
+    "--top-surface":top,"--top-text":legible(txt,top,target),
+    "--side-text":legible(value("sideBar.foreground",txt),side,target),
+    "--rail-text":legible(txt,value("activityBar.background",top),target),
+    "--tab-text":legible(txt,value("tab.inactiveBackground",top),target),
+    "--active-text":legible(txt,active,target),
+    "--panel":panel,"--panel-text":legible(txt,panel,target),
+    "--menu-surface":menu,"--menu-text":legible(value("menu.foreground",txt),menu,target),
+    "--menu-muted":legible(muted,menu,target),"--menu-icon":legible(muted,menu,target),"--menu-border":line,
+    "--menu-focus":blend(menu,accent,light?.14:.25),
+    "--menu-focus-text":legible(txt,blend(menu,accent,light?.14:.25),target),
+    "--menu-focus-border":legible(accent,menu,3),"--menu-check":legible(accent,menu,high?7:4.5),
+    "--menu-separator":line,"--menu-danger":marked,
+    "--status-surface":status,"--status-text":statusText,
+    "--field":value("input.background",shade(menu,.035)),"--field-text":legible(txt,value("input.background",shade(menu,.035)),target),
+    "--theme-active":selected,"--theme-active-text":legible(txt,selected,target),
+    "--theme-button":value("button.background",accent),
+    "--theme-button-text":legible(value("button.foreground",light?"#ffffff":"#15131b"),value("button.background",accent),target),
+  };
+  for(const [k,v] of Object.entries(light?syntaxLight:syntaxDark))
+    vars["--syntax-"+k]=legible(value("syntax."+k,v),editor,target);
+  const root=document.documentElement;root.dataset.theme=light?"light":"dark";root.dataset.contrast=high?"high":"normal";
+  root.style.colorScheme=light?"light":"dark";
+  for(const [key,v] of Object.entries(vars))root.style.setProperty(key,v);
 }

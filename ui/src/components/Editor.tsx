@@ -94,17 +94,17 @@ function language(name: string): Extension {
   }
 }
 const highlighting = HighlightStyle.define([
-  { tag: [t.keyword, t.modifier, t.operatorKeyword], color: "#c59bed" },
-  { tag: t.string, color: "#a4c99c" },
-  { tag: [t.number, t.bool, t.null], color: "#deb68e" },
-  { tag: t.comment, color: "#858998", fontStyle: "italic" },
-  { tag: [t.propertyName, t.attributeName], color: "#9dc7de" },
-  { tag: [t.typeName, t.className, t.tagName], color: "#e7ba90" },
-  { tag: [t.heading, t.strong], color: "#d8b9ff", fontWeight: "bold" },
-  { tag: t.link, color: "#a7b5ff" },
+  { tag: [t.keyword, t.modifier, t.operatorKeyword], color: "var(--syntax-keyword, #c59bed)" },
+  { tag: t.string, color: "var(--syntax-string, #a4c99c)" },
+  { tag: [t.number, t.bool, t.null], color: "var(--syntax-number, #deb68e)" },
+  { tag: t.comment, color: "var(--syntax-comment, #858998)", fontStyle: "italic" },
+  { tag: [t.propertyName, t.attributeName], color: "var(--syntax-property, #9dc7de)" },
+  { tag: [t.typeName, t.className, t.tagName], color: "var(--syntax-type, #e7ba90)" },
+  { tag: [t.heading, t.strong], color: "var(--syntax-heading, #d8b9ff)", fontWeight: "bold" },
+  { tag: t.link, color: "var(--syntax-link, #a7b5ff)" },
   {
     tag: [t.function(t.variableName), t.function(t.propertyName)],
-    color: "#c2c8ed",
+    color: "var(--syntax-function, #c2c8ed)",
   },
 ]);
 function closeFind(view: EditorView): boolean {

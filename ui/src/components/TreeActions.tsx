@@ -6,57 +6,6 @@ export type TreeAction = "rename" | "trash";
 export type TreeMenu = { entry: Entry; x: number; y: number };
 export type Mutation = { entry: Entry; kind: TreeAction };
 
-export function ExplorerMenu({
-  menu,
-  dismiss,
-  select,
-}: {
-  menu: TreeMenu;
-  dismiss: () => void;
-  select: (kind: TreeAction) => void;
-}) {
-  const place = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    place.current?.querySelector("button")?.focus();
-    const off = (e: MouseEvent) => {
-      if (!place.current?.contains(e.target as Node)) dismiss();
-    };
-    const key = (e: KeyboardEvent) => {
-      if (e.key === "Escape") {
-        e.preventDefault();
-        dismiss();
-      }
-    };
-    window.addEventListener("click", off);
-    window.addEventListener("keydown", key);
-    return () => {
-      window.removeEventListener("click", off);
-      window.removeEventListener("keydown", key);
-    };
-  }, [menu]);
-  return (
-    <div
-      ref={place}
-      className="tree-context dropdown"
-      role="menu"
-      aria-label={"Ações de " + menu.entry.name}
-      style={{
-        position: "fixed",
-        zIndex: 50,
-        left: Math.max(4, Math.min(menu.x, window.innerWidth - 225)),
-        top: Math.max(4, Math.min(menu.y, window.innerHeight - 84)),
-      }}
-    >
-      <button role="menuitem" onClick={() => select("rename")}>
-        <Pencil size={14} /> Renomear
-      </button>
-      <button role="menuitem" onClick={() => select("trash")}>
-        <Trash2 size={14} /> Mover para recuperação do Obscure
-      </button>
-    </div>
-  );
-}
-
 export function MutationDialog({
   action,
   busy,

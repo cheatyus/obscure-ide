@@ -120,11 +120,6 @@
 .menu-danger {
   color: #efb8b7;
 }
-.dropdown.file-dropdown {
-  width: min(300px, 80vw);
-  max-height: calc(100vh - 58px);
-  overflow: auto;
-}
 .workspace-dialog > header {
   display: flex;
   align-items: center;

@@ -33,11 +33,8 @@
 :root[data-density] .crumb {height:max(24px,calc(var(--obs-crumb-h)*var(--obs-ui-scale)));min-height:max(24px,calc(var(--obs-crumb-h)*var(--obs-ui-scale)));gap:5px;}
 :root[data-density] .cm-editor {font-size:var(--obs-code-font);}
 :root[data-density] .cm-editor .cm-gutters {font-size:max(10px,calc(var(--obs-code-font) - 1px));}
-:root[data-density] .dropdown {min-width:206px;width:max-content;max-width:calc(100vw - 12px);max-height:min(80vh,calc(100vh - 50px));overflow:auto;border-radius:6px; padding:3px;}
-:root[data-density] .dropdown button,:root[data-density] .command-item {min-height:max(24px,calc(var(--obs-row-h)*var(--obs-ui-scale)));font-size:var(--obs-ui-font);border-radius:4px;padding:3px 8px;line-height:1.3;}
-:root[data-density] .dropdown button>kbd,:root[data-density] .command-item>kbd {font:500 max(10px,calc(10.5px * var(--obs-ui-scale)))/1.2 var(--font-sans);color:var(--muted);margin-inline:14px 0;flex:none;white-space:nowrap;text-align:right;}
-:root[data-density] .tree-context.dropdown button>kbd {margin-left:auto;padding-left:12px;}
-:root[data-density] .dropdown button:focus-visible {outline:1px solid var(--accent);outline-offset:-2px;}
+:root[data-density] .command-item {min-height:max(24px,calc(var(--obs-row-h)*var(--obs-ui-scale)));font-size:var(--obs-ui-font);border-radius:4px;padding:3px 8px;line-height:1.3;}
+:root[data-density] .command-item>kbd {font:500 max(10px,calc(10.5px * var(--obs-ui-scale)))/1.2 var(--font-sans);color:var(--muted);margin-inline:14px 0;flex:none;white-space:nowrap;text-align:right;}
 :root[data-density="compact"] .statusbar {height:24px;min-height:24px;font-size:11px;}
 :root[data-density] .menu-slot>button {min-height:24px;}
 :root[data-density] .cm-search label {min-height:24px;display:inline-flex;align-items:center;gap:4px;vertical-align:middle;}

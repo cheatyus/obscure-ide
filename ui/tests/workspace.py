@@ -104,14 +104,14 @@ def run():
 
         alpha=explorer.get_by_role('button',name='alpha.txt',exact=True)
         beta=explorer.get_by_role('button',name='beta.txt',exact=True)
-        alpha.click(button='right');menu.get_by_role('menuitem',name='Marcar para comparar').click()
-        beta.click(button='right');menu.get_by_role('menuitem',name='Comparar',exact=True).click()
+        alpha.click(button='right');menu.get_by_role('menuitem',name='Ferramentas',exact=True).click();menu.get_by_role('menuitem',name='Marcar para comparar').click()
+        beta.click(button='right');menu.get_by_role('menuitem',name='Ferramentas',exact=True).click();menu.get_by_role('menuitem',name='Comparar',exact=True).click()
         diff=page.get_by_role('region',name='Comparação local')
         assert diff.get_by_text('alpha content',exact=True).is_visible() and diff.get_by_text('beta content',exact=True).is_visible()
         diff.get_by_role('button',name='Fechar comparação').click()
-        alpha.click(button='right');menu.get_by_role('menuitem',name='Rascunho de chat').click()
+        alpha.click(button='right');menu.get_by_role('menuitem',name='Ferramentas',exact=True).click();menu.get_by_role('menuitem',name='Rascunho de chat').click()
         page.get_by_text('Rascunho local · sem conexão.',exact=False).wait_for()
-        alpha.click(button='right');menu.get_by_role('menuitem',name='Linha do tempo').click()
+        alpha.click(button='right');menu.get_by_role('menuitem',name='Ferramentas',exact=True).click();menu.get_by_role('menuitem',name='Linha do tempo').click()
         page.locator('.timeline-list').get_by_text('salvo',exact=True).wait_for()
         assert not errors,errors
         print('PASS: multiroot, effective folder settings, split editable + save, PNG listing without reads, create/F2/delete cancel, Ctrl+X/C/V scoped, compare, draft, timeline')

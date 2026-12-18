@@ -52,7 +52,11 @@
   min-width: 0;
   height: 100%;
   overflow: auto hidden;
-  scrollbar-width: thin;
+  /* Keep the strip horizontally scrollable without shifting its tab centers. */
+  scrollbar-width: none;
+}
+.wb-tabs::-webkit-scrollbar {
+  display: none;
 }
 .wb-tabs > button {
   position: relative;

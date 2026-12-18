@@ -34,7 +34,6 @@ export type ExplorerSection =
   | "timeline"
   | "npm"
   | "chat";
-export { ExplorerContext, type ExplorerAction, type ContextPosition } from "./ContextMenu";
 export const sections: Record<ExplorerSection, string> = {
   editors: "Editores abertos",
   folders: "Pastas",
@@ -49,12 +48,14 @@ export function ExplorerToolbar({
   refresh,
   collapse,
   sectionsMenu,
+  sectionsOpen,
   canCreate,
 }: {
   create: (kind: "file" | "dir") => void;
   refresh: () => void;
   collapse: () => void;
-  sectionsMenu: () => void;
+  sectionsMenu: (anchor: HTMLButtonElement) => void;
+  sectionsOpen: boolean;
   canCreate: boolean;
 }) {
   return (
@@ -94,7 +95,9 @@ export function ExplorerToolbar({
       <button
         title="Painéis do explorador"
         aria-label="Painéis do explorador"
-        onClick={sectionsMenu}
+        aria-haspopup="menu"
+        aria-expanded={sectionsOpen}
+        onClick={(e) => sectionsMenu(e.currentTarget)}
       >
         <MoreHorizontal size={16} />
       </button>

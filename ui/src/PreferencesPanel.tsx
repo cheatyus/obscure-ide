@@ -80,7 +80,7 @@ export function PreferencesPanel({prefs,section,onClose,onOpenSnippets,onOpenTas
       </>}
       {page==="themes"&&<>
         <p className="pref-lead">Escolha um tema para este perfil. Temas importados aparecem nesta lista.</p>
-        <div className="pref-options" role="group" aria-label="Temas disponíveis">{[{id:"builtin",label:"Dark+ (padrão)"},...themes.filter(x=>x.id!=="builtin")].map(t=><button className="pref-option" key={t.id} aria-pressed={s.theme===t.id} onClick={()=>attempt(()=>{update({theme:t.id});onSelectTheme?.(t.id);})}><Palette size={15}/><span>{t.label}</span>{s.theme===t.id&&<Check size={14}/>}</button>)}</div>
+        <div className="pref-options" role="group" aria-label="Temas disponíveis">{(themes.some(x=>x.id==="builtin")?themes:[{id:"builtin",label:"Dark+ (padrão)"},...themes]).map(t=><button className="pref-option" key={t.id} aria-pressed={s.theme===t.id} onClick={()=>attempt(()=>{update({theme:t.id});onSelectTheme?.(t.id);})}><Palette size={15}/><span>{t.label}</span>{s.theme===t.id&&<Check size={14}/>}</button>)}</div>
       </>}
       {page==="snippets"&&<>
         <p className="pref-lead">Insira um trecho reutilizável no arquivo em edição. Os snippets importados ficam na biblioteca de extensões.</p>

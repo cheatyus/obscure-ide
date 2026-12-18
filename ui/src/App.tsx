@@ -1,5 +1,4 @@
 import {
-  Fragment,
   useEffect,
   useRef,
   useState,
@@ -49,7 +48,6 @@ import {
 import { Branch } from "./components/Explorer";
 import { Breadcrumb } from "./components/Breadcrumb";
 import {
-  ExplorerMenu,
   MutationDialog,
   type Mutation,
   type TreeAction,
@@ -72,6 +70,7 @@ import { PreviewViewer } from "./components/PreviewViewer";
 import { MarkdownPreview as Preview } from "./components/MarkdownPreview";
 import { Welcome } from "./components/Welcome";
 import { fileCommands } from "./components/FileMenu";
+import { ContextMenu, type MenuAction } from "./components/ContextMenu";
 import { useWorkspaceState } from "./workspace-state";
 import { matchCommand, usePreferences } from "./prefs";
 import { PreferencesPanel } from "./PreferencesPanel";
@@ -81,7 +80,6 @@ import { readNpmScripts, useLocalDiagnostics } from "./workbench-local";
 import {
   ComparePanel,
   CreateEntryDialog,
-  ExplorerContext,
   ExplorerSectionBox,
   ExplorerToolbar,
   JsonSettingsDialog,
@@ -94,7 +92,6 @@ import {
   outlineFor,
   sections,
   type Compared,
-  type ExplorerAction,
   type ExplorerSection,
 } from "./components/ExplorerActions";
 import {
@@ -110,7 +107,7 @@ import {
   type Plugin,
   type Tab,
 } from "./bridge";
-import { applyTheme } from "./theme";
+import { applyTheme, builtinThemes, builtinThemeColors } from "./theme";
 
 type Panel = "explorer" | "extensions";
 type Cmd = {
@@ -164,7 +161,7 @@ function rid() {
     Math.random().toString(36).slice(2) + Date.now()
   );
 }
-const DISPLAY_VERSION = "0.5.2";
+const DISPLAY_VERSION = "0.5.3";
 export function App() {
   const project = useWorkspaceState();
   const { workspace, setWorkspace, roots } = project;
@@ -219,7 +216,7 @@ export function App() {
     png: Entry[];
     limited: boolean;
   } | null>(null);
-  const [treeDialog, setTreeDialog] = useState<{ x: number; y: number }>();
+  const [treeDialog, setTreeDialog] = useState<HTMLButtonElement>();
   const [clipboardEntry, setClipboardEntry] = useState<{
     count: number;
     cut: boolean;
@@ -233,7 +230,7 @@ export function App() {
     [previewHidden, setPreviewHidden] = useState<Set<string>>(new Set()),
     [palette, setPalette] = useState(false),
     [filter, setFilter] = useState(""),
-    [menu, setMenu] = useState(""),
+    [menu, setMenu] = useState<{ name: string; anchor: HTMLButtonElement } | null>(null),
     [plugins, setPlugins] = useState<Plugin[]>([]),
     [ready, setReady] = useState(false),
     [notification, notify] = useState(""),
@@ -346,13 +343,13 @@ export function App() {
   const showPalette = () => {
     setFilter("");
     setPalette(true);
-    setMenu("");
+    setMenu(null);
   };
   const message = (e: unknown) =>
     notify(e instanceof Error ? e.message : String(e));
   function run(fn: () => void | Promise<void>) {
     return () => {
-      setMenu("");
+      setMenu(null);
       setPalette(false);
       try {
         Promise.resolve(fn()).catch(message);
@@ -604,8 +601,11 @@ export function App() {
     setTreeMenuRoot(owner);
     e.preventDefault();
     e.currentTarget.focus({preventScroll:true});
-    setMenu("");
-    setTreeMenu({ entry, x: e.clientX, y: e.clientY });
+    setMenu(null);
+    setTreeDialog(undefined);
+    const rect = e.currentTarget.getBoundingClientRect();
+    const keyboard = e.button !== 2 && e.clientX === 0 && e.clientY === 0;
+    setTreeMenu({ entry, x: keyboard ? rect.left : e.clientX, y: keyboard ? rect.bottom : e.clientY });
   }
   function requestMutation(kind: TreeAction, item?: Entry) {
     const entry = item || treeMenu?.entry;
@@ -1015,10 +1015,10 @@ export function App() {
     const [a, b] = await Promise.all([get(compareFrom.id), get(entry.id)]);
     setComparison({ aName: compareFrom.name, bName: entry.name, a, b });
   }
-  function menuFor(entry: Entry, root: Workspace | null): ExplorerAction[] {
+  function menuFor(entry: Entry, root: Workspace | null): MenuAction[] {
     const isRoot = roots.some(x=>x.id===entry.id),file=entry.kind==="file",dir=entry.kind==="dir";
     const open=()=>openEntry(entry,root,true);
-    const action=(group:string,label:string,fn:()=>unknown,opts:Partial<Pick<ExplorerAction,"disabled"|"key"|"danger"|"title">>={}):ExplorerAction=>
+    const action=(group:string,label:string,fn:()=>unknown,opts:Pick<MenuAction,"disabled"|"key"|"danger"|"title">={}):MenuAction=>
       ({group,label,run:run(async()=>{await fn()}),...opts});
     const opening="Abrir", location="Localização", edit="Edição", tools="Ferramentas", change="Modificar";
     return [
@@ -1028,26 +1028,30 @@ export function App() {
         ...(/\.png$/i.test(entry.name)?[action(opening,"Prévia PNG",open)]:[]),
         action(opening,"Abrir com…",()=>result(bridge().open_with(entry.id))),
       ]:dir?[action(opening,"Prévia de imagens…",()=>showGallery(entry,root))]:[]),
-      action(location,"Revelar no Explorador",()=>result(bridge().reveal_entry(entry.id))),
-      action(location,"Copiar caminho",()=>copyPath(entry,false)),
-      action(location,"Copiar caminho relativo",()=>copyPath(entry,true)),
+      {label:location,group:location,children:[
+        action("","Revelar no Explorador",()=>result(bridge().reveal_entry(entry.id))),
+        action("","Copiar caminho",()=>copyPath(entry,false)),
+        action("","Copiar caminho relativo",()=>copyPath(entry,true)),
+      ]},
       ...(!isRoot?[
         action(edit,"Recortar",()=>clipboardPut(entry,true),{key:"Ctrl+X"}),
         action(edit,"Copiar",()=>clipboardPut(entry,false),{key:"Ctrl+C"}),
       ]:[]),
       action(edit,"Colar",()=>clipboardPaste(dir?entry:undefined),{key:"Ctrl+V",disabled:!clipboardEntry}),
-      ...(file?[
-        action(tools,"Marcar para comparar",()=>{setCompareFrom(entry);notify("Selecionado: "+entry.name)}),
-        action(tools,"Comparar",()=>compareEntry(entry),{disabled:!compareFrom||compareFrom.id===entry.id,title:"Comparar com o arquivo marcado"}),
-      ]:[]),
-      action(tools,"Rascunho de chat",()=>attachDraft(entry),{title:"Adicionar como referência local; nada é enviado"}),
-      action(tools,"Linha do tempo",()=>showTimeline(entry)),
-      ...(isRoot?[action(tools,"Configurar pasta…",()=>editScope(entry))]:
-        dir&&root?[action(tools,"Configurar raiz…",()=>editScope(asDirectory(root)))]:[]),
-      ...(dir?[
-        action(change,"Novo arquivo…",()=>startCreate("file",entry)),
-        action(change,"Nova pasta…",()=>startCreate("dir",entry)),
-      ]:[]),
+      {label:tools,group:tools,children:[
+        ...(file?[
+          action("Comparação","Marcar para comparar",()=>{setCompareFrom(entry);notify("Selecionado: "+entry.name)}),
+          action("Comparação","Comparar",()=>compareEntry(entry),{disabled:!compareFrom||compareFrom.id===entry.id,title:"Comparar com o arquivo marcado"}),
+        ]:[]),
+        action("Outros","Rascunho de chat",()=>attachDraft(entry),{title:"Adicionar como referência local; nada é enviado"}),
+        action("Outros","Linha do tempo",()=>showTimeline(entry)),
+        ...(isRoot?[action("Outros","Configurar pasta…",()=>editScope(entry))]:
+          dir&&root?[action("Outros","Configurar raiz…",()=>editScope(asDirectory(root)))]:[]),
+      ]},
+      ...(dir?[{label:"Criar",group:change,icon:FilePlus2,children:[
+        action("","Novo arquivo…",()=>startCreate("file",entry)),
+        action("","Nova pasta…",()=>startCreate("dir",entry)),
+      ]}]:[]),
       ...(isRoot?[
         action(change,"Adicionar pasta…",addFolder),
         action(change,"Remover do workspace",()=>removeFolder(entry)),
@@ -1110,12 +1114,28 @@ export function App() {
     }
   }
   function resetTheme() {
-    applyTheme(baseTheme.current);
+    applyTheme(builtinThemeColors("builtin") ?? baseTheme.current);
     setThemeNames({});
     try {
       if (prefs.ready) prefs.update({ theme: "builtin" });
     } catch {}
   }
+  const importedThemeChoices = plugins.flatMap((p) =>
+    Object.keys(p.themes).map((n) => ({ id: JSON.stringify([p.id, n]), label: n + " · " + p.name })),
+  );
+  const builtinThemeMenu: MenuAction[] = ([
+    ["dark", "Escuros"], ["light", "Claros"], ["contrast", "Alto contraste"],
+  ] as const).flatMap(([mode, label]): MenuAction[] => {
+    const list = builtinThemes.filter((theme) => theme.mode === mode);
+    if (!list.length) return [];
+    return [{
+      label, group: "Temas integrados", icon: Boxes,
+      children: list.map(t => ({
+        label: t.label, checked: prefs.settings.theme === t.id,
+        run: run(async () => { await prefs.update({ theme: t.id }); }),
+      })),
+    }];
+  });
   function showPrimary(on: boolean) {
     showSidebar(on);
     if (prefs.ready && prefs.settings.primarySidebar !== on)
@@ -1248,75 +1268,55 @@ export function App() {
     hasPath: !!focused?.id,
     hasFolders: roots.length > 0,
     autoSaving: prefs.settings.autoSave,
+    shortcuts: prefs.bindings,
     canNewWindow: !!(
       window.pywebview?.api.new_editor_window ||
       window.pywebview?.api.new_window
     ),
   });
-  const commandKeys: Record<string, string> = {
-    "Novo arquivo de texto": prefs.bindings.newFile,
-    "Abrir arquivo…": prefs.bindings.openFile,
-    "Abrir pasta…": prefs.bindings.openFolder,
-    Salvar: prefs.bindings.save,
-    "Salvar como…": prefs.bindings.saveAs,
-    "Fechar editor": prefs.bindings.closeEditor,
-  };
-  for (const command of fileMenu)
-    if (commandKeys[command.label]) command.key = commandKeys[command.label];
-  const extraCommands: Cmd[] = [
-    {
-      label: "Configurações",
-      key: prefs.bindings.settings,
-      run: () => setPreferenceSection("settings"),
-    },
-    { label: "Layout", run: () => setPreferenceSection("layout") },
-    { label: "Atalhos", run: () => setPreferenceSection("shortcuts") },
-    { label: "Temas", run: () => setPreferenceSection("themes") },
-    {
-      label: "Configurar espaço de trabalho…",
-      run: run(() => editScope(null)),
-      disabled: !roots.length,
-    },
-    {
-      label: "Alternar painel inferior",
-      key: prefs.bindings.panel,
-      run: run(async () => {
-        await prefs.update({ panel: !prefs.settings.panel });
-      }),
-    },
-  ];
-  const menus: Record<string, Cmd[]> = {
+  const menuCommand = (command: Cmd, group?: string, icon?: MenuAction["icon"]): MenuAction =>
+    ({ label: command.label, key: command.key, disabled: command.disabled, title: command.why,
+      run: run(command.run), group, icon });
+  const menus: Record<string, MenuAction[]> = {
     Arquivo: fileMenu,
-    Editar: [commands[6], commands[10]],
+    Editar: [menuCommand(commands[6], "Edição", Search), menuCommand(commands[10], "Inserção", Code2)],
     Visualizar: [
-      commands[7],
-      commands[8],
-      commands[11],
-      {
-        label: "Paleta de comandos",
-        key: prefs.bindings.palette,
-        run: showPalette,
-      },
-      ...extraCommands,
+      { label: "Layout", run: () => setPreferenceSection("layout"), group: "Layout", icon: LayoutPanelLeft },
+      menuCommand({ ...commands[8], label: "Barra lateral principal", key: prefs.bindings.primarySidebar }, "Layout", PanelLeftOpen),
+      { label: "Painel inferior", key: prefs.bindings.panel, group: "Layout", icon: PanelBottom,
+        run: run(async () => { await prefs.update({ panel: !prefs.settings.panel }); }) },
+      menuCommand(commands[7], "Prévia", File),
+      menuCommand(commands[11], "Prévia", Hash),
+      { label: "Paleta de comandos", key: prefs.bindings.palette, run: showPalette, group: "Comandos", icon: Command },
+      { label: "Configurações", key: prefs.bindings.settings, run: () => setPreferenceSection("settings"), group: "Preferências", icon: Settings2 },
+      { label: "Atalhos", run: () => setPreferenceSection("shortcuts"), group: "Preferências", icon: Keyboard },
+      { label: "Temas", group: "Preferências", icon: Boxes, children: [
+        ...builtinThemeMenu,
+        { label: "Todos os temas…", group: "Preferências", icon: Settings2, run: () => setPreferenceSection("themes") },
+      ] },
+      { label: "Configurar workspace…", run: run(() => editScope(null)), disabled: !roots.length, group: "Preferências", icon: Settings2 },
     ],
     Painel: [
-      { label: "Terminal", run: () => chooseBottom("terminal") },
-      { label: "Problemas", run: () => chooseBottom("problems") },
-      { label: "Saída", run: () => chooseBottom("output") },
-      { label: "Console de depuração", run: () => chooseBottom("debug") },
-      { label: "Portas", run: () => chooseBottom("ports") },
+      { label: "Terminal", run: () => chooseBottom("terminal"), group: "Sessões", icon: SquareTerminal },
+      { label: "Console de depuração", run: () => chooseBottom("debug"), group: "Sessões", icon: Code2 },
+      { label: "Problemas", run: () => chooseBottom("problems"), group: "Informações", icon: List },
+      { label: "Saída", run: () => chooseBottom("output"), group: "Informações", icon: ArrowRight },
+      { label: "Portas", run: () => chooseBottom("ports"), group: "Informações", icon: Hash },
     ],
     Extensões: [
-      commands[9],
-      {
-        label: "Gerenciar extensões",
-        run: () => {
-          setPanel("extensions");
-          showPrimary(true);
-        },
-      },
+      menuCommand(commands[9], "Extensões", Download),
+      { label: "Gerenciar extensões", icon: Puzzle, group: "Extensões", run: () => {
+        setPanel("extensions");
+        showPrimary(true);
+      } },
     ],
   };
+  function flattenMenu(items: readonly MenuAction[]): Cmd[] {
+    return items.flatMap((item): Cmd[] => item.children
+      ? flattenMenu(item.children)
+      : [{ label: item.label, key: item.key, disabled: item.disabled, run: item.run }]);
+  }
+  const paletteCommands = Object.values(menus).flatMap(flattenMenu);
   useEffect(() => {
     const init = async () => {
       if (live.current || !window.pywebview?.api) return;
@@ -1326,7 +1326,6 @@ export function App() {
       window.obscureReady = true;
       try {
         baseTheme.current = (await result(bridge().builtin_theme())) || {};
-        applyTheme(baseTheme.current);
         await project.sync().catch(message);
         await loadPlugins();
       } catch (e) {
@@ -1405,8 +1404,9 @@ export function App() {
   useEffect(() => {
     if (!prefs.ready) return;
     const themeId = prefs.settings.theme;
-    if (themeId === "builtin") {
-      applyTheme(baseTheme.current);
+    const colors = builtinThemeColors(themeId);
+    if (colors) {
+      applyTheme(colors);
       setThemeNames({});
       return;
     }
@@ -1470,6 +1470,10 @@ export function App() {
     const key = (e: KeyboardEvent) => {
       const element = e.target instanceof Element ? e.target : null;
       if (element?.closest(".obs-preferences")) return;
+      if (element?.closest("[data-context-menu]") &&
+          !e.altKey && !e.ctrlKey && !e.metaKey &&
+          ["Escape", "Tab", "ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Home", "End", "Enter", " "].includes(e.key))
+        return;
       if (
         e.key === "Escape" &&
         (workspaceDialog || newEntry || config || treeDialog || gallery)
@@ -1498,7 +1502,7 @@ export function App() {
           !confirm
         )
           return;
-        setMenu("");
+        setMenu(null);
         setPalette(false);
         setSnippetDialog(false);
         if (!saving) setConfirm(null);
@@ -1524,7 +1528,7 @@ export function App() {
         return;
       }
       if (
-        element?.closest(".tree,.workspace-roots,.obscure-context-menu") &&
+        element?.closest(".tree,.workspace-roots,[data-menu-kind=tree]") &&
         target.current
       ) {
         const item = target.current.entry,
@@ -1597,10 +1601,11 @@ export function App() {
         else if (
           k === "n" &&
           e.shiftKey &&
-          window.pywebview?.api.new_editor_window
+          (window.pywebview?.api.new_editor_window || window.pywebview?.api.new_window)
         )
           action = run(async () => {
-            await result(bridge().new_editor_window());
+            const api = bridge();
+            await result(api.new_editor_window ? api.new_editor_window() : api.new_window!());
           });
         else if (k === "tab" && orderedTabs.length > 1)
           action = () => {
@@ -1628,14 +1633,6 @@ export function App() {
       .querySelector('[aria-selected="true"]')
       ?.scrollIntoView({ block: "nearest", inline: "nearest" });
   }, [active, orderedTabs.map((t) => t.uid).join("|")]);
-  useEffect(() => {
-    if (!menu) return;
-    const off = (e: MouseEvent) => {
-      if (!(e.target as Element).closest(".menu-slot")) setMenu("");
-    };
-    window.addEventListener("click", off);
-    return () => window.removeEventListener("click", off);
-  }, [menu]);
   const confirmTab = tabs.find((t) => t.uid === confirm),
     snippets = plugins.flatMap((p) =>
       p.snippets.map((s) => ({ ...s, plugin: p.name })),
@@ -1652,39 +1649,27 @@ export function App() {
           <Glyph />
         </span>
         <nav className="menus" aria-label="Menu principal">
-          {Object.entries(menus).map(([name, items]) => (
+          {Object.keys(menus).map((name) => (
             <div className="menu-slot" key={name}>
               <button
-                className={menu === name ? "menu-on" : ""}
-                aria-expanded={menu === name}
-                onClick={() => setMenu(menu === name ? "" : name)}
+                className={menu?.name === name ? "menu-on" : ""}
+                aria-haspopup="menu"
+                aria-expanded={menu?.name === name}
+                onClick={(e) => {
+                  setTreeMenu(null);
+                  setTreeDialog(undefined);
+                  setMenu(menu?.name === name ? null : { name, anchor: e.currentTarget });
+                }}
+                onKeyDown={(e) => {
+                  if (e.key !== "ArrowDown") return;
+                  e.preventDefault();
+                  setTreeMenu(null);
+                  setTreeDialog(undefined);
+                  setMenu({ name, anchor: e.currentTarget });
+                }}
               >
                 {name}
               </button>
-              {menu === name && (
-                <div
-                  className={
-                    "dropdown " + (name === "Arquivo" ? "file-dropdown" : "")
-                  }
-                  role="menu"
-                >
-                  {items.map((c,i) => (
-                  <Fragment key={c.label}>
-                    {name==="Arquivo"&&[4,9,14,16].includes(i)&&<div className="context-menu-divider" role="separator"/>}
-                    <button
-                      key={c.label}
-                      disabled={c.disabled}
-                      title={c.why}
-                      onClick={run(c.run)}
-                      role="menuitem"
-                    >
-                      <span className="menu-command-label">{c.label}</span>
-                      {c.key&&<kbd>{c.key}</kbd>}
-                    </button>
-                  </Fragment>
-                  ))}
-                </div>
-              )}
             </div>
           ))}
         </nav>
@@ -1795,14 +1780,12 @@ export function App() {
                     setExpanded(new Set());
                     setCollapsedRoots(new Set(roots.map((r) => r.id)));
                   }}
-                  sectionsMenu={() =>
-                    setTreeDialog({
-                      x:
-                        shellBody.current?.getBoundingClientRect().left! +
-                        Math.min(sidebarWidth, 260),
-                      y: 91,
-                    })
-                  }
+                  sectionsMenu={(anchor) => {
+                    setMenu(null);
+                    setTreeMenu(null);
+                    setTreeDialog(treeDialog === anchor ? undefined : anchor);
+                  }}
+                  sectionsOpen={!!treeDialog}
                   canCreate={roots.length > 0}
                 />
               ) : (
@@ -2458,27 +2441,26 @@ export function App() {
           <Command size={12} />
         </button>
       </footer>
+      {menu && (
+        <ContextMenu key={menu.name} title={menu.name} kind="top"
+          position={{ anchor: menu.anchor }} actions={menus[menu.name]}
+          dismiss={() => setMenu(null)} />
+      )}
       {treeMenu && (
-        <ExplorerContext
-          title={"Ações de " + treeMenu.entry.name}
-          position={treeMenu}
-          actions={menuFor(treeMenu.entry, treeMenuRoot)}
-          dismiss={() => setTreeMenu(null)}
-        />
+        <ContextMenu key={treeMenu.entry.id + ":" + treeMenu.x + ":" + treeMenu.y}
+          title={"Ações de " + treeMenu.entry.name} kind="tree"
+          position={treeMenu} actions={menuFor(treeMenu.entry, treeMenuRoot)}
+          dismiss={() => setTreeMenu(null)} />
       )}
       {treeDialog && (
-        <ExplorerContext
-          title="Painéis do explorador"
-          position={treeDialog}
-          actions={(Object.keys(sections) as ExplorerSection[]).map(
-            (section) => ({
-              label:
-                (sectionSet.has(section) ? "☑ " : "☐ ") + sections[section],
-              run: () => requestSection(section),
-            }),
-          )}
-          dismiss={() => setTreeDialog(undefined)}
-        />
+        <ContextMenu title="Painéis do explorador" kind="overflow"
+          position={{ anchor: treeDialog }}
+          actions={(Object.keys(sections) as ExplorerSection[]).map((section) => ({
+            label: sections[section],
+            checked: sectionSet.has(section),
+            run: () => requestSection(section),
+          }))}
+          dismiss={() => setTreeDialog(undefined)} />
       )}
       {newEntry && (
         <CreateEntryDialog
@@ -2574,12 +2556,7 @@ export function App() {
             setPreferenceSection(null);
             enableSection("npm");
           }}
-          themes={plugins.flatMap((p) =>
-            Object.keys(p.themes).map((n) => ({
-              id: JSON.stringify([p.id, n]),
-              label: n + " · " + p.name,
-            })),
-          )}
+          themes={[...builtinThemes, ...importedThemeChoices]}
         />
       )}
       {mutation && (
@@ -2619,7 +2596,7 @@ export function App() {
               <kbd>Esc</kbd>
             </div>
             <div className="list-title">COMANDOS</div>
-            {[...fileMenu, ...commands.slice(6), ...extraCommands]
+            {paletteCommands
               .filter((c) =>
                 c.label
                   .toLocaleLowerCase()
