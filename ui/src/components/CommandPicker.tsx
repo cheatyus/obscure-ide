@@ -1,3 +1,4 @@
+import { useI18n } from "../i18n";
 import { ChevronUp, Search, X } from "lucide-react";
 import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import "./command-picker.css";
@@ -10,11 +11,12 @@ export type PickerCommand = {
 };
 
 export function PaletteTrigger({ shortcut, expanded, open }: {shortcut:string;expanded:boolean;open:()=>void}) {
+  const { t: tr } = useI18n();
   return <button type="button" className="command-button obscure-command-trigger"
-    aria-label="Paleta de comandos" aria-haspopup="dialog" aria-expanded={expanded}
-    onClick={open} title={"Paleta de comandos ("+shortcut+")"}>
+    aria-label={tr("Paleta de comandos")} aria-haspopup="dialog" aria-expanded={expanded}
+    onClick={open} title={tr("Paleta de comandos")+" ("+shortcut+")"}>
     <Search size={14} aria-hidden="true" />
-    <span>Buscar comando</span>
+    <span>{tr("Buscar comando")}</span>
     <Shortcut keys={shortcut} />
   </button>;
 }
@@ -28,13 +30,14 @@ function Shortcut({keys}: {keys:string}) {
 }
 
 const normalize = (text: string) => text.normalize("NFD").replace(/\p{Diacritic}/gu,"")
-  .toLocaleLowerCase("pt-BR").trim();
+  .toLowerCase().trim();
 
 export function CommandPicker({ commands, close, run }: {
   commands: readonly PickerCommand[];
   close: () => void;
   run: (command: PickerCommand) => void;
 }) {
+  const { t: tr } = useI18n();
   const dialog = useRef<HTMLDialogElement>(null);
   const search = useRef<HTMLInputElement>(null);
   const list = useRef<HTMLDivElement>(null);
@@ -73,7 +76,7 @@ export function CommandPicker({ commands, close, run }: {
     }
   }
 
-  return <dialog ref={dialog} className="palette obscure-command-dialog" aria-label="Paleta de comandos"
+  return <dialog ref={dialog} className="palette obscure-command-dialog" aria-label={tr("Paleta de comandos")}
     onKeyDown={navigate} onCancel={event=>{event.preventDefault();close()}}
     onClick={event=>{
       if(event.target!==dialog.current)return;
@@ -82,12 +85,12 @@ export function CommandPicker({ commands, close, run }: {
     }}>
     <div className="palette-input">
       <Search size={16} aria-hidden="true" />
-      <input ref={search} value={query} aria-label="Buscar um comando" placeholder="Buscar um comando…"
+      <input ref={search} value={query} aria-label={tr("Buscar um comando")} placeholder={tr("Buscar um comando…")}
         autoComplete="off" spellCheck={false} onChange={event=>{setQuery(event.target.value);setHighlight(null)}} />
-      <button type="button" title="Fechar (Esc)" aria-label="Fechar paleta" onClick={close}><X size={15} /></button>
+      <button type="button" title={tr("Fechar (Esc)")} aria-label={tr("Fechar paleta")} onClick={close}><X size={15} /></button>
     </div>
-    <div ref={list} className="obscure-command-results" aria-label="Comandos">
-      {!matches.length && <p role="status">Nenhum comando encontrado.</p>}
+    <div ref={list} className="obscure-command-results" aria-label={tr("Comandos")}>
+      {!matches.length && <p role="status">{tr("Nenhum comando encontrado.")}</p>}
       {matches.map((command,i)=><button type="button" key={command.label+"-"+i} className="command-item"
         disabled={command.disabled} data-command-index={i} data-command-highlight={highlight===i||undefined}
         onClick={()=>run(command)}>

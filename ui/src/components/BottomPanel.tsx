@@ -1,3 +1,4 @@
+import { useI18n } from "../i18n";
 import { useEffect, useId, useRef, useState } from "react";
 import type { KeyboardEvent, PointerEvent, ReactNode } from "react";
 import {
@@ -5,7 +6,7 @@ import {
   ChevronRight, CircleHelp, Filter, Maximize2, Minimize2, PanelBottom, Pause, Play, Plug2,
   Search, Square, Trash2, X, Terminal as TerminalIcon,
 } from "lucide-react";
-import { useWorkbenchSessions } from "../workbenchSessions";
+import { shellDisplayName, useWorkbenchSessions } from "../workbenchSessions";
 import type { LocalDebugAction, SessionTools, WorkbenchSession } from "../workbenchSessions";
 import { WorkbenchPicker } from "./WorkbenchPicker";
 import { TerminalLog } from "./TerminalLog";
@@ -63,6 +64,7 @@ function PanelDivider({ height, min, max, setHeight }: {
   max: number;
   setHeight: (n: number) => void;
 }) {
+  const { t } = useI18n();
   const drag = useRef<{ id: number; y: number; h: number } | null>(null);
   const [held, setHeld] = useState(false);
   const set = (n: number) => setHeight(Math.max(min, Math.min(max, Math.round(n))));
@@ -93,10 +95,10 @@ function PanelDivider({ height, min, max, setHeight }: {
     event.preventDefault();
   }
   return <div
-    role="separator" tabIndex={0} aria-label="Altura do painel inferior"
+    role="separator" tabIndex={0} aria-label={t("Altura do painel inferior")}
     aria-orientation="horizontal" aria-valuemin={min} aria-valuemax={max}
-    aria-valuenow={height} aria-valuetext={height + " pixels"}
-    title="Arraste para ajustar a altura" className="wb-divider" data-dragging={held || undefined}
+    aria-valuenow={height} aria-valuetext={t("{height} pixels", { height })}
+    title={t("Arraste para ajustar a altura")} className="wb-divider" data-dragging={held || undefined}
     onPointerDown={start} onPointerMove={move} onPointerUp={stop}
     onLostPointerCapture={stop} onPointerCancel={stop} onKeyDown={key}
   />;
@@ -110,32 +112,35 @@ function SessionChooser({ options, id, onSelect }: {
   id: string;
   onSelect: (v: string) => void;
 }) {
+  const { t } = useI18n();
   if (!options.length) return null;
-  return <WorkbenchPicker label="Selecionar sessão" value={id} onChange={onSelect}
+  return <WorkbenchPicker label={t("Selecionar sessão")} value={id} onChange={onSelect}
     icon={<TerminalIcon size={13} aria-hidden="true" />} className="wb-session-picker"
     options={options.map((session, index) => ({
       value: session.id,
-      label: (index + 1) + ". " + session.label,
-      detail: session.running ? undefined : "Encerrada",
+      label: (index + 1) + ". " + shellDisplayName(session.profile, session.label, t),
+      detail: session.running ? undefined : t("Encerrada"),
     }))} />;
 }
 function SessionStatus({ session }: { session: WorkbenchSession }) {
+  const { t } = useI18n();
   return <span className="wb-session-status" title={session.folder || undefined}>
     <span data-running={session.running || undefined} aria-hidden="true" />
-    {session.running ? "Em execução" : session.draining ? "Coletando saída final" : session.exitCode !== null ? "Encerrada · " + session.exitCode : "Encerrada"}
+    {session.running ? t("Em execução") : session.draining ? t("Coletando saída final") : session.exitCode !== null ? t("Encerrada · {code}", { code: session.exitCode }) : t("Encerrada")}
   </span>;
 }
 function SessionToolsBar({ session, shell }: { session: WorkbenchSession; shell: SessionTools }) {
+  const { t } = useI18n();
   return <>
     <SessionStatus session={session} />
-    {session.running ? <button type="button" className="wb-icon-button" aria-label="Encerrar sessão"
-      title="Encerrar sessão" disabled={!!shell.pending} onClick={() => void shell.stop(session)}>
+    {session.running ? <button type="button" className="wb-icon-button" aria-label={t("Encerrar sessão")}
+      title={t("Encerrar sessão")} disabled={!!shell.pending} onClick={() => void shell.stop(session)}>
       <Square size={14} />
-    </button> : <button type="button" className="wb-icon-button" aria-label="Remover sessão encerrada"
-      title="Remover da lista" disabled={session.draining} onClick={() => shell.remove(session.id)}>
+    </button> : <button type="button" className="wb-icon-button" aria-label={t("Remover sessão encerrada")}
+      title={t("Remover da lista")} disabled={session.draining} onClick={() => shell.remove(session.id)}>
       <X size={15} />
     </button>}
-    <button type="button" aria-label="Limpar saída da sessão" title="Limpar saída da sessão" className="wb-icon-button"
+    <button type="button" aria-label={t("Limpar saída da sessão")} title={t("Limpar saída da sessão")} className="wb-icon-button"
       disabled={!session.logs.length && !session.clipped} onClick={() => shell.clearLog(session.id)}>
       <Trash2 size={14} />
     </button>
@@ -148,6 +153,7 @@ function ProblemsPane({ diagnostics, busy, fileLabel, onJump }: {
   fileLabel?: string;
   onJump?: (line: number, column: number) => void;
 }) {
+  const { t } = useI18n();
   const [query, filter] = useState("");
   const [extension, setExtension] = useState("");
   const [levels, setLevels] = useState({ error:true, warning:true, info:true });
@@ -164,25 +170,25 @@ function ProblemsPane({ diagnostics, busy, fileLabel, onJump }: {
     else groups.set(label,[item]);
   }
   const controls = [
-    ["error","Mostrar erros"],["warning","Mostrar avisos"],["info","Mostrar informações"],
+    ["error",t("Mostrar erros")],["warning",t("Mostrar avisos")],["info",t("Mostrar informações")],
   ] as const;
   return <>
     <div className="wb-toolbar wb-problems-toolbar">
       <Search size={13} aria-hidden="true"/>
-      <input type="search" className="wb-field" aria-label="Filtro de problemas"
-        placeholder="Filtrar problemas" value={query} onChange={e=>filter(e.target.value)}/>
-      <input type="search" className="wb-field wb-ext-filter" aria-label="Filtrar por extensão"
+      <input type="search" className="wb-field" aria-label={t("Filtro de problemas")}
+        placeholder={t("Filtrar problemas")} value={query} onChange={e=>filter(e.target.value)}/>
+      <input type="search" className="wb-field wb-ext-filter" aria-label={t("Filtrar por extensão")}
         placeholder=".ts, .json" value={extension} onChange={e=>setExtension(e.target.value)}/>
       {controls.map(([level,label])=><button type="button" className="wb-icon-button wb-filter-level"
         key={level} title={label} aria-label={label} aria-pressed={levels[level]} data-level={level}
         onClick={()=>setLevels(previous=>({...previous,[level]:!previous[level]}))}><AlertCircle size={14}/></button>)}
     </div>
-    {!fileLabel ? <Empty icon={<CircleHelp size={20} />}><strong>Nenhum arquivo ativo</strong><p>Abra um arquivo para ver os diagnósticos disponíveis.</p></Empty>
-      : busy ? <Empty icon={<Activity size={20} />}><strong>Analisando {fileLabel}…</strong></Empty>
-      : !diagnostics ? <Empty icon={<CircleHelp size={20} />}><strong>Sem analisador para este arquivo</strong></Empty>
-      : !diagnostics.length ? <Empty icon={<Activity size={21} />}><strong>Nenhum erro de sintaxe encontrado</strong><p>{fileLabel}</p></Empty>
-      : !groups.size ? <Empty icon={<Filter size={20} />}><strong>Nenhum problema corresponde aos filtros</strong><p>Os filtros se aplicam aos diagnósticos disponíveis do editor.</p></Empty>
-      : <ul className="wb-items" aria-label="Lista de problemas">
+    {!fileLabel ? <Empty icon={<CircleHelp size={20} />}><strong>{t("Nenhum arquivo ativo")}</strong><p>{t("Abra um arquivo para ver os diagnósticos disponíveis.")}</p></Empty>
+      : busy ? <Empty icon={<Activity size={20} />}><strong>{t("Analisando {file}…", { file: fileLabel })}</strong></Empty>
+      : !diagnostics ? <Empty icon={<CircleHelp size={20} />}><strong>{t("Sem analisador para este arquivo")}</strong></Empty>
+      : !diagnostics.length ? <Empty icon={<Activity size={21} />}><strong>{t("Nenhum erro de sintaxe encontrado")}</strong><p>{fileLabel}</p></Empty>
+      : !groups.size ? <Empty icon={<Filter size={20} />}><strong>{t("Nenhum problema corresponde aos filtros")}</strong><p>{t("Os filtros se aplicam aos diagnósticos disponíveis do editor.")}</p></Empty>
+      : <ul className="wb-items" aria-label={t("Lista de problemas")}>
         {[...groups].map(([label,rows])=><li key={label}>
           <button type="button" className="wb-problem-group" aria-expanded={!collapsed.has(label)} onClick={()=>setCollapsed(old=>{
             const next=new Set(old); if(next.has(label))next.delete(label);else next.add(label);return next;
@@ -191,7 +197,7 @@ function ProblemsPane({ diagnostics, busy, fileLabel, onJump }: {
             const value=<>
               <AlertCircle size={15} data-level={diagnostic.severity}/>
               <span className="wb-item-body">{diagnostic.message}
-                <small>Linha {diagnostic.line}, coluna {diagnostic.column}{diagnostic.source?" · "+diagnostic.source:""}</small>
+                <small>{t("Linha {line}, coluna {column}", { line: diagnostic.line, column: diagnostic.column })}{diagnostic.source?" · "+diagnostic.source:""}</small>
               </span>
             </>;
             return <li key={index}>{onJump
@@ -204,34 +210,35 @@ function ProblemsPane({ diagnostics, busy, fileLabel, onJump }: {
 }
 
 function OutputPane({ shell }: { shell: SessionTools }) {
+  const { t, locale } = useI18n();
   const [filter, setFilter] = useState("all");
   const [query, setQuery] = useState("");
   const values = shell.events.filter(event => (filter === "all" || event.channel === filter)
     && (!query.trim() || event.text.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase())));
   return <>
     <div className="wb-toolbar">
-      <WorkbenchPicker label="Filtrar saída" value={filter} onChange={setFilter}
+      <WorkbenchPicker label={t("Filtrar saída")} value={filter} onChange={setFilter}
         icon={<Activity size={13} aria-hidden="true" />} className="wb-filter-picker"
         options={[
-          { value: "all", label: "Todos os registros" },
-          { value: "terminal", label: "Terminal" },
-          { value: "debug", label: "Depuração" },
+          { value: "all", label: t("Todos os registros") },
+          { value: "terminal", label: t("Terminal") },
+          { value: "debug", label: t("Depuração") },
           { value: "application", label: "Obscure" },
         ]} />
-      <input type="search" className="wb-field" aria-label="Buscar nos registros" placeholder="Buscar nos registros"
+      <input type="search" className="wb-field" aria-label={t("Buscar nos registros")} placeholder={t("Buscar nos registros")}
         value={query} onChange={event=>setQuery(event.target.value)} />
       <span className="wb-spacer" />
       <button type="button" className="wb-action" disabled={!shell.events.length} onClick={shell.clearEvents}>
-        <Trash2 size={14} /> Limpar registros
+        <Trash2 size={14} /> {t("Limpar registros")}
       </button>
     </div>
-    {values.length ? <ul className="wb-items wb-events" aria-label="Registros da sessão">
+    {values.length ? <ul className="wb-items wb-events" aria-label={t("Registros da sessão")}>
       {values.map(event => <li key={event.id} className="wb-row" data-level={event.kind}>
-        <time dateTime={new Date(event.time).toISOString()}>{new Date(event.time).toLocaleTimeString("pt-BR")}</time>
-        <span>{event.channel === "debug" ? "Depuração" : event.channel === "terminal" ? "Terminal" : "Obscure"}</span>
+        <time dateTime={new Date(event.time).toISOString()}>{new Date(event.time).toLocaleTimeString(locale)}</time>
+        <span>{event.channel === "debug" ? t("Depuração") : event.channel === "terminal" ? t("Terminal") : "Obscure"}</span>
         <span className="wb-item-body">{event.text}</span>
       </li>)}
-    </ul> : <Empty icon={<Activity size={20} />}><strong>Nenhum registro neste canal</strong><p>As atividades do painel aparecem aqui durante a sessão do editor.</p></Empty>}
+    </ul> : <Empty icon={<Activity size={20} />}><strong>{t("Nenhum registro neste canal")}</strong><p>{t("As atividades do painel aparecem aqui durante a sessão do editor.")}</p></Empty>}
   </>;
 }
 
@@ -250,6 +257,7 @@ function DebugPane({ shell, file, ready, selected, select }: {
   selected: string;
   select: (id: string) => void;
 }) {
+  const { t } = useI18n();
   const list = shell.sessions.filter(session => session.kind === "debug");
   const session = list.find(s => s.id === selected) || list.at(-1);
   const state = session?.debugState;
@@ -265,44 +273,45 @@ function DebugPane({ shell, file, ready, selected, select }: {
   return <>
     <div className="wb-toolbar">
       <button type="button" className="wb-action" disabled={!file || !available || !ready || !!shell.pending}
-        title="Confirmar e executar o JavaScript ativo" onClick={() => void start()}>
-        <Bug size={14} /> Iniciar arquivo JS
+        title={t("Confirmar e executar o JavaScript ativo")} onClick={() => void start()}>
+        <Bug size={14} /> {t("Iniciar arquivo JS")}
       </button>
       <span className="wb-spacer" />
       <SessionChooser options={list} id={session?.id ?? ""} onSelect={select} />
       {session && <SessionToolsBar session={session} shell={shell} />}
     </div>
     {session ? <>
-      {session.running && controls && <div className="wb-toolbar wb-debug-controls" role="group" aria-label="Controles de execução">
+      {session.running && controls && <div className="wb-toolbar wb-debug-controls" role="group" aria-label={t("Controles de execução")}>
         {DEBUG_ACTIONS.map(({ name, label, icon: Icon, needsPaused }) => <button
-          type="button" className="wb-icon-button" key={name} title={label} aria-label={label}
+          type="button" className="wb-icon-button" key={name} title={t(label)} aria-label={t(label)}
           disabled={!!shell.pending || !state?.connected || state.paused !== needsPaused}
           onClick={() => void shell.debugAction(session.id, name)}>
           <Icon size={15} />
         </button>)}
         <span className="wb-debug-status">
-          {state?.connected ? state.paused ? "Pausado" : "Executando" : "Conectando ao depurador…"}
+          {state?.connected ? state.paused ? t("Pausado") : t("Executando") : t("Conectando ao depurador…")}
           {state?.paused && fileName && " · " + fileName + (state.line ? ":" + state.line : "")}
         </span>
       </div>}
       <TerminalLog session={session} />
     </> : <Empty icon={<Bug size={20} />}>
-      <strong>Nenhuma sessão de depuração</strong>
-      <p>{!available ? "O Node.js com suporte à depuração não está disponível neste ambiente."
-        : !file ? "Abra e salve um arquivo JavaScript para iniciar uma sessão com Node Inspector."
-        : "Veja a saída e controle a execução: pausar, continuar ou avançar passo a passo. Ainda não há pontos de interrupção no editor."}</p>
+      <strong>{t("Nenhuma sessão de depuração")}</strong>
+      <p>{!available ? t("O Node.js com suporte à depuração não está disponível neste ambiente.")
+        : !file ? t("Abra e salve um arquivo JavaScript para iniciar uma sessão com Node Inspector.")
+        : t("Veja a saída e controle a execução: pausar, continuar ou avançar passo a passo. Ainda não há pontos de interrupção no editor.")}</p>
     </Empty>}
   </>;
 }
 
 function PortsPane({ sessions }: {sessions: readonly WorkbenchSession[]}) {
+  const { t } = useI18n();
   const ports = sessions.flatMap(session => session.ports.filter(p =>
     ["127.0.0.1", "::1", "localhost", "0.0.0.0", "::"].includes(p.host)
     && Number.isInteger(p.port) && p.port > 0 && p.port <= 65535,
-  ).map(p => ({ ...p, name: session.label, id: session.id })));
+  ).map(p => ({ ...p, name: shellDisplayName(session.profile, session.label, t), id: session.id })));
   return ports.length ? <div className="wb-table-scroll">
     <table className="wb-ports">
-      <thead><tr><th>Endereço</th><th>Sessão</th><th>Tipo</th></tr></thead>
+      <thead><tr><th>{t("Endereço")}</th><th>{t("Sessão")}</th><th>{t("Tipo")}</th></tr></thead>
       <tbody>{ports.map((port, index) => <tr key={port.id + ":" + port.host + ":" + port.port + ":" + index}>
         <td><code>{port.host.includes(":") ? "[" + port.host + "]" : port.host}:{port.port}</code></td>
         <td>{port.name}</td>
@@ -310,8 +319,8 @@ function PortsPane({ sessions }: {sessions: readonly WorkbenchSession[]}) {
       </tr>)}</tbody>
     </table>
   </div> : <Empty icon={<Plug2 size={20} />}>
-    <strong>Nenhuma porta informada por uma sessão</strong>
-    <p>Este painel mostra apenas as portas registradas pelos processos iniciados aqui.</p>
+    <strong>{t("Nenhuma porta informada por uma sessão")}</strong>
+    <p>{t("Este painel mostra apenas as portas registradas pelos processos iniciados aqui.")}</p>
   </Empty>;
 }
 
@@ -322,6 +331,7 @@ export function BottomPanel({
   workingFolders = [], defaultProfile, onSetDefaultProfile, onOpenInEditor,
   dockedInEditor, onOpenNewWindow, launchRequest,
 }: Props) {
+  const { t } = useI18n();
   const [height, setHeight] = useState(195);
   const [viewportLimit, setViewportLimit] = useState(viewportHeightLimit);
   useEffect(() => {
@@ -364,34 +374,34 @@ export function BottomPanel({
     onTab(TABS[next][0]);
     tabs.current?.querySelectorAll("button")[next]?.focus();
   }
-  return <section aria-label="Painel inferior" className="workbench-bottom" hidden={!open}
+  return <section aria-label={t("Painel inferior")} className="workbench-bottom" hidden={!open}
     style={{ height: dockedInEditor ? "100%" : actualHeight }}>
     {open && <>
       {fill ? <div aria-hidden="true"/> : <PanelDivider height={actualHeight} min={min} max={max} setHeight={setHeight} />}
       <header className="wb-head">
-        <div className="wb-tabs" role="tablist" ref={tabs} onKeyDown={navigate} aria-label="Ferramentas do painel">
+        <div className="wb-tabs" role="tablist" ref={tabs} onKeyDown={navigate} aria-label={t("Ferramentas do painel")}>
           {TABS.map(([key, label]) => {
             const count = key === "problems" ? diagnosticCount : key === "ports" ? portCount
               : key === "terminal" ? runningCount : 0;
             return <button type="button" role="tab" key={key} id={id + "-tab-" + key}
               tabIndex={key === active ? 0 : -1} aria-selected={key === active}
               aria-controls={id + "-body"} onClick={() => onTab(key)}>
-              {label}{!!count && <span className="wb-count" aria-label={String(count)}>{count}</span>}
+              {t(label)}{!!count && <span className="wb-count" aria-label={String(count)}>{count}</span>}
             </button>;
           })}
         </div>
         {onToggleMaximized && <button type="button" className="wb-icon-button"
-          title={maximized?"Restaurar painel":"Maximizar painel"} aria-label={maximized?"Restaurar painel":"Maximizar painel"}
+          title={maximized?t("Restaurar painel"):t("Maximizar painel")} aria-label={maximized?t("Restaurar painel"):t("Maximizar painel")}
           onClick={onToggleMaximized}>{maximized?<Minimize2 size={14}/>:<Maximize2 size={14}/>}</button>}
-        {dockedInEditor && onOpenInEditor && <button type="button" className="wb-icon-button" title="Mover para o painel"
-          aria-label="Mover para o painel" onClick={onOpenInEditor}><PanelBottom size={14}/></button>}
-        <button type="button" className="wb-icon-button wb-close-panel" title="Ocultar painel inferior"
-          aria-label="Ocultar painel inferior" onClick={onToggle}><X size={16} /></button>
+        {dockedInEditor && onOpenInEditor && <button type="button" className="wb-icon-button" title={t("Mover para o painel")}
+          aria-label={t("Mover para o painel")} onClick={onOpenInEditor}><PanelBottom size={14}/></button>}
+        <button type="button" className="wb-icon-button wb-close-panel" title={t("Ocultar painel inferior")}
+          aria-label={t("Ocultar painel inferior")} onClick={onToggle}><X size={16} /></button>
       </header>
       <div className="wb-content" id={id + "-body"} role="tabpanel" aria-labelledby={id + "-tab-" + active}>
         {shell.error && <div className="wb-error" role="alert">
           <span>{shell.error}</span>
-          <button type="button" className="wb-icon-button" aria-label="Dispensar mensagem" onClick={shell.dismissError}><X size={14} /></button>
+          <button type="button" className="wb-icon-button" aria-label={t("Dispensar mensagem")} onClick={shell.dismissError}><X size={14} /></button>
         </div>}
         {active === "terminal" && <TerminalPane shell={shell} folderId={folderId} ready={ready}
           selected={terminalSelected} select={setTerminalSelected} memory={memory}

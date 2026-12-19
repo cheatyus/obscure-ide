@@ -14,6 +14,7 @@ import subprocess
 import threading
 import time
 
+from host_locale import LocalizedValueError
 from preview import open_regular_readonly
 from workspace import linklike
 
@@ -642,7 +643,7 @@ class LocalSessions:
             if self._closed:
                 raise RuntimeError("O editor está fechando.")
             if sum(s.process.poll() is None for s in self._sessions.values()) >= MAX_RUNNING:
-                raise ValueError(f"Há {MAX_RUNNING} sessões ativas. Encerre uma antes de continuar.")
+                raise LocalizedValueError("Há {count} sessões ativas. Encerre uma antes de continuar.", count=MAX_RUNNING)
             while len(self._sessions) >= MAX_RETAINED:
                 expired = next((key for key, s in self._sessions.items() if s.process.poll() is not None), None)
                 if expired is None:

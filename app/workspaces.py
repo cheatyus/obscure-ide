@@ -5,6 +5,7 @@ from contextlib import suppress
 import hashlib
 import json
 from pathlib import Path
+from host_locale import LocalizedValueError, confirm, for_dialog
 import os
 import secrets
 import tempfile
@@ -84,7 +85,7 @@ def sanitize_settings(settings):
         ):
             pass
         else:
-            raise ValueError(f"Configuração não suportada: {key!s}. O workspace não aceita tarefas ou scripts.")
+            raise LocalizedValueError("Configuração não suportada: {key}. O workspace não aceita tarefas ou scripts.", key=str(key))
         result[key] = value
     return result
 
@@ -187,11 +188,11 @@ class Workspaces:
             return picker()
         source = self.dialogs.window
         return source.create_file_dialog(self.dialogs.webview.FileDialog.OPEN,
-                                         file_types=("Workspace Obscure (*.obscure-workspace)",)) or ()
+                                         file_types=(for_dialog(self.dialogs, "Workspace Obscure") + " (*.obscure-workspace)",)) or ()
 
     def approve_import(self, roots):
         visible = "\n".join(str(path) for path in roots)
-        return self.dialogs.confirm("Abrir workspace", "Autorizar esta sessão a trabalhar nestas pastas?\n\n" + visible)
+        return confirm(self.dialogs, "Abrir workspace", "Autorizar esta sessão a trabalhar nestas pastas?", suffix="\n\n" + visible)
 
     def save_as(self, name, roots):
         if not roots:

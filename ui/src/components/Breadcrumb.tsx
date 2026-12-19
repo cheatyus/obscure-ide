@@ -1,3 +1,4 @@
+import { useI18n } from "../i18n";
 import { ChevronRight, Folder } from "lucide-react";
 import type { Entry } from "../bridge";
 import type { Trail } from "../navigation";
@@ -10,15 +11,16 @@ export function Breadcrumb({
   trail: Trail;
   reveal: (dir: Entry) => void;
 }) {
+  const { t: tr } = useI18n();
   const { root, parents, current } = trail;
   const dirs = [...(root ? [root] : []), ...parents];
   return (
-    <nav className="breadcrumb-trail" aria-label="Caminho do arquivo">
+    <nav className="breadcrumb-trail" aria-label={tr("Caminho do arquivo")}>
       {dirs.map((dir, i) => (
         <span key={dir.id} className="crumb-segment">
           {i > 0 && <ChevronRight size={12} />}
           <button
-            title={"Revelar pasta " + dir.name}
+            title={tr("Revelar pasta {name}", {name:dir.name})}
             onClick={() =>
               reveal({ ...dir, ancestors: dirs.slice(root ? 1 : 0, i) })
             }

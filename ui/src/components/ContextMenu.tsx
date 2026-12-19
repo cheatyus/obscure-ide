@@ -26,6 +26,7 @@ const GAP = 6, FLYOUT_GAP = 3;
 const OPEN_DELAY = 135, TRAVERSE_GRACE = 280;
 type Branch = { index: number; label: string; trigger: HTMLButtonElement };
 type FocusRequest = { depth: number; trigger?: HTMLButtonElement };
+const identity = (label: string) => label;
 const ROW_SELECTOR = "button[data-menu-row]:not(:disabled)";
 
 function iconFor(label: string): LucideIcon {
@@ -50,8 +51,9 @@ function iconFor(label: string): LucideIcon {
   return ListTree;
 }
 
-export function ContextMenu({ title, position, actions, dismiss, kind }: {
+export function ContextMenu({ title, position, actions, dismiss, kind, translateLabels = identity }: {
   title: string;
+  translateLabels?: (label:string)=>string;
   position: ContextPosition;
   actions: readonly MenuAction[];
   dismiss: () => void;
@@ -78,7 +80,7 @@ export function ContextMenu({ title, position, actions, dismiss, kind }: {
     const parent = levels.at(-1)!;
     const item = parent.actions[branch.index];
     if (!item?.children || item.disabled || item.label !== branch.label) break;
-    levels.push({ actions: item.children, label: parent.label + " · " + item.label,
+    levels.push({ actions: item.children, label: parent.label + " · " + translateLabels(item.label),
       key: parent.key + ":" + branch.index + ":" + branch.label, branch });
   }
 
@@ -316,16 +318,16 @@ export function ContextMenu({ title, position, actions, dismiss, kind }: {
         onPointerEnter={event => { if (event.pointerType === "mouse") clearTimers(); }}
         onPointerLeave={pointerLeave}>
         {groups.map(({group, rows}, sectionIndex) => (
-          <div role="group" key={sectionIndex} aria-label={group || undefined}>
+          <div role="group" key={sectionIndex} aria-label={group ? translateLabels(group) : undefined}>
             {sectionIndex > 0 && <div className="context-menu-divider" role="separator" />}
             {rows.map(({item, index}) => {
               const Icon = item.icon ?? iconFor(item.label);
-              const name = item.label;
+              const name = translateLabels(item.label);
               const hasKids = !!item.children?.length;
               const expanded = levels[depth + 1]?.branch?.index === index;
               return <button key={item.label + ":" + index} type="button" data-menu-row data-menu-index={index}
                 className={item.danger ? "context-menu-row is-destructive" : "context-menu-row"}
-                title={item.title || name} aria-label={name}
+                title={item.title ? translateLabels(item.title) : name} aria-label={name}
                 role={item.checked === undefined ? "menuitem" : "menuitemcheckbox"} aria-checked={item.checked}
                 aria-haspopup={hasKids ? "menu" : undefined}
                 aria-expanded={hasKids ? expanded : undefined}

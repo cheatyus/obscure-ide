@@ -1,3 +1,4 @@
+import { useI18n } from "../i18n";
 import { useEffect, useState } from "react";
 import { FileImage, Hash } from "lucide-react";
 import { bridge, result, type ImageRead } from "../bridge";
@@ -12,6 +13,7 @@ function ImageViewer({
   name: string;
   showHex: () => void;
 }) {
+  const { t } = useI18n();
   const [image, setImage] = useState<ImageRead | null>(null);
   const [error, setError] = useState("");
   useEffect(() => {
@@ -21,7 +23,7 @@ function ImageViewer({
     void result(bridge().read_image(id))
       .then((x) => {
         if (x.mime !== "image/png")
-          throw Error("Tipo de imagem não suportado.");
+          throw Error(t("Tipo de imagem não suportado."));
         if (alive) setImage(x);
       })
       .catch((e) => {
@@ -32,13 +34,13 @@ function ImageViewer({
     };
   }, [id]);
   return (
-    <section className="binary-view" aria-label="Visualizador de imagem">
+    <section className="binary-view" aria-label={t("Visualizador de imagem")}>
       <header className="binary-head">
-        <FileImage size={15} /> <strong>Imagem PNG</strong>
-        <span className="read-only">Somente leitura</span>
+        <FileImage size={15} /> <strong>{t("Imagem PNG")}</strong>
+        <span className="read-only">{t("Somente leitura")}</span>
         <span className="flex-1" />
         <button className="secondary sm" onClick={showHex}>
-          <Hash size={13} /> Ver hex
+          <Hash size={13} /> {t("Ver hex")}
         </button>
       </header>
       {error ? (
@@ -51,7 +53,7 @@ function ImageViewer({
             alt={name}
             src={"data:image/png;base64," + image.base64}
             onError={() =>
-              setError("Não foi possível decodificar a imagem PNG.")
+              setError(t("Não foi possível decodificar a imagem PNG."))
             }
           />
           <p>
@@ -59,7 +61,7 @@ function ImageViewer({
           </p>
         </div>
       ) : (
-        <p className="binary-message">Carregando…</p>
+        <p className="binary-message">{t("Carregando…")}</p>
       )}
     </section>
   );

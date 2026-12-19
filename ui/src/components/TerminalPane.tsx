@@ -1,3 +1,4 @@
+import { useI18n } from "../i18n";
 import { useEffect, useReducer, useRef, useState } from "react";
 import type { CSSProperties, FormEvent, KeyboardEvent, MouseEvent } from "react";
 import {
@@ -8,7 +9,7 @@ import {
 import { ContextMenu, type ContextPosition, type MenuAction } from "./ContextMenu";
 import { WorkbenchPicker } from "./WorkbenchPicker";
 import { TerminalLog } from "./TerminalLog";
-import type { SessionTools, WorkbenchSession } from "../workbenchSessions";
+import { shellDisplayName, type SessionTools, type WorkbenchSession } from "../workbenchSessions";
 
 type FolderChoice = { id: string; name: string };
 type CommandHistory = { items: string[]; index: number; draft: string };
@@ -48,6 +49,7 @@ export function TerminalPane({
   onOpenInEditor, dockedInEditor, onOpenNewWindow, onOpenTerminalSettings, activeFile,
   getSelectedText, workingFolders, launchDebug,
 }: Props) {
+  const { t } = useI18n();
   const api = window.pywebview?.api;
   const sessions = shell.sessions.filter(session => session.kind !== "debug");
   const current = sessions.find(s => s.id === selected) ?? sessions.at(-1);
@@ -64,7 +66,7 @@ export function TerminalPane({
   const actionsAnchor = useRef<HTMLButtonElement>(null);
   const command = useRef<HTMLInputElement>(null);
   const isInteractive = (s?: WorkbenchSession) => !!s?.running && !["run", "task"].includes(s.kind);
-  const displayName = (s: WorkbenchSession) => memory.meta.get(s.id)?.name ?? s.label;
+  const displayName = (s: WorkbenchSession) => memory.meta.get(s.id)?.name ?? shellDisplayName(s.profile, s.label, t);
   const splitSessions = memory.split?.map(id => sessions.find(s => s.id === id)).filter((s):s is WorkbenchSession => !!s) ?? [];
   const split = splitSessions.length === 2 && splitSessions.some(s => s.id === current?.id);
   const rendered = split ? splitSessions : current ? [current] : [];
@@ -150,7 +152,7 @@ export function TerminalPane({
     if (!current || !isInteractive(current)) return;
     const text = getSelectedText?.();
     if (!text?.trim() || /[\x00-\x1f\x7f]/.test(text) || new TextEncoder().encode(text).length > 4096) {
-      setFeedback("Selecione uma única linha de comando válida no editor.");
+      setFeedback(t("Selecione uma única linha de comando válida no editor."));
       return;
     }
     // The native bridge displays the selected command and confirms before sending.
@@ -158,78 +160,81 @@ export function TerminalPane({
   }
 
   const busy = !ready || !!shell.pending;
-  const describe = (p: typeof shell.profiles[number]) => p.available ? p.label : p.label + " · indisponível";
+  const describe = (p: typeof shell.profiles[number]) => {
+    const profile = shellDisplayName(p.id, p.label, t);
+    return p.available ? profile : t("{profile} · indisponível", { profile });
+  };
   const startup = shell.profiles.map((p):MenuAction => ({
-    label: describe(p), icon: Terminal, group: "Perfil", disabled: busy || !p.available,
+    label: describe(p), icon: Terminal, group: t("Perfil"), disabled: busy || !p.available,
     run: () => void start(p.id),
   }));
   const launch: MenuAction[] = [
     ...startup,
-    {label:"JavaScript Debug",group:"Perfil",icon:Bug,disabled:busy||!launchDebug,run:()=>launchDebug?.()},
+    {label:t("JavaScript Debug"),group:t("Perfil"),icon:Bug,disabled:busy||!launchDebug,run:()=>launchDebug?.()},
     {
-      label:"Dividir terminal",icon:Columns2,group:"Sessão",disabled:busy || !current || !available,
+      label:t("Dividir terminal"),icon:Columns2,group:t("Sessão"),disabled:busy || !current || !available,
       children:shell.profiles.map(p=>({label:describe(p),icon:Terminal,disabled:!p.available,run:()=>void start(p.id,folderId,true)})),
     },
     ...(onSetDefaultProfile ? [{
-      label:"Definir perfil padrão",icon:Settings2,group:"Sessão",disabled:busy || !available,
+      label:t("Definir perfil padrão"),icon:Settings2,group:t("Sessão"),disabled:busy || !available,
       children:shell.profiles.map(p=>({label:describe(p),disabled:!p.available,checked:p.id === available?.id,run:()=>onSetDefaultProfile(p.id)})),
     }] : []),
     ...(onOpenNewWindow ? [{
-      label:"Nova janela de terminal",icon:SquareArrowOutUpRight,group:"Sessão",disabled:busy || !available,
+      label:t("Nova janela de terminal"),icon:SquareArrowOutUpRight,group:t("Sessão"),disabled:busy || !available,
       children:shell.profiles.map(p=>({label:describe(p),icon:Terminal,disabled:!p.available,run:()=>onOpenNewWindow(p.id,folderId)})),
     }] : []),
-    {label:"Atualizar perfis",icon:RefreshCw,group:"Perfis",disabled:busy || shell.profilesStatus==="loading",run:()=>void shell.refresh()},
+    {label:t("Atualizar perfis"),icon:RefreshCw,group:t("Perfis"),disabled:busy || shell.profilesStatus==="loading",run:()=>void shell.refresh()},
   ];
   const h = current && memory.recall.get(current.id);
   const folders = [...workingFolders].sort((a,b) =>
     (memory.recentFolders.indexOf(a.id)+11)%11 - (memory.recentFolders.indexOf(b.id)+11)%11);
   const selectedMeta = current && memory.meta.get(current.id);
   const sessionOptions: MenuAction[] = current ? [
-    {label:"Renomear sessão",group:"Sessão",run:()=>setRename(displayName(current))},
-    {label:"Cor da sessão",group:"Sessão",children:([
-      ["theme","Padrão do tema"],["ok","Verde"],["notice","Âmbar"],
+    {label:t("Renomear sessão"),group:t("Sessão"),run:()=>setRename(displayName(current))},
+    {label:t("Cor da sessão"),group:t("Sessão"),children:([
+      ["theme",t("Padrão do tema")],["ok",t("Verde")],["notice",t("Âmbar")],
     ] as const).map(([color,label])=>({label,checked:(selectedMeta?.color??"theme")===color,run:()=>patch(current.id,{color})}))},
-    {label:"Ícone da sessão",group:"Sessão",children:([
-      ["terminal","Terminal"],["code","Código"],["folder","Pasta"],
+    {label:t("Ícone da sessão"),group:t("Sessão"),children:([
+      ["terminal",t("Terminal")],["code",t("Código")],["folder",t("Pasta")],
     ] as const).map(([icon,label])=>({label,checked:(selectedMeta?.icon??"terminal")===icon,run:()=>patch(current.id,{icon})}))},
-    {label:"Largura da divisão",group:"Sessão",disabled:!split,children:([35,50,65] as const).map(ratio=>({
-      label:ratio===50 ? "Painéis iguais" : ratio===65 ? "Ampliar o painel esquerdo" : "Ampliar o painel direito",
+    {label:t("Largura da divisão"),group:t("Sessão"),disabled:!split,children:([35,50,65] as const).map(ratio=>({
+      label:ratio===50 ? t("Painéis iguais") : ratio===65 ? t("Ampliar o painel esquerdo") : t("Ampliar o painel direito"),
       checked:memory.ratio===ratio,run:()=>{memory.ratio=ratio;refresh();},
     }))},
-    ...(split ? [{label:"Desfazer divisão",icon:Columns2,group:"Sessão",run:()=>{memory.split=null;refresh();}}] : []),
+    ...(split ? [{label:t("Desfazer divisão"),icon:Columns2,group:t("Sessão"),run:()=>{memory.split=null;refresh();}}] : []),
     current.running
-      ? {label:"Encerrar sessão",icon:Square,group:"Encerramento",danger:true,disabled:busy,run:()=>void shell.stop(current)}
-      : {label:"Remover sessão encerrada",icon:X,group:"Encerramento",disabled:current.draining,run:()=>{shell.remove(current.id);memory.meta.delete(current.id);memory.recall.delete(current.id);}},
+      ? {label:t("Encerrar sessão"),icon:Square,group:t("Encerramento"),danger:true,disabled:busy,run:()=>void shell.stop(current)}
+      : {label:t("Remover sessão encerrada"),icon:X,group:t("Encerramento"),disabled:current.draining,run:()=>{shell.remove(current.id);memory.meta.delete(current.id);memory.recall.delete(current.id);}},
   ] : [];
   const actions: MenuAction[] = [
-    {label:"Buscar na saída",icon:Search,group:"Saída",disabled:!current,key:"Ctrl+F",run:()=>showSearch(true)},
-    {label:"Comando anterior",icon:ArrowUp,group:"Saída",disabled:!isInteractive(current)||!h?.items.length,key:"↑",run:()=>stepHistory(-1)},
-    {label:"Próximo comando",icon:ArrowDown,group:"Saída",disabled:!isInteractive(current)||!h?.items.length,key:"↓",run:()=>stepHistory(1)},
-    {label:"Limpar saída da sessão",icon:Trash2,group:"Saída",disabled:!current||(!current.logs.length&&!current.clipped),run:()=>{if(current) shell.clearLog(current.id)}},
-    ...(api?.session_run_file ? [{label:"Executar arquivo ativo",icon:Play,group:"Executar",disabled:busy||!activeFile,run:()=>void executeFile()}] : []),
-    ...(api?.session_run_selected && getSelectedText ? [{label:"Executar seleção",icon:Play,group:"Executar",disabled:busy||!isInteractive(current),run:()=>void executeSelected()}] : []),
-    {label:"Comandos recentes",icon:History,group:"Executar",disabled:!isInteractive(current)||!h?.items.length,
+    {label:t("Buscar na saída"),icon:Search,group:t("Saída"),disabled:!current,key:"Ctrl+F",run:()=>showSearch(true)},
+    {label:t("Comando anterior"),icon:ArrowUp,group:t("Saída"),disabled:!isInteractive(current)||!h?.items.length,key:"↑",run:()=>stepHistory(-1)},
+    {label:t("Próximo comando"),icon:ArrowDown,group:t("Saída"),disabled:!isInteractive(current)||!h?.items.length,key:"↓",run:()=>stepHistory(1)},
+    {label:t("Limpar saída da sessão"),icon:Trash2,group:t("Saída"),disabled:!current||(!current.logs.length&&!current.clipped),run:()=>{if(current) shell.clearLog(current.id)}},
+    ...(api?.session_run_file ? [{label:t("Executar arquivo ativo"),icon:Play,group:t("Executar"),disabled:busy||!activeFile,run:()=>void executeFile()}] : []),
+    ...(api?.session_run_selected && getSelectedText ? [{label:t("Executar seleção"),icon:Play,group:t("Executar"),disabled:busy||!isInteractive(current),run:()=>void executeSelected()}] : []),
+    {label:t("Comandos recentes"),icon:History,group:t("Executar"),disabled:!isInteractive(current)||!h?.items.length,
       children:(h?.items.slice(-20).reverse()??[]).map((text,index)=>({
-        label:(index+1)+". "+text.slice(0,100),title:"Carregar no campo sem executar",
+        label:(index+1)+". "+text.slice(0,100),title:t("Carregar no campo sem executar"),
         run:()=>{setInput(text); command.current?.focus({preventScroll:true});},
       }))},
-    {label:"Iniciar em uma pasta recente",icon:Folder,group:"Executar",disabled:busy||!available||!folders.length,
+    {label:t("Iniciar em uma pasta recente"),icon:Folder,group:t("Executar"),disabled:busy||!available||!folders.length,
       children:folders.slice(0,12).map((folder,index)=>({label:folder.name+(folders.some((x,i)=>i!==index&&x.name===folder.name)?" · "+(index+1):""),
         run:()=>{if(available) void start(available.id,folder.id);}}))},
     ...(api?.session_list_tasks && api?.session_run_task ? [{
-      label:"Executar tarefa",icon:Play,group:"Executar",disabled:busy||(!folderId&&!folders.length),
+      label:t("Executar tarefa"),icon:Play,group:t("Executar"),disabled:busy||(!folderId&&!folders.length),
       ...(folders.length>1 ? {children:folders.map((folder,index)=>({label:folder.name+(folders.some((x,i)=>i!==index&&x.name===folder.name)?" · "+(index+1):""),run:()=>void listTasks(folder.id)}))}
         : {run:()=>{const folder=folderId??folders[0]?.id;if(folder) void listTasks(folder)}}),
     } as MenuAction] : []),
-    ...(sessionOptions.length ? [{label:"Personalizar sessão",icon:Settings2,group:"Painel",children:sessionOptions}] : []),
-    ...(onOpenInEditor ? [{label:dockedInEditor?"Mover para o painel":"Mover para a área do editor",icon:SquareArrowOutUpRight,group:"Painel",run:onOpenInEditor}] : []),
-    ...(onOpenTerminalSettings ? [{label:"Configurações do terminal",icon:Settings2,group:"Painel",run:onOpenTerminalSettings}] : []),
+    ...(sessionOptions.length ? [{label:t("Personalizar sessão"),icon:Settings2,group:t("Painel"),children:sessionOptions}] : []),
+    ...(onOpenInEditor ? [{label:dockedInEditor?t("Mover para o painel"):t("Mover para a área do editor"),icon:SquareArrowOutUpRight,group:t("Painel"),run:onOpenInEditor}] : []),
+    ...(onOpenTerminalSettings ? [{label:t("Configurações do terminal"),icon:Settings2,group:t("Painel"),run:onOpenTerminalSettings}] : []),
   ];
   const popup = menu?.kind === "launch" ? launch : menu?.kind === "session" ? sessionOptions : menu?.kind === "tasks"
     ? tasks.length ? tasks.map((t):MenuAction=>({label:t.label,icon:Play,run:()=>void executeTask(t.id)}))
-      : [{label:"Nenhuma tarefa npm nesta pasta",disabled:true,run:()=>{}}] : actions;
-  const popupTitle = menu?.kind === "launch" ? "Opções de nova sessão" : menu?.kind === "session"
-    ? "Sessão do terminal" : menu?.kind === "tasks" ? "Tarefas da pasta" : "Ações do terminal";
+      : [{label:t("Nenhuma tarefa npm nesta pasta"),disabled:true,run:()=>{}}] : actions;
+  const popupTitle = menu?.kind === "launch" ? t("Opções de nova sessão") : menu?.kind === "session"
+    ? t("Sessão do terminal") : menu?.kind === "tasks" ? t("Tarefas da pasta") : t("Ações do terminal");
 
   return <div className="wb-terminal-pane" onKeyDown={event=>{
     if (current && (event.ctrlKey||event.metaKey) && !event.altKey && event.key.toLowerCase()==="f") {
@@ -237,36 +242,36 @@ export function TerminalPane({
     }
   }}>
     <div className="wb-toolbar wb-terminal-toolbar">
-      <div className="wb-launch-group" role="group" aria-label="Novo terminal">
-        <button type="button" className="wb-icon-button" aria-label="Nova sessão" title={available ? "Nova sessão · "+available.label : "Nova sessão"}
+      <div className="wb-launch-group" role="group" aria-label={t("Novo terminal")}>
+        <button type="button" className="wb-icon-button" aria-label={t("Nova sessão")} title={available ? t("Nova sessão · {profile}", { profile: shellDisplayName(available.id, available.label, t) }) : t("Nova sessão")}
           disabled={busy || !available} onClick={()=>available&&void start(available.id)}><Plus size={16}/></button>
-        <button type="button" className="wb-icon-button wb-launch-arrow" aria-label="Opções de nova sessão" title="Opções de nova sessão"
+        <button type="button" className="wb-icon-button wb-launch-arrow" aria-label={t("Opções de nova sessão")} title={t("Opções de nova sessão")}
           aria-haspopup="menu" aria-expanded={menu?.kind==="launch"} disabled={!ready}
           onClick={event=>anchor(event,"launch")}><ChevronDown size={13}/></button>
       </div>
-      <button ref={actionsAnchor} type="button" className="wb-icon-button" aria-label="Ações do terminal" title="Ações do terminal"
+      <button ref={actionsAnchor} type="button" className="wb-icon-button" aria-label={t("Ações do terminal")} title={t("Ações do terminal")}
         aria-haspopup="menu" aria-expanded={menu?.kind==="actions"||menu?.kind==="tasks"}
         onClick={event=>anchor(event,"actions")}><Ellipsis size={17}/></button>
       <span className="wb-spacer"/>
       {!!sessions.length && <div className="wb-session-target" data-session-color={selectedMeta?.color}
         onContextMenu={event=>current&&context(event,"session")}>
-        <WorkbenchPicker label="Selecionar sessão" value={current?.id??""} onChange={select}
+        <WorkbenchPicker label={t("Selecionar sessão")} value={current?.id??""} onChange={select}
           icon={selectedMeta?.icon==="code"?<Code2 size={13}/>:selectedMeta?.icon==="folder"?<Folder size={13}/>:<Terminal size={13}/>}
           className="wb-session-picker"
-          options={sessions.map((s,index)=>({value:s.id,label:(index+1)+". "+displayName(s),detail:s.running?undefined:"Encerrada"}))}/>
+          options={sessions.map((s,index)=>({value:s.id,label:(index+1)+". "+displayName(s),detail:s.running?undefined:t("Encerrada")}))}/>
       </div>}
-      {current?.running && <button type="button" className="wb-icon-button" aria-label="Encerrar sessão" title="Encerrar sessão"
+      {current?.running && <button type="button" className="wb-icon-button" aria-label={t("Encerrar sessão")} title={t("Encerrar sessão")}
         disabled={busy} onClick={()=>void shell.stop(current)}><Square size={13}/></button>}
-      {current && !current.running && <button type="button" className="wb-icon-button" aria-label="Remover sessão encerrada" title="Remover sessão encerrada"
+      {current && !current.running && <button type="button" className="wb-icon-button" aria-label={t("Remover sessão encerrada")} title={t("Remover sessão encerrada")}
         disabled={current.draining} onClick={()=>{shell.remove(current.id);memory.meta.delete(current.id);memory.recall.delete(current.id);}}><X size={14}/></button>}
     </div>
     {rename !== null && current && <form className="wb-toolbar wb-rename-session" onSubmit={event=>{
       event.preventDefault();const value=rename.trim();if(value) patch(current.id,{name:value});setRename(null);
     }}>
-      <input className="wb-field" autoFocus value={rename} aria-label="Nome da sessão" maxLength={48} onChange={event=>setRename(event.target.value)}
+      <input className="wb-field" autoFocus value={rename} aria-label={t("Nome da sessão")} maxLength={48} onChange={event=>setRename(event.target.value)}
         onKeyDown={event=>{if(event.key==="Escape"){event.stopPropagation();setRename(null)}}}/>
-      <button type="submit" className="wb-action" disabled={!rename.trim()}>Salvar nome</button>
-      <button type="button" className="wb-icon-button" aria-label="Cancelar renomeação" onClick={()=>setRename(null)}><X size={14}/></button>
+      <button type="submit" className="wb-action" disabled={!rename.trim()}>{t("Salvar nome")}</button>
+      <button type="button" className="wb-icon-button" aria-label={t("Cancelar renomeação")} onClick={()=>setRename(null)}><X size={14}/></button>
     </form>}
     {rendered.length ? <div className="wb-terminal-shelves" data-split={split||undefined}
       style={{"--wb-split-ratio":memory.ratio+"%"} as CSSProperties}>
@@ -278,16 +283,16 @@ export function TerminalPane({
           showSearch={session.id===current?.id&&search} onCloseSearch={()=>showSearch(false)}/>
         {session.id===current?.id && isInteractive(session) && <form className="wb-command" onSubmit={event=>void send(event)}>
           <ChevronRight size={15} aria-hidden="true"/>
-          <input ref={command} type="text" aria-label="Comando da sessão" value={input}
-            placeholder="Digite uma linha e pressione Enter" autoComplete="off" autoCapitalize="off" spellCheck={false}
+          <input ref={command} type="text" aria-label={t("Comando da sessão")} value={input}
+            placeholder={t("Digite uma linha e pressione Enter")} autoComplete="off" autoCapitalize="off" spellCheck={false}
             maxLength={4096} onChange={event=>{setInput(event.target.value);if(feedback)setFeedback("")}}
-            onPaste={event=>{if(/[\r\n\0]/.test(event.clipboardData.getData("text/plain"))){event.preventDefault();setFeedback("Envie apenas uma linha por vez.")}}}
+            onPaste={event=>{if(/[\r\n\0]/.test(event.clipboardData.getData("text/plain"))){event.preventDefault();setFeedback(t("Envie apenas uma linha por vez."))}}}
             onKeyDown={inputKeys}/>
-          <button type="submit" className="wb-action" disabled={!!shell.pending}>Enviar</button>
+          <button type="submit" className="wb-action" disabled={!!shell.pending}>{t("Enviar")}</button>
         </form>}
       </div>)}
-    </div> : <div className="wb-empty"><Terminal size={21}/><div><strong>Abra um terminal local</strong>
-      <p>{ready ? "Use + para iniciar o perfil padrão ou escolha outro pela seta. Enter envia; ↑ e ↓ recuperam linhas." : "Aguardando o aplicativo desktop."}</p></div></div>}
+    </div> : <div className="wb-empty"><Terminal size={21}/><div><strong>{t("Abra um terminal local")}</strong>
+      <p>{ready ? t("Use + para iniciar o perfil padrão ou escolha outro pela seta. Enter envia; ↑ e ↓ recuperam linhas.") : t("Aguardando o aplicativo desktop.")}</p></div></div>}
     {feedback && <div role="status" className="wb-hint">{feedback}</div>}
     {menu && <ContextMenu key={menu.kind} title={popupTitle} position={menu.position}
       kind="overflow" actions={popup} dismiss={()=>showMenu(null)}/>}

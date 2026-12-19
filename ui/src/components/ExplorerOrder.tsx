@@ -1,3 +1,4 @@
+import { useI18n } from "../i18n";
 import { useEffect, useRef, useState, type PointerEvent, type ReactNode } from "react";
 import { GripVertical } from "lucide-react";
 import { bridge, result, type Folder } from "../bridge";
@@ -17,6 +18,7 @@ async function fingerprint(value: string) {
 export function useExplorerOrder(
   prefs: Prefs, roots: readonly Folder[], visible: ReadonlySet<ExplorerSectionId>, report: (text: string) => void,
 ) {
+  const { t: tr } = useI18n();
   const signature = JSON.stringify(roots.map(root => root.id));
   const [scope, setScope] = useState<Scope>();
   const [draft, setDraft] = useState<{ signature: string; profile: string; order: string[] }>();
@@ -83,7 +85,7 @@ export function useExplorerOrder(
           prefs.update({explorerRoots: Object.fromEntries([[key, next.map(id => identities[id])], ...history])});
         } else {
           setDraft({signature, profile: prefs.activeProfile, order: next});
-          report("Ordem alterada só nesta janela.");
+          report(tr("Ordem alterada só nesta janela."));
         }
       }
     } catch (error) {
@@ -112,7 +114,7 @@ export function useExplorerOrder(
       }
     };
     return <button type="button" className="explorer-order-grip"
-      aria-label={"Reordenar " + label} title="Arraste para reordenar ou use as setas ↑ ↓ com este botão focado"
+      aria-label={tr("Reordenar {name}", {name: group === "section" ? tr(label) : label})} title={tr("Arraste para reordenar ou use as setas ↑ ↓ com este botão focado")}
       onKeyDown={event => {
         const delta = event.key === "ArrowUp" ? -1 : event.key === "ArrowDown" ? 1 : 0;
         if (!delta || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;

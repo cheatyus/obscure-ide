@@ -14,6 +14,7 @@ import threading
 from file_actions import recoverable_move, rename_no_replace, validate_filename
 from file_io import detected_format, write_text
 from hex_search import find_bytes_in_file
+from host_locale import confirm, error_text, for_dialog
 from plugins import export_plugin, load_plugin
 from preview import hex_page, image_preview
 from syntax import source_kind
@@ -490,7 +491,7 @@ class NativeFiles:
             return None
         plugin = load_plugin(Path(selection[0]))
         key = plugin["id"]
-        if key in self.packages and not self.dialogs.confirm("Substituir extensão", f"Atualizar {plugin['name']}?"):
+        if key in self.packages and not confirm(self.dialogs, "Substituir extensão", "Atualizar {name}?", name=plugin["name"]):
             return None
         if key not in self.packages and len(self.packages) >= 64:
             raise ValueError("Limite de 64 extensões instaladas.")
@@ -518,12 +519,12 @@ class Api:
 
     def _reply(self, fn):
         if not self._gate():
-            return {"ok": False, "error": "A interface local ainda não está autorizada."}
+            return {"ok": False, "error": for_dialog(self._native.dialogs, "A interface local ainda não está autorizada.")}
         try:
             with self._native.lock:
                 return {"ok": True, "data": fn()}
         except (OSError, ValueError, RuntimeError, TypeError) as exc:
-            return {"ok": False, "error": str(exc)}
+            return {"ok": False, "error": error_text(getattr(self._native.dialogs, "locale", None), exc)}
 
     def choose_folder(self):
         return self._reply(self._native.choose_folder)

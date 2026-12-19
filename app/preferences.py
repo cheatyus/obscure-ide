@@ -9,12 +9,15 @@ import os
 import re
 import tempfile
 
+from host_locale import LocalizedValueError
+
 
 CAP = 64 * 1024
 DEFAULT_PROFILE = "Padrão"
+UI_LOCALES = ("pt-BR", "en", "ru", "it", "fr")
 EXPLORER_SECTIONS = ("editors", "folders", "outline", "timeline", "npm", "chat")
 EXPLORER_DIGEST = re.compile(r"[0-9a-f]{24}")
-DEFAULT_SETTINGS = dict(density="compact", fontSize=13, uiZoom=100, autoSave=False,
+DEFAULT_SETTINGS = dict(locale="pt-BR", density="compact", fontSize=13, uiZoom=100, autoSave=False,
                         primarySidebar=True, secondarySidebar=False, panel=False, theme="builtin",
                         terminalDefaultProfile="cmd", minimap=True,
                         explorerSections=list(EXPLORER_SECTIONS), explorerRoots={})
@@ -34,7 +37,7 @@ def valid_name(name):
             and name.casefold() not in DENIED_NAMES and all(c.isprintable() for c in name))
 
 
-def validate(data):
+def validate(data, *, recover_locale=False):
     if not isinstance(data, dict) or data.get("version") != 1:
         raise ValueError("Formato de preferências inválido.")
     profiles, name = data.get("profiles"), data.get("activeProfile")
@@ -54,6 +57,10 @@ def validate(data):
             v = settings[k]
             if k == "density":
                 valid = v in ("compact", "comfortable")
+            elif k == "locale":
+                valid = isinstance(v, str) and v in UI_LOCALES
+                if not valid and recover_locale:
+                    v, valid = DEFAULT_SETTINGS["locale"], True
             elif k in ("fontSize", "uiZoom"):
                 low, high = (10, 24) if k == "fontSize" else (80, 150)
                 valid = type(v) is int and low <= v <= high
@@ -76,7 +83,7 @@ def validate(data):
             else:
                 valid = type(v) is bool
             if not valid:
-                raise ValueError(f"Valor inválido para {k}.")
+                raise LocalizedValueError("Valor inválido para {key}.", key=k)
             s[k] = v
         for k in b.keys() & bindings.keys():
             v = bindings[k]
@@ -125,7 +132,7 @@ class Preferences:
             return defaults()
         if len(raw) > CAP:
             raise ValueError("Preferências acima do limite.")
-        return validate(json.loads(raw))
+        return validate(json.loads(raw), recover_locale=True)
 
     def load(self):
         state = self._read()

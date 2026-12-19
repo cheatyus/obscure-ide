@@ -12,6 +12,7 @@ import time
 
 from diagnostics import diagnose_text as inspect_text
 from local_clipboard import clipboard_text as read_clipboard_text
+from host_locale import confirm, for_dialog, profile_locale
 from preferences import Preferences, valid_name
 from node_inspector import Controller
 from sessions import LocalSessions
@@ -41,6 +42,17 @@ class WorkbenchServices:
         self._debug_errors = {}
         self._debug_lock = threading.RLock()
         self._ending = threading.Event()
+        try:
+            self._apply_host_locale(self._settings.load())
+        except (OSError, ValueError):
+            # A broken settings file must not prevent the editor from opening.
+            self._apply_host_locale({})
+
+    def _apply_host_locale(self, state):
+        update_dialogs = getattr(self._native.dialogs, "set_locale", None)
+        if callable(update_dialogs):
+            update_dialogs(profile_locale(state))
+        return state
 
     def _close_services(self):
         self._ending.set()
@@ -52,16 +64,16 @@ class WorkbenchServices:
         self._sessions.close_all()
 
     def load_preferences(self):
-        return self._reply(self._settings.load)
+        return self._reply(lambda: self._apply_host_locale(self._settings.load()))
 
     def save_preferences(self, data, expected_revision=None):
-        return self._reply(partial(self._settings.save, data, expected_revision))
+        return self._reply(lambda: self._apply_host_locale(self._settings.save(data, expected_revision)))
 
     def clipboard_text(self):
         return self._reply(read_clipboard_text)
 
     def diagnose_text(self, language, text):
-        return self._reply(partial(inspect_text, language, text))
+        return self._reply(lambda: inspect_text(language, text, getattr(self._native.dialogs, "locale", None)))
 
     def new_editor_window(self, profile_name=None):
         def launch():
@@ -97,8 +109,9 @@ class WorkbenchServices:
                 current = self._native.bytes_of(path)
                 if sha256(current).digest() != entry.original_hash:
                     raise ValueError("O arquivo mudou no disco. Reabra antes de executar.")
-            if not self._native.dialogs.confirm("Executar arquivo",
-                    f"Executar a versão salva de {path.name} com {effective}?"):
+            if not confirm(self._native.dialogs, "Executar arquivo",
+                    "Executar a versão salva de {name} com {profile}?", name=path.name,
+                    profile=for_dialog(self._native.dialogs, {"cmd": "Prompt de Comando", "powershell": "PowerShell", "python": "Python", "node": "Node.js"}[effective])):
                 return None
             return self._sessions.start_file(effective, path, path.parent)
         return self._reply(launch)
@@ -110,8 +123,8 @@ class WorkbenchServices:
                 raise ValueError("Selecione uma única linha de comando, sem quebras de linha.")
             snippet = text.strip()[:180] + ("…" if len(text.strip()) > 180 else "")
             self._sessions.poll(id, 0)
-            if not self._native.dialogs.confirm("Executar seleção",
-                    "Enviar esta seleção ao terminal ativo?\n\n" + snippet):
+            if not confirm(self._native.dialogs, "Executar seleção",
+                    "Enviar esta seleção ao terminal ativo?", suffix="\n\n" + snippet):
                 return None
             return self._sessions.input(id, text)
         return self._reply(run)
@@ -125,8 +138,8 @@ class WorkbenchServices:
             if not isinstance(script_name, str) or not any(
                     item["id"] == script_name for item in self._sessions.list_tasks(path)):
                 raise ValueError("O script não consta no package.json dessa pasta.")
-            if not self._native.dialogs.confirm("Executar tarefa NPM",
-                    f"Executar npm run {script_name} em {path.name}?"):
+            if not confirm(self._native.dialogs, "Executar tarefa NPM",
+                    "Executar npm run {script} em {folder}?", script=script_name, folder=path.name):
                 return None
             return self._sessions.start_task(path, script_name)
         return self._reply(launch)
@@ -201,7 +214,7 @@ class WorkbenchServices:
                 if item:
                     return item.state()
                 reason = self._debug_errors.get(id, "")
-            return {"connected": False, "paused": False, "reason": reason, "file": "", "line": 0}
+            return {"connected": False, "paused": False, "reason": for_dialog(self._native.dialogs, reason), "file": "", "line": 0}
         return self._reply(get_state)
 
     def session_debug_action(self, id, action):
@@ -218,8 +231,8 @@ class WorkbenchServices:
             path = self._native.entry(file_id, "file").path
             if path.suffix.lower() not in {".js", ".mjs", ".cjs"}:
                 raise ValueError("Selecione um arquivo JavaScript salvo (.js, .mjs ou .cjs).")
-            if not self._native.dialogs.confirm("Iniciar JavaScript Debug",
-                    f"Executar {path.name} com Node e habilitar o inspetor somente neste computador?"):
+            if not confirm(self._native.dialogs, "Iniciar JavaScript Debug",
+                    "Executar {name} com Node e habilitar o inspetor somente neste computador?", name=path.name):
                 return None
             return self._start_own_debug(path)
         return self._reply(start)

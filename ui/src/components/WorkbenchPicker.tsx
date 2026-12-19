@@ -1,3 +1,4 @@
+import { useI18n } from "../i18n";
 import { useId, useLayoutEffect, useRef, useState } from "react";
 import type { CSSProperties, KeyboardEvent, ReactNode } from "react";
 import { createPortal } from "react-dom";
@@ -26,9 +27,10 @@ const EDGE = 8;
 const GAP = 4;
 
 export function WorkbenchPicker({
-  label, value, onChange, options, icon, placeholder = "Selecionar", disabled,
+  label, value, onChange, options, icon, placeholder, disabled,
   className = "",
 }: Props) {
+  const { t } = useI18n();
   const nameId = useId();
   const menuId = useId();
   const trigger = useRef<HTMLButtonElement>(null);
@@ -155,7 +157,7 @@ export function WorkbenchPicker({
         }
       }}>
       {icon}
-      <span id={nameId}>{selected?.label || placeholder}</span>
+      <span id={nameId}>{selected?.label || placeholder || t("Selecionar")}</span>
       <ChevronDown className="wb-picker-chevron" size={13} aria-hidden="true" />
     </button>
     {open && !disabled && createPortal(

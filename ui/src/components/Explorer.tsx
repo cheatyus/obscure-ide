@@ -1,3 +1,4 @@
+import { useI18n } from "../i18n";
 import { useEffect, useRef, useState, type MouseEvent } from "react";
 import { ChevronDown, ChevronRight, MoreHorizontal } from "lucide-react";
 import {
@@ -38,6 +39,7 @@ export function Branch({
   depth = 0,
   chain = [],
 }: { depth?: number; chain?: Directory[] } & TreeProps) {
+  const { t: tr } = useI18n();
   const [rows, setRows] = useState<Entry[]>([]),
     [more, setMore] = useState<number | null>(null),
     [pending, loading] = useState(true),
@@ -96,8 +98,8 @@ export function Branch({
               ref={focus?.id === x.id ? marker : undefined}
               className={"tree-item " + (active === x.id ? "selected" : "")}
               style={{ paddingLeft: 12 + depth * 14 }}
-              title={x.name + " · " + fileStyle(x.name, x.kind).type}
-              aria-description={fileStyle(x.name, x.kind).type}
+              title={x.name + " · " + tr(fileStyle(x.name, x.kind).type)}
+              aria-description={tr(fileStyle(x.name, x.kind).type)}
               disabled={x.kind === "link"}
               aria-expanded={isDir ? openBranch : undefined}
               onContextMenu={(e) => {
@@ -147,20 +149,20 @@ export function Branch({
           </div>
         );
       })}
-      {pending && <p className="tree-note">Carregando…</p>}
+      {pending && <p className="tree-note">{tr("Carregando…")}</p>}
       {!pending && !rows.length && (
         <button
           className="tree-note"
-          title="Atualizar lista"
+          title={tr("Atualizar lista")}
           onClick={() => setRetry((i) => i + 1)}
         >
-          Nenhum item
+          {tr("Nenhum item")}
         </button>
       )}
       {more !== null && (
         <button className="tree-item muted" onClick={loadMore}>
           <MoreHorizontal size={14} />
-          Mais arquivos
+          {tr("Mais arquivos")}
         </button>
       )}
     </div>

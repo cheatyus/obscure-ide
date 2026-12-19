@@ -1,3 +1,4 @@
+import { useI18n } from "./i18n";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { bridge, result } from "./bridge";
 
@@ -118,7 +119,13 @@ function boundedLogs(old: Chunk[], next: Chunk[]) {
 const failText = (error: unknown) => error instanceof Error ? error.message : String(error);
 const isDebug = (kind: string) => kind === "debug";
 
+export function shellDisplayName(profile: string, label: string, t: (source: string) => string) {
+  // Only the built-in CMD title is UI copy, never user-defined session names.
+  return profile === "cmd" && label === "Prompt de Comando" ? t("Prompt de Comando") : label;
+}
+
 export function useWorkbenchSessions(open: boolean, ready: boolean) {
+  const { t } = useI18n();
   const [sessions, setSessions] = useState<TerminalSession[]>([]);
   const current = useRef(sessions);
   const [profiles, setProfiles] = useState<LocalProfile[]>([]);
@@ -159,9 +166,9 @@ export function useWorkbenchSessions(open: boolean, ready: boolean) {
       const msg = failText(e);
       setProfilesStatus("failed");
       setError(msg);
-      emit("application", "Não foi possível carregar os perfis: " + msg, "error");
+      emit("application", t("Não foi possível carregar os perfis: {error}", { error: msg }), "error");
     }
-  }, [emit]);
+  }, [emit, t]);
 
   useEffect(() => {
     if (open && ready && profilesStatus === "idle") void refresh();
@@ -201,57 +208,57 @@ export function useWorkbenchSessions(open: boolean, ready: boolean) {
       }
       return next;
     });
-    emit(channel, session.label + " iniciada.");
+    emit(channel, t("{name} iniciada.", { name: shellDisplayName(session.profile, session.label, t) }));
     return session;
-  }, [emit, update]);
+  }, [emit, update, t]);
 
   const start = (profile: string, folder: string | null) => perform("start", "terminal", async () =>
     add(await result(bridge().session_start(profile, folder))),
   );
   const startDebug = (id: string) => perform("debug", "debug", async () => {
     const api = bridge();
-    if (!api.session_debug_start) throw Error("Inicialização de depuração indisponível.");
+    if (!api.session_debug_start) throw Error(t("Inicialização de depuração indisponível."));
     const session = await result(api.session_debug_start(id));
     return session ? add(session) : null;
   });
   const runFile = (file: string) => perform("run-file", "terminal", async () => {
     const api = bridge();
-    if (!api.session_run_file) throw Error("Execução de arquivo indisponível.");
+    if (!api.session_run_file) throw Error(t("Execução de arquivo indisponível."));
     const session = await result(api.session_run_file(null, file));
     return session ? add(session) : null;
   });
   const runSelected = (id: string, text: string) => perform("run-selected", "terminal", async () => {
     const api = bridge();
-    if (!api.session_run_selected) throw Error("Execução de seleção indisponível.");
+    if (!api.session_run_selected) throw Error(t("Execução de seleção indisponível."));
     return await result(api.session_run_selected(id, text));
   });
   const listTasks = (folder: string) => perform("list-tasks", "terminal", async () => {
     const api = bridge();
-    if (!api.session_list_tasks) throw Error("Lista de tarefas indisponível.");
+    if (!api.session_list_tasks) throw Error(t("Lista de tarefas indisponível."));
     return await result(api.session_list_tasks(folder));
   });
   const runTask = (folder: string, id: string) => perform("run-task", "terminal", async () => {
     const api = bridge();
-    if (!api.session_run_task) throw Error("Execução de tarefa indisponível.");
+    if (!api.session_run_task) throw Error(t("Execução de tarefa indisponível."));
     const session = await result(api.session_run_task(folder, id));
     return session ? add(session) : null;
   });
   const send = (id: string, text: string) => perform("send", "terminal", async () => {
-    if (/[\r\n\0]/.test(text)) throw Error("Envie apenas uma linha por vez.");
-    if (new TextEncoder().encode(text).length > 4096) throw Error("A linha excede 4096 bytes.");
+    if (/[\r\n\0]/.test(text)) throw Error(t("Envie apenas uma linha por vez."));
+    if (new TextEncoder().encode(text).length > 4096) throw Error(t("A linha excede 4096 bytes."));
     return await result(bridge().session_input(id, text));
   });
   const stop = (session: TerminalSession) => {
     const channel = isDebug(session.kind) ? "debug" : "terminal";
     return perform("stop", channel, async () => {
       await result(bridge().session_stop(session.id));
-      emit(channel, "Encerramento solicitado: " + session.label + ".");
+      emit(channel, t("Encerramento solicitado: {name}.", { name: shellDisplayName(session.profile, session.label, t) }));
       // The poll marks the session ended only after collecting remaining output.
     });
   };
   const debugAction = (id: string, action: LocalDebugAction) => perform("debug-action", "debug", async () => {
     const api = bridge();
-    if (!api.session_debug_action) throw Error("Controles de depuração indisponíveis.");
+    if (!api.session_debug_action) throw Error(t("Controles de depuração indisponíveis."));
     return await result(api.session_debug_action(id, action));
   });
   const resize = useCallback(async (id: string, cols: number, rows: number) => {
@@ -278,7 +285,7 @@ export function useWorkbenchSessions(open: boolean, ready: boolean) {
       const old = current.current.find((s) => s.id === id);
       if (!old || old.cursor !== after) return;
       if (pollFailed.current.delete(id)) {
-        emit(isDebug(old.kind) ? "debug" : "terminal", "Saída restabelecida: " + old.label + ".");
+        emit(isDebug(old.kind) ? "debug" : "terminal", t("Saída restabelecida: {name}.", { name: shellDisplayName(old.profile, old.label, t) }));
       }
       let parser = parsers.current.get(id);
       if (!parser || data.dropped) {
@@ -307,7 +314,9 @@ export function useWorkbenchSessions(open: boolean, ready: boolean) {
       if (!running && old.running)
         emit(
           isDebug(old.kind) ? "debug" : "terminal",
-          old.label + " encerrada" + (data.exit_code === null ? "." : " · código " + data.exit_code + "."),
+          data.exit_code === null
+            ? t("{name} encerrada.", { name: shellDisplayName(old.profile, old.label, t) })
+            : t("{name} encerrada · código {code}.", { name: shellDisplayName(old.profile, old.label, t), code: data.exit_code }),
           typeof data.exit_code === "number" && data.exit_code !== 0 ? "error" : undefined,
         );
       const retained = batch.length ? boundedLogs(old.logs, batch) : { logs: old.logs, clipped: false };
@@ -332,7 +341,7 @@ export function useWorkbenchSessions(open: boolean, ready: boolean) {
         } catch (e) {
           if (!disposed && !pollFailed.current.has(s.id)) {
             pollFailed.current.add(s.id);
-            emit(isDebug(s.kind) ? "debug" : "terminal", "A saída de " + s.label + " não pôde ser lida: " + failText(e), "error");
+            emit(isDebug(s.kind) ? "debug" : "terminal", t("A saída de {name} não pôde ser lida: {error}", { name: shellDisplayName(s.profile, s.label, t), error: failText(e) }), "error");
           }
         } finally {
           inFlight.current.delete(s.id);
@@ -345,7 +354,7 @@ export function useWorkbenchSessions(open: boolean, ready: boolean) {
       disposed = true;
       window.clearTimeout(timer);
     };
-  }, [open, ready, hasRunning, emit, update]);
+  }, [open, ready, hasRunning, emit, update, t]);
 
   return {
     profiles, profilesStatus, sessions, events, error, pending, refresh,

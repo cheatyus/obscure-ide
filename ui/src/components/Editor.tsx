@@ -1,3 +1,4 @@
+import { useI18n, translate, type Locale } from "../i18n";
 import { forwardRef, useEffect, useImperativeHandle, useMemo, useRef, useState, type CSSProperties, type MouseEvent } from "react";
 import { Compartment, EditorSelection, EditorState, Prec, type Extension } from "@codemirror/state";
 import {
@@ -132,7 +133,7 @@ const findKeymap = Prec.highest(
     { key: "Escape", run: closeFind, scope: "editor search-panel" },
   ]),
 );
-const searchPhrases = EditorState.phrases.of({
+const searchPhrases: Record<string, string> = {
   Find: "Localizar",
   Replace: "Substituir",
   next: "Próximo",
@@ -146,7 +147,24 @@ const searchPhrases = EditorState.phrases.of({
   close: "Fechar busca",
   "current match": "Correspondência atual",
   "on line": "na linha",
-});
+  "Go to line": "Ir para linha",
+  "go": "Ir",
+  "replaced match on line $": "Correspondência substituída na linha $",
+  "replaced $ matches": "Correspondências substituídas: $",
+};
+function editorLocale(locale: Locale): Extension {
+  const phrases = Object.fromEntries(Object.entries(searchPhrases).map(([key, pt]) => [key, translate(locale, pt)]));
+  for (const phrase of [
+    "Fechar busca (Esc)", "Localizar e substituir no arquivo", "Mover painel de busca", "Localizar no arquivo",
+    "Arraste para mover · setas para ajustar · Home para centralizar",
+  ]) phrases[phrase] = translate(locale, phrase);
+  return [
+    EditorState.phrases.of(phrases),
+    EditorView.contentAttributes.of({
+      "aria-label": translate(locale, "Editor de código"), spellcheck:"false", autocapitalize:"off",
+    }),
+  ];
+}
 
 export type ScopedEditorSettings = {
   wordWrap?: boolean | "on" | "off";
@@ -209,6 +227,7 @@ export const Editor = forwardRef<EditAPI, Props>(function Editor(
   { tab, onEdit, onCursor, cache, settings, onCodeContextMenu },
   ref,
 ) {
+  const { locale } = useI18n();
   const place = useRef<HTMLDivElement>(null);
   const view = useRef<EditorView | null>(null);
   const [instance, setInstance] = useState<EditorView | null>(null);
@@ -220,10 +239,11 @@ export const Editor = forwardRef<EditAPI, Props>(function Editor(
   const family = localFontFamily(settings?.fontFamily);
   const fontSize = boundedInteger(settings?.fontSize, 8, 64);
   const currentOptions = useMemo<Extension[]>(() => [
+    editorLocale(locale),
     ...(wraps ? [EditorView.lineWrapping] : []),
     ...(numbers ? [lineNumbers(), highlightActiveLineGutter()] : []),
     ...(tabSize ? [EditorState.tabSize.of(tabSize), indentUnit.of(" ".repeat(tabSize))] : []),
-  ], [numbers, wraps, tabSize]);
+  ], [numbers, wraps, tabSize, locale]);
   const initialOptions = useRef(currentOptions);
   initialOptions.current = currentOptions;
   const fontOverrides = family || fontSize ? {
@@ -315,7 +335,6 @@ export const Editor = forwardRef<EditAPI, Props>(function Editor(
               minimapUpdates,
               language(tab.name),
               search({ top: true }),
-              searchPhrases,
               floatingFindPanel,
               findKeymap,
               keymap.of([
@@ -324,11 +343,6 @@ export const Editor = forwardRef<EditAPI, Props>(function Editor(
                 ...historyKeymap,
                 ...searchKeymap,
               ]),
-              EditorView.contentAttributes.of({
-                "aria-label": "Editor de código",
-                spellcheck: "false",
-                autocapitalize: "off",
-              }),
               EditorView.updateListener.of((u) => {
                 if (u.docChanged)
                   callbacks.current.onEdit(tab.uid, u.state.doc.toString());

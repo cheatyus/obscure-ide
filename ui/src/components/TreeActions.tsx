@@ -1,3 +1,4 @@
+import { useI18n } from "../i18n";
 import { useEffect, useRef, useState } from "react";
 import { Pencil, Trash2 } from "lucide-react";
 import type { Entry } from "../bridge";
@@ -19,6 +20,7 @@ export function MutationDialog({
   onCancel: () => void;
   submit: (name: string) => void;
 }) {
+  const { t: tr } = useI18n();
   const [name, setName] = useState(action.entry.name);
   const isTrash = action.kind === "trash",
     changed = name !== action.entry.name;
@@ -40,9 +42,7 @@ export function MutationDialog({
         role={isTrash ? "alertdialog" : "dialog"}
         aria-modal="true"
         aria-label={
-          isTrash
-            ? "Confirmar mover para recuperação"
-            : "Renomear arquivo ou pasta"
+          tr(isTrash ? "Confirmar mover para recuperação" : "Renomear arquivo ou pasta")
         }
         onSubmit={(e) => {
           e.preventDefault();
@@ -53,28 +53,23 @@ export function MutationDialog({
           {isTrash ? <Trash2 size={20} /> : <Pencil size={20} />}
         </div>
         <h2>
-          {isTrash
-            ? "Mover para recuperação?"
-            : "Renomear " + (action.entry.kind === "dir" ? "pasta" : "arquivo")}
+          {tr(isTrash ? "Mover para recuperação?" : action.entry.kind === "dir" ? "Renomear pasta" : "Renomear arquivo")}
         </h2>
         {isTrash ? (
           <p>
-            <strong>{action.entry.name}</strong>{" "}
-            {action.entry.kind === "dir"
-              ? "e seu conteúdo serão movidos"
-              : "será movido"}{" "}
-            para a pasta de recuperação do Obscure. Nada será apagado nesta
-            operação.
+            {tr(action.entry.kind === "dir"
+              ? "A pasta {name} e seu conteúdo serão movidos para a pasta de recuperação do Obscure. Nada será apagado nesta operação."
+              : "O arquivo {name} será movido para a pasta de recuperação do Obscure. Nada será apagado nesta operação.", {name:action.entry.name})}
           </p>
         ) : (
           <label style={{ display: "grid", gap: 8, margin: "12px 0 16px" }}>
-            Novo nome
+            {tr("Novo nome")}
             <input
               ref={input}
               maxLength={240}
               value={name}
               disabled={busy}
-              aria-label="Novo nome"
+              aria-label={tr("Novo nome")}
               onChange={(e) => setName(e.target.value)}
               style={{
                 padding: "6px 8px",
@@ -92,14 +87,14 @@ export function MutationDialog({
             onClick={onCancel}
             disabled={busy}
           >
-            Cancelar
+            {tr("Cancelar")}
           </button>
           <button
             type="submit"
             className="primary"
             disabled={busy || (!isTrash && invalid)}
           >
-            {isTrash ? "Mover para recuperação do Obscure" : "Renomear"}
+            {tr(isTrash ? "Mover para recuperação do Obscure" : "Renomear")}
           </button>
         </div>
       </form>

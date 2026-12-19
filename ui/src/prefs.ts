@@ -1,4 +1,5 @@
 import {useCallback, useEffect, useRef, useState} from "react";
+import {isLocale, translate, type Locale, type TranslationArgs} from "./i18n";
 import {watchDesktopApi} from "./desktop-ready";
 import {cleanExplorerRoots, cleanExplorerSections, explorerSections, type ExplorerRootOrders, type ExplorerSectionId} from "./explorer-layout";
 
@@ -23,11 +24,12 @@ export const isTerminalProfile = (id:unknown): id is TerminalProfileId =>
   terminalProfiles.some(profile => profile.id === id);
 
 export type Settings = {
+  locale:Locale;
   density:"compact"|"comfortable"; fontSize:number; uiZoom:number; autoSave:boolean;
   primarySidebar:boolean; secondarySidebar:boolean; panel:boolean; theme:string; terminalDefaultProfile:TerminalProfileId; minimap:boolean;
   explorerSections:ExplorerSectionId[]; explorerRoots:ExplorerRootOrders;
 };
-export const defaults:Settings={density:"compact",fontSize:13,uiZoom:100,autoSave:false,primarySidebar:true,secondarySidebar:false,panel:false,theme:"builtin",terminalDefaultProfile:"cmd",minimap:true,explorerSections:[...explorerSections],explorerRoots:{}};
+export const defaults:Settings={locale:"pt-BR",density:"compact",fontSize:13,uiZoom:100,autoSave:false,primarySidebar:true,secondarySidebar:false,panel:false,theme:"builtin",terminalDefaultProfile:"cmd",minimap:true,explorerSections:[...explorerSections],explorerRoots:{}};
 const baseName="Padrão", localKey="obscure.preferences.v1";
 type Profile={settings:Settings;bindings:Bindings};
 type Store={version:1;activeProfile:string;profiles:Record<string,Profile>};
@@ -37,7 +39,7 @@ const clamp=(v:unknown,init:number,min:number,max:number)=> typeof v==="number" 
 export const validName=(name:string)=>name===name.trim()&&name.length>=1&&name.length<=40&&!/[\u0000-\u001f\u007f]/.test(name)&&!Object.hasOwn(Object.prototype,name)&&name!=="prototype";
 const cleanSettings=(data:unknown):Settings=>{
   const s=object(data)?data:{};
-  return {density:s.density==="comfortable"?"comfortable":"compact",
+  return {locale:isLocale(s.locale)?s.locale:"pt-BR",density:s.density==="comfortable"?"comfortable":"compact",
     fontSize:clamp(s.fontSize,defaults.fontSize,10,24),uiZoom:clamp(s.uiZoom,100,80,150),
     autoSave:s.autoSave===true,primarySidebar:s.primarySidebar!==false,secondarySidebar:s.secondarySidebar===true,panel:s.panel===true,
     minimap:s.minimap!==false,terminalDefaultProfile:isTerminalProfile(s.terminalDefaultProfile)?s.terminalDefaultProfile:defaults.terminalDefaultProfile,
@@ -89,9 +91,9 @@ export function applyPreferences(settings:Settings){
 }
 type Api={load_preferences():Promise<unknown>;save_preferences(v:Store,expected_revision?:number):Promise<unknown>};
 const nativeApi=()=>window.pywebview?.api as unknown as Partial<Api>|undefined;
-function unwrap(reply:unknown){
+function unwrap(reply:unknown,locale:Locale){
   if(object(reply)&&typeof reply.ok==="boolean"){
-    if(!reply.ok)throw Error(String(reply.error||"Falha ao acessar as preferências."));
+    if(!reply.ok)throw Error(String(reply.error||translate(locale,"Falha ao acessar as preferências.")));
     return reply.data;
   }
   return reply;
@@ -100,18 +102,20 @@ function errText(e:unknown){return e instanceof Error?e.message:String(e);}
 export function usePreferences(){
   const [store,setStore]=useState<Store>(fresh), [ready,setReady]=useState(false),[error,setError]=useState("");
   const state=useRef(store), writable=useRef(false),diskRevision=useRef(0), revision=useRef(0), queue=useRef(Promise.resolve());
+  const localeNow=()=>state.current.profiles[state.current.activeProfile].settings.locale;
+  const message=(source:string,args?:TranslationArgs)=>translate(localeNow(),source,args);
   useEffect(()=>{
     let abandoned=false;
     const hydrate=async(native?:Api)=>{
       try{
-        const value=native?unwrap(await native.load_preferences()):JSON.parse(localStorage.getItem(localKey)||"null");
+        const value=native?unwrap(await native.load_preferences(),localeNow()):JSON.parse(localStorage.getItem(localKey)||"null");
         if(!abandoned){
           const loaded=parseStore(value);
           diskRevision.current=object(value)&&typeof value.revision==="number"?value.revision:0;
           state.current=loaded;setStore(loaded);writable.current=true;setReady(true);setError("");
         }
       }catch(e){
-        if(!abandoned){setError("Preferências não carregadas: "+errText(e));setReady(false);}
+        if(!abandoned){setError(message("Preferências não carregadas: {error}",{error:errText(e)}));setReady(false);}
       }
     };
     const dev=!nativeApi()&&(import.meta as unknown as {env?:{DEV?:boolean}}).env?.DEV;
@@ -119,12 +123,12 @@ export function usePreferences(){
     const stop=dev ? ()=>{} : watchDesktopApi(["load_preferences","save_preferences"], api=>{
       void hydrate(api as unknown as Api);
     },()=>{
-      if(!abandoned)setError("Aguardando a conexão com o aplicativo.");
+      if(!abandoned)setError(message("Aguardando a conexão com o aplicativo."));
     });
     return ()=>{abandoned=true;writable.current=false;stop();};
   },[]);
   const commit=useCallback((change:(old:Store)=>Store)=>{
-    if(!writable.current)throw Error("Aguarde o carregamento das configurações.");
+    if(!writable.current)throw Error(message("Aguarde o carregamento das configurações."));
     const next=change(state.current);
     const seq=++revision.current;state.current=next;setStore(next);
     queue.current=queue.current.catch(()=>{}).then(async()=>{
@@ -132,11 +136,11 @@ export function usePreferences(){
       try{
         const api=nativeApi();
         if(api?.save_preferences){
-          const answer=unwrap(await api.save_preferences(next,diskRevision.current));
+          const answer=unwrap(await api.save_preferences(next,diskRevision.current),localeNow());
           diskRevision.current=object(answer)&&typeof answer.revision==="number"?answer.revision:diskRevision.current+1;
         }
         else if(!api&&(import.meta as unknown as {env?:{DEV?:boolean}}).env?.DEV)localStorage.setItem(localKey,JSON.stringify(next));
-        else throw Error("Armazenamento de preferências indisponível.");
+        else throw Error(message("Armazenamento de preferências indisponível."));
         if(seq===revision.current)setError("");
       }catch(e){
         // Invalidate pending snapshots too: none of them was derived from the
@@ -147,34 +151,34 @@ export function usePreferences(){
         const api=nativeApi();
         if(api?.load_preferences){
           try {
-            const result=unwrap(await api.load_preferences());
+            const result=unwrap(await api.load_preferences(),localeNow());
             if(object(result)&&typeof result.revision==="number"){
               diskRevision.current=result.revision;
               const latest=parseStore(result);state.current=latest;setStore(latest);reloaded=true;writable.current=true;setReady(true);
             }
           }catch{/* Keep the original storage error visible. */}
         }
-        setError((reloaded?"Alteração não salva. Recarreguei as preferências: ":"Não foi possível salvar as preferências: ")+errText(e));
+        setError(message(reloaded?"Alteração não salva. Recarreguei as preferências: {error}":"Não foi possível salvar as preferências: {error}",{error:errText(e)}));
       }
     });
   },[]);
   const modifyProfile=(fn:(p:Profile)=>Profile)=>commit(s=>({...s,profiles:{...s.profiles,[s.activeProfile]:fn(s.profiles[s.activeProfile])}}));
   const update=(patch:Partial<Settings>)=>modifyProfile(p=>({...p,settings:cleanSettings({...p.settings,...patch})}));
   const setBinding=(cmd:CommandId,combo:string)=>modifyProfile(p=>{
-    if(!safeCombo(combo))throw Error("Use Ctrl ou Ctrl+Shift com uma letra, número ou tecla F. Atalhos de edição são reservados.");
+    if(!safeCombo(combo))throw Error(message("Use Ctrl ou Ctrl+Shift com uma letra, número ou tecla F. Atalhos de edição são reservados."));
     const collision=Object.entries(p.bindings).find(([id,key])=>id!==cmd&&key===combo);
-    if(collision)throw Error(combo+" já está em uso por “"+commands[collision[0] as CommandId][0]+"”.");
+    if(collision)throw Error(message("{shortcut} já está em uso por “{command}”.",{shortcut:combo,command:message(commands[collision[0] as CommandId][0])}));
     return {...p,bindings:{...p.bindings,[cmd]:combo}};
   });
   const createProfile=(raw:string)=>commit(s=>{
-    const name=raw.trim();if(!validName(name))throw Error("Informe um nome válido com até 40 caracteres.");
-    if(Object.keys(s.profiles).some(k=>k.toLowerCase()===name.toLowerCase()))throw Error("Já existe um perfil com esse nome.");
-    if(Object.keys(s.profiles).length>=12)throw Error("O limite é de 12 perfis.");
+    const name=raw.trim();if(!validName(name))throw Error(message("Informe um nome válido com até 40 caracteres."));
+    if(Object.keys(s.profiles).some(k=>k.toLowerCase()===name.toLowerCase()))throw Error(message("Já existe um perfil com esse nome."));
+    if(Object.keys(s.profiles).length>=12)throw Error(message("O limite é de 12 perfis."));
     return {...s,activeProfile:name,profiles:{...s.profiles,[name]:structuredClone(s.profiles[s.activeProfile])}};
   });
-  const selectProfile=(name:string)=>commit(s=>{if(!Object.hasOwn(s.profiles,name))throw Error("Perfil não encontrado.");return {...s,activeProfile:name};});
+  const selectProfile=(name:string)=>commit(s=>{if(!Object.hasOwn(s.profiles,name))throw Error(message("Perfil não encontrado."));return {...s,activeProfile:name};});
   const deleteProfile=(name:string)=>commit(s=>{
-    if(name===baseName)throw Error("O perfil padrão não pode ser excluído.");
+    if(name===baseName)throw Error(message("O perfil padrão não pode ser excluído."));
     const profiles={...s.profiles};delete profiles[name];return {...s,profiles,activeProfile:s.activeProfile===name?baseName:s.activeProfile};
   });
   const {settings,bindings}=store.profiles[store.activeProfile];

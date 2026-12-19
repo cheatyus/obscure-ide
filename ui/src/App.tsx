@@ -1,3 +1,4 @@
+import { I18nProvider, translate } from "./i18n";
 import {
   useCallback,
   useEffect,
@@ -127,7 +128,7 @@ import { watchDesktopApi } from "./desktop-ready";
 import { WindowResize } from "./components/WindowResize";
 import { EditorActionDialog, type EditorDialogModel } from "./components/EditorActionDialog";
 import { isEditable, formatJson, isJson, occurrences, virtualPath, wordAt, type CodeEdit, type EditorActionTarget } from "./editor-local-actions";
-import { semantic, type SemanticDoc, type SemanticEdits, type SemanticLocation } from "./semantic";
+import { semantic, setSemanticLocale, type SemanticDoc, type SemanticEdits, type SemanticLocation } from "./semantic";
 
 type Panel = "explorer" | "extensions";
 type CodeMenu = {target:EditorActionTarget; x:number; y:number};
@@ -190,6 +191,9 @@ export function App() {
   const project = useWorkspaceState();
   const { workspace, setWorkspace, roots } = project;
   const prefs = usePreferences();
+  const t = useCallback((source: string, args?: Readonly<Record<string, string | number>>) =>
+    translate(prefs.settings.locale, source, args), [prefs.settings.locale]);
+  useEffect(() => { setSemanticLocale(prefs.settings.locale); }, [prefs.settings.locale]);
   const [preferenceSection, setPreferenceSection] = useState<
     | "settings"
     | "profiles"
@@ -563,7 +567,7 @@ export function App() {
   function newFile() {
     returnToEditor();
     const uid = rid(),
-      name = "Sem título " + ++count.current;
+      name = t("Sem título {number}", {number:++count.current});
     setTabs((ts) => [
       ...ts,
       {
@@ -616,7 +620,7 @@ export function App() {
           entry: { id: stored.id, name: stored.name, kind: "file" },
           workspace: null,
         });
-      notify("Arquivo salvo.");
+      notify(t("Arquivo salvo."));
       return true;
     } finally {
       setSaving(false);
@@ -684,7 +688,7 @@ export function App() {
         (tab) => tabWithin(tab, entry.id) && tab.saved !== tab.text,
       )
     ) {
-      notify("Salve ou feche as alterações neste item antes de continuar.");
+      notify(t("Salve ou feche as alterações neste item antes de continuar."));
       return;
     }
     setMutationError("");
@@ -699,7 +703,7 @@ export function App() {
       )
     ) {
       setMutationError(
-        "Salve ou feche as alterações neste item antes de continuar.",
+        t("Salve ou feche as alterações neste item antes de continuar."),
       );
       return;
     }
@@ -736,11 +740,11 @@ export function App() {
           old ? { ...old, entry: moved(old.entry, updated) } : old,
         );
         setTreeFocus({ id: updated.id, nonce: ++focusSequence.current });
-        notify("Renomeado: " + updated.name);
+        notify(t("Renomeado: {name}", {name:updated.name}));
       } else {
         const response = await result(bridge().trash_entry(entry.id));
         if (!response?.trashed)
-          throw Error("Não foi possível mover esse item para a recuperação.");
+          throw Error(t("Não foi possível mover esse item para a recuperação."));
         const gone = docs.current.filter((tab) => tabWithin(tab, entry.id));
         const survivors = docs.current.filter(
           (tab) => !tabWithin(tab, entry.id),
@@ -767,7 +771,7 @@ export function App() {
               cache.current.delete(k);
         }, 0);
         history.forget(entry.id);
-        notify("Movido para a recuperação do Obscure.");
+        notify(t("Movido para a recuperação do Obscure."));
       }
       advanceTree((x) => x + 1);
       setMutation(null);
@@ -781,7 +785,7 @@ export function App() {
   function allowWorkspaceSwitch() {
     if (docs.current.some((x) => x.workspace && x.saved !== x.text)) {
       notify(
-        "Salve ou feche as alterações das pastas abertas antes de trocar o espaço de trabalho.",
+        t("Salve ou feche as alterações das pastas abertas antes de trocar o espaço de trabalho."),
       );
       return false;
     }
@@ -824,7 +828,7 @@ export function App() {
       )
     ) {
       notify(
-        "Salve ou feche os arquivos alterados desta pasta antes de removê-la.",
+        t("Salve ou feche os arquivos alterados desta pasta antes de removê-la."),
       );
       return;
     }
@@ -842,7 +846,7 @@ export function App() {
     if (folderLocation?.workspace?.id === folder.id) setFolderLocation(null);
     if (target.current?.root.id === folder.id) target.current = null;
     notify(
-      "Pasta removida do espaço de trabalho. Os arquivos não foram apagados.",
+      t("Pasta removida do espaço de trabalho. Os arquivos não foram apagados."),
     );
   }
   async function openWorkspace() {
@@ -885,8 +889,8 @@ export function App() {
       project.fromDocument(doc);
       notify(
         duplicate
-          ? "Cópia do espaço de trabalho salva."
-          : "Espaço de trabalho salvo.",
+          ? t("Cópia do espaço de trabalho salva.")
+          : t("Espaço de trabalho salvo."),
       );
     }
   }
@@ -924,30 +928,30 @@ export function App() {
     advanceTree((x) => x + 1);
     if (entry.kind === "file") await openEntry(entry, root || null);
     else setTreeFocus({ id: entry.id, nonce: ++focusSequence.current });
-    notify(entry.kind === "file" ? "Arquivo criado." : "Pasta criada.");
+    notify(entry.kind === "file" ? t("Arquivo criado.") : t("Pasta criada."));
   }
   async function copyPath(entry: Entry, relative: boolean) {
     const paths = await result(bridge().entry_paths(entry.id));
     const value = relative ? paths.relative : paths.absolute;
     if (!value)
       throw Error(
-        "Este arquivo não tem caminho relativo no espaço de trabalho.",
+        t("Este arquivo não tem caminho relativo no espaço de trabalho."),
       );
     await copyWorkbenchText(value);
-    notify(relative ? "Caminho relativo copiado." : "Caminho copiado.");
+    notify(relative ? t("Caminho relativo copiado.") : t("Caminho copiado."));
   }
   async function clipboardPut(entry: Entry, cut: boolean) {
     if (
       cut &&
       docs.current.some((x) => tabWithin(x, entry.id) && x.text !== x.saved)
     )
-      throw Error("Salve ou feche os arquivos alterados antes de recortar.");
+      throw Error(t("Salve ou feche os arquivos alterados antes de recortar."));
     const marked = await result(bridge().copy_entries([entry.id], cut));
     setClipboardEntry(marked);
     notify(
       cut
-        ? "Recortado para colar em uma pasta do workspace."
-        : "Copiado para colar em uma pasta do workspace.",
+        ? t("Recortado para colar em uma pasta do workspace.")
+        : t("Copiado para colar em uma pasta do workspace."),
     );
   }
   async function clipboardPaste(parent = selectedParent()) {
@@ -986,7 +990,7 @@ export function App() {
     }
     setExpanded((prev) => new Set([...prev, parent.id]));
     advanceTree((x) => x + 1);
-    notify("Conteúdo colado.");
+    notify(t("Conteúdo colado."));
   }
   async function showGallery(folder: Entry, root: Workspace | null) {
     const png: Entry[] = [];
@@ -1049,7 +1053,7 @@ export function App() {
       setScopeFolders((prev) => ({ ...prev, [id]: saved }));
     } else
       setScopeWorkspace(await result(bridge().save_workspace_settings(data)));
-    notify("Configurações locais salvas.");
+    notify(t("Configurações locais salvas."));
   }
   function enableSection(sec: ExplorerSection) {
     setSectionSet((prev) => new Set([...prev, sec]));
@@ -1074,7 +1078,7 @@ export function App() {
       prev.some((x) => x.id === entry.id) ? prev : [...prev, entry],
     );
     enableSection("chat");
-    notify("Adicionado ao rascunho local; nada enviado.");
+    notify(t("Adicionado ao rascunho local; nada enviado."));
   }
   async function compareEntry(entry: Entry) {
     returnToEditor();
@@ -1120,14 +1124,14 @@ export function App() {
   function confirmCodeTarget(target: EditorActionTarget) {
     const tab = docs.current.find(t => t.uid === target.uid);
     if (!isEditable(tab) || tab.text !== target.source || tab.name !== target.name)
-      throw Error("O editor mudou desde a abertura do menu. Tente novamente.");
+      throw Error(t("O editor mudou desde a abertura do menu. Tente novamente."));
     return tab;
   }
   function editCodeAtTarget(target: EditorActionTarget, insert: string) {
     confirmCodeTarget(target);
     const handle=codeEditor(target.uid);
     if (!handle?.applyEdits([{from:target.from,to:target.to,insert}]))
-      throw Error("O editor não está mais visível. Abra a aba e tente novamente.");
+      throw Error(t("O editor não está mais visível. Abra a aba e tente novamente."));
     handle.focus();
   }
   async function copyCode(target: EditorActionTarget, cut = false) {
@@ -1149,10 +1153,10 @@ export function App() {
       }
     }
     if (plain === undefined && native) plain = await result(bridge().clipboard_text!());
-    if (plain === undefined) throw Error("Não foi possível ler a área de transferência. Use Ctrl+V no editor.");
-    if (!plain.length) throw Error("A área de transferência não contém texto.");
+    if (plain === undefined) throw Error(t("Não foi possível ler a área de transferência. Use Ctrl+V no editor."));
+    if (!plain.length) throw Error(t("A área de transferência não contém texto."));
     if (plain.length > 2 * 1024 * 1024 || plain.includes("\0"))
-      throw Error("O texto para colar é inválido ou excede o limite.");
+      throw Error(t("O texto para colar é inválido ou excede o limite."));
     editCodeAtTarget(target, plain.replace(/\r\n?/g,"\n"));
   }
   function changeOccurrences(target: EditorActionTarget) {
@@ -1160,13 +1164,13 @@ export function App() {
     const match = occurrences(target.source,target);
     const handle=codeEditor(target.uid);
     if (!match.ranges.length || !handle?.setRanges(match.ranges,match.primary))
-      throw Error("Nenhuma ocorrência selecionável neste editor.");
+      throw Error(t("Nenhuma ocorrência selecionável neste editor."));
     handle.focus();
-    notify(match.ranges.length + (match.ranges.length === 1 ? " ocorrência selecionada." : " ocorrências selecionadas no arquivo atual."));
+    notify(t("Ocorrências selecionadas neste arquivo: {count}.", {count:match.ranges.length}));
   }
   const analysisLock = useRef(false);
   async function withCodeAnalysis<T>(analyze: () => Promise<T>) {
-    if (analysisLock.current) throw Error("Aguarde a análise local em andamento.");
+    if (analysisLock.current) throw Error(t("Aguarde a análise local em andamento."));
     analysisLock.current = true;
     setCodeBusy(true);
     try {return await analyze();}
@@ -1180,7 +1184,7 @@ export function App() {
   function verifySemanticSource(source: SemanticDoc) {
     const tab = docs.current.find(t=>t.uid===source.id);
     if (!isEditable(tab) || source.text!==tab.text || source.name!==tab.name || source.path!==virtualPath(tab))
-      throw Error("Um dos arquivos abertos mudou. Abra o menu de novo para recalcular.");
+      throw Error(t("Um dos arquivos abertos mudou. Abra o menu de novo para recalcular."));
     return tab;
   }
   function codeOffset(target: EditorActionTarget) {
@@ -1189,7 +1193,7 @@ export function App() {
   }
   function jumpCodeLocation(row: SemanticLocation, sources: SemanticDoc[]) {
     const source = sources.find(doc=>doc.id===row.id);
-    if (!source) throw Error("O destino não está em um arquivo aberto.");
+    if (!source) throw Error(t("O destino não está em um arquivo aberto."));
     const tab = verifySemanticSource(source);
     setCodeDialog(null);
     if (codeSeats.current.side === tab.uid) {
@@ -1214,7 +1218,7 @@ export function App() {
     const results = await withCodeAnalysis(() => semantic[action](sources, target.uid, codeOffset(target)));
     confirmCodeTarget(target);
     if (!results.length) {
-      notify("Nenhum destino encontrado nos arquivos JS/TS abertos.");
+      notify(t("Nenhum destino encontrado nos arquivos JS/TS abertos."));
       return;
     }
     if (results.length === 1 && action !== "references") {
@@ -1224,39 +1228,39 @@ export function App() {
     const titles = {
       definition:"Definições", references:"Referências", typeDefinition:"Definições de tipo", implementations:"Implementações",
     };
-    setCodeDialog({type:"locations",title:titles[action],locations:results,choose:(row)=>jumpCodeLocation(row,sources)});
+    setCodeDialog({type:"locations",title:t(titles[action]),locations:results,choose:(row)=>jumpCodeLocation(row,sources)});
   }
   async function callHierarchy(target: EditorActionTarget) {
     const sources=semanticSources(target);
     const nodes=await withCodeAnalysis(()=>semantic.calls(sources,target.uid,codeOffset(target)));
     confirmCodeTarget(target);
-    if (!nodes.length) {notify("Não foi possível identificar uma função para a hierarquia.");return;}
+    if (!nodes.length) {notify(t("Não foi possível identificar uma função para a hierarquia."));return;}
     const groups=nodes.flatMap(node=>[
-      {label:"Chamadas recebidas · "+node.symbol,items:node.incoming.flatMap(call=>
+      {label:t("Chamadas recebidas · {name}", {name: node.symbol}),items:node.incoming.flatMap(call=>
         (call.sites.length?call.sites:[call.item]).map(location=>({...location,label:call.symbol})))},
-      {label:"Chamadas realizadas · "+node.symbol,items:node.outgoing.flatMap(call=>
+      {label:t("Chamadas realizadas · {name}", {name: node.symbol}),items:node.outgoing.flatMap(call=>
         (call.sites.length?call.sites:[call.item]).map(location=>({...location,label:call.symbol})))},
     ]);
-    setCodeDialog({type:"locations",title:"Hierarquia de chamadas",locations:[],groups,choose:row=>jumpCodeLocation(row,sources)});
+    setCodeDialog({type:"locations",title:t("Hierarquia de chamadas"),locations:[],groups,choose:row=>jumpCodeLocation(row,sources)});
   }
   async function quickFixCode(target: EditorActionTarget) {
     const tab=confirmCodeTarget(target),sources=semanticSources(target);
     const fixes=await withCodeAnalysis(()=>semantic.codeFixes(sources,target.uid,
       {start:target.from,end:target.to},{tabSize:editorScope(tab).tabSize??2,insertSpaces:true}));
     confirmCodeTarget(target);
-    if (!fixes.length) {notify("Nenhuma correção local disponível nesta seleção.");return;}
-    setCodeDialog({type:"refactors",title:"Correção rápida",choices:fixes.map((fix,i)=>({
+    if (!fixes.length) {notify(t("Nenhuma correção local disponível nesta seleção."));return;}
+    setCodeDialog({type:"refactors",title:t("Correção rápida"),choices:fixes.map((fix,i)=>({
       refactor:"local",action:String(i),label:fix.title,detail:fix.diagnostic.message,
     })),choose:async(choice)=>{
       const fix=fixes[Number(choice.action)];
-      if(fix)reviewSemanticEdits("Revisar correção",fix.edits,sources);
+      if(fix)reviewSemanticEdits(t("Revisar correção"),fix.edits,sources);
     }});
   }
   function prepareSemanticEdits(changes: readonly SemanticEdits[], sources: readonly SemanticDoc[]) {
     const seen = new Set<string>();
     return changes.flatMap(group => {
       const source = sources.find(t=>t.id===group.id);
-      if (!source || seen.has(group.id)) throw Error("A ação retornou um arquivo fora dos editores abertos.");
+      if (!source || seen.has(group.id)) throw Error(t("A ação retornou um arquivo fora dos editores abertos."));
       seen.add(group.id);
       const tab = verifySemanticSource(source);
       const edits:CodeEdit[] = group.changes.map(e => ({from:e.start,to:e.end,insert:e.text}))
@@ -1264,18 +1268,18 @@ export function App() {
       let end = 0;
       for (const edit of edits) {
         if (!Number.isInteger(edit.from)||!Number.isInteger(edit.to)||edit.from<end||edit.to<edit.from||edit.to>source.text.length)
-          throw Error("A análise retornou alterações conflitantes.");
+          throw Error(t("A análise retornou alterações conflitantes."));
         end=edit.to;
       }
       if (!edits.length) return [];
-      if (edits.length>4000) throw Error("A ação faria alterações demais em um único arquivo.");
+      if (edits.length>4000) throw Error(t("A ação faria alterações demais em um único arquivo."));
       const tx = ChangeSet.of(edits, source.text.length);
       const text = tx.apply(Text.of(source.text.split("\n"))).toString();
       return [{tab,tx,edits,text}];
     });
   }
   function applySemanticEdits(changes: readonly SemanticEdits[], sources: readonly SemanticDoc[]) {
-    if (saving) throw Error("Aguarde até que o salvamento atual termine.");
+    if (saving) throw Error(t("Aguarde até que o salvamento atual termine."));
     for (const original of sources) verifySemanticSource(original);
     const plan = prepareSemanticEdits(changes,sources);
     const updated = new Map(plan.map(item=>[item.tab.uid,item.text]));
@@ -1283,7 +1287,7 @@ export function App() {
       manualSaveOnly.current.add(tab.uid);
       const editorHandle = codeEditor(tab.uid);
       if (editorHandle) {
-        if (!editorHandle.applyEdits(edits)) throw Error("Não foi possível aplicar uma das alterações no editor.");
+        if (!editorHandle.applyEdits(edits)) throw Error(t("Não foi possível aplicar uma das alterações no editor."));
       } else {
         const key=tab.uid+"|"+tab.name, state=cache.current.get(key);
         if (state?.doc.toString()===tab.text)
@@ -1293,12 +1297,12 @@ export function App() {
     }
     setTabs(tabs=>tabs.map(tab=>updated.has(tab.uid)?{...tab,text:updated.get(tab.uid)!}:tab));
     setCodeDialog(null);
-    if (plan.length) notify(plan.length===1?"Alterações aplicadas. Salve quando quiser gravar.":"Alterações aplicadas aos editores. Nenhum arquivo salvo.");
-    else notify("O documento já está formatado.");
+    if (plan.length) notify(plan.length===1?t("Alterações aplicadas. Salve quando quiser gravar."):t("Alterações aplicadas aos editores. Nenhum arquivo salvo."));
+    else notify(t("O documento já está formatado."));
   }
   function reviewSemanticEdits(title: string, changes: readonly SemanticEdits[], sources: readonly SemanticDoc[]) {
     const plan = prepareSemanticEdits(changes,sources);
-    if (!plan.length) throw Error("A análise não encontrou mudanças a aplicar.");
+    if (!plan.length) throw Error(t("A análise não encontrou mudanças a aplicar."));
     const compact = (value:string) => value.length>100 ? value.slice(0,100)+"…" : value;
     setCodeDialog({type:"review",title,files:plan.map(({tab,edits})=>({
       id:tab.uid,name:tab.name,count:edits.length,
@@ -1307,11 +1311,11 @@ export function App() {
   }
   function renameCode(target: EditorActionTarget) {
     const word=wordAt(target.source,target.cursor);
-    if (!word) throw Error("Coloque o cursor sobre um símbolo para renomear.");
+    if (!word) throw Error(t("Coloque o cursor sobre um símbolo para renomear."));
     const sources=semanticSources(target);
-    setCodeDialog({type:"rename",title:"Renomear símbolo",name:word.text,submit:async(newName)=>{
+    setCodeDialog({type:"rename",title:t("Renomear símbolo"),name:word.text,submit:async(newName)=>{
       const changes=await withCodeAnalysis(()=>semantic.rename(sources,target.uid,codeOffset(target),newName));
-      reviewSemanticEdits("Revisar renomeação",changes,sources);
+      reviewSemanticEdits(t("Revisar renomeação"),changes,sources);
     }});
   }
   async function refactorCode(target: EditorActionTarget) {
@@ -1320,12 +1324,12 @@ export function App() {
     const choices=await withCodeAnalysis(()=>semantic.refactors(sources,target.uid,range));
     confirmCodeTarget(target);
     if (!choices.length) {
-      notify("Nenhuma refatoração local disponível para esta seleção.");
+      notify(t("Nenhuma refatoração local disponível para esta seleção."));
       return;
     }
     setCodeDialog({type:"refactors",title:"Refatorar",choices,choose:async(choice)=>{
       const changes=await withCodeAnalysis(()=>semantic.refactor(sources,target.uid,range,choice.refactor,choice.action));
-      reviewSemanticEdits("Revisar refatoração",changes,sources);
+      reviewSemanticEdits(t("Revisar refatoração"),changes,sources);
     }});
   }
   const canFormat = (name:string) => isJson(name)||semantic.supports(name);
@@ -1333,7 +1337,7 @@ export function App() {
     const tab=confirmCodeTarget(target), tabSize=editorScope(tab).tabSize??2;
     if (isJson(tab.name)) {
       const text=formatJson(tab.text,tabSize);
-      if(text===tab.text){notify("O documento já está formatado.");return;}
+      if(text===tab.text){notify(t("O documento já está formatado."));return;}
       applySemanticEdits([{id:tab.uid,changes:[{start:0,end:tab.text.length,text}]}],
         [{id:tab.uid,name:tab.name,path:virtualPath(tab),text:tab.text}]);
     } else {
@@ -1404,7 +1408,7 @@ export function App() {
       action(edit,"Colar",()=>clipboardPaste(dir?entry:undefined),{key:"Ctrl+V",disabled:!clipboardEntry}),
       {label:tools,group:tools,children:[
         ...(file?[
-          action("Comparação","Marcar para comparar",()=>{setCompareFrom(entry);notify("Selecionado: "+entry.name)}),
+          action("Comparação","Marcar para comparar",()=>{setCompareFrom(entry);notify(t("Selecionado: {name}", {name:entry.name}))}),
           action("Comparação","Comparar",()=>compareEntry(entry),{disabled:!compareFrom||compareFrom.id===entry.id,title:"Comparar com o arquivo marcado"}),
         ]:[]),
         action("Outros","Rascunho de chat",()=>attachDraft(entry),{title:"Adicionar como referência local; nada é enviado"}),
@@ -1436,7 +1440,7 @@ export function App() {
     );
     bumpEditor((n) => n + 1);
     setWorkspaceDialog(null);
-    notify("Recarregado do disco.");
+    notify(t("Recarregado do disco."));
   }
   function closeWholeWindow() {
     return run(async () => {
@@ -1498,7 +1502,7 @@ export function App() {
       await loadPlugins();
       setPanel("extensions");
       showPrimary(true);
-      notify("Extensão importada: " + p.name);
+      notify(t("Extensão importada: {name}", {name:p.name}));
     }
   }
   function theme(id: string, n: string, items = plugins) {
@@ -1561,7 +1565,7 @@ export function App() {
   function previewMd() {
     if (current && !viewMode && isMd(current.name))
       setMarkdownPreview(!preview);
-    else notify("Abra um README ou Markdown para visualizar a prévia.");
+    else notify(t("Abra um README ou Markdown para visualizar a prévia."));
   }
   const commands: Cmd[] = [
     { label: "Novo arquivo", key: "Ctrl+N", run: newFile },
@@ -1718,7 +1722,7 @@ export function App() {
   function flattenMenu(items: readonly MenuAction[]): Cmd[] {
     return items.flatMap((item): Cmd[] => item.children
       ? flattenMenu(item.children)
-      : [{ label: item.label, key: item.key, disabled: item.disabled, run: item.run }]);
+      : [{ label: t(item.label), key: item.key, disabled: item.disabled, run: item.run }]);
   }
   const paletteCommands = Object.values(menus).flatMap(flattenMenu);
   useEffect(() => {
@@ -1737,7 +1741,7 @@ export function App() {
         await project.sync().catch(message);
         if (mounted) await loadPlugins().catch(message);
       })();
-    }, () => notify("Aguardando a conexão com a janela do Obscure."));
+    }, () => notify(t("Aguardando a conexão com a janela do Obscure.")));
     return () => {
       mounted = false;
       stop();
@@ -2083,6 +2087,7 @@ export function App() {
       p.snippets.map((s) => ({ ...s, plugin: p.name })),
     );
   return (
+    <I18nProvider locale={prefs.settings.locale}>
     <main className="workbench" data-obscure-version={DISPLAY_VERSION}>
       <header className="topbar">
         <span
@@ -2093,7 +2098,7 @@ export function App() {
         >
           <Glyph />
         </span>
-        <nav className="menus" aria-label="Menu principal">
+        <nav className="menus" aria-label={t("Menu principal")}>
           {Object.keys(menus).map((name) => (
             <div className="menu-slot" key={name}>
               <button
@@ -2115,23 +2120,23 @@ export function App() {
                   setMenu({ name, anchor: e.currentTarget });
                 }}
               >
-                {name}
+                {t(name)}
               </button>
             </div>
           ))}
         </nav>
-        <div className="history-nav" aria-label="Histórico de navegação">
+        <div className="history-nav" aria-label={t("Histórico de navegação")}>
           <button
-            title="Voltar (Alt+←)"
-            aria-label="Voltar na navegação"
+            title={t("Voltar (Alt+←)")}
+            aria-label={t("Voltar na navegação")}
             disabled={!history.canBack}
             onClick={() => navigate(-1)}
           >
             <ArrowLeft size={15} />
           </button>
           <button
-            title="Avançar (Alt+→)"
-            aria-label="Avançar na navegação"
+            title={t("Avançar (Alt+→)")}
+            aria-label={t("Avançar na navegação")}
             disabled={!history.canForward}
             onClick={() => navigate(1)}
           >
@@ -2173,26 +2178,26 @@ export function App() {
         />
       </header>
       <div className={"body"+(prefs.settings.secondarySidebar?" has-secondary":"")} ref={shellBody}>
-        <nav className="rail" aria-label="Atividades">
+        <nav className="rail" aria-label={t("Atividades")}>
           <button
-            aria-label="Explorador"
-            title="Explorador"
+            aria-label={t("Explorador")}
+            title={t("Explorador")}
             className={sidebar && panel === "explorer" ? "active" : ""}
             onClick={() => changePanel("explorer")}
           >
             <Files />
           </button>
           <button
-            aria-label="Buscar no arquivo"
-            title="Buscar no arquivo (Ctrl+F)"
+            aria-label={t("Buscar no arquivo")}
+            title={t("Buscar no arquivo (Ctrl+F)")}
             disabled={!current || !!viewMode}
             onClick={search}
           >
             <Search />
           </button>
           <button
-            aria-label="Extensões"
-            title="Extensões"
+            aria-label={t("Extensões")}
+            title={t("Extensões")}
             className={sidebar && panel === "extensions" ? "active" : ""}
             onClick={() => changePanel("extensions")}
           >
@@ -2200,22 +2205,22 @@ export function App() {
           </button>
           <div className="rail-spacer" />
           <button
-            aria-label="Alternar barra lateral"
-            title="Alternar barra lateral"
+            aria-label={t("Alternar barra lateral")}
+            title={t("Alternar barra lateral")}
             onClick={() => showPrimary(!sidebar)}
           >
             {sidebar ? <PanelLeftClose /> : <PanelLeftOpen />}
           </button>
-          <button type="button" className="rail-settings" aria-label="Configurações"
-            title={"Configurações (" + prefs.bindings.settings + ")"}
+          <button type="button" className="rail-settings" aria-label={t("Configurações")}
+            title={t("Configurações ({shortcut})", {shortcut:prefs.bindings.settings})}
             onClick={() => setPreferenceSection("settings")}>
             <Settings size={16} aria-hidden="true" />
           </button>
         </nav>
         {sidebar && (
-          <aside className="side primary-side" style={{ width: primaryActual }} aria-label="Barra lateral principal">
+          <aside className="side primary-side" style={{ width: primaryActual }} aria-label={t("Barra lateral principal")}>
             <div className="side-title">
-              {panel === "explorer" ? "EXPLORADOR" : "EXTENSÕES"}
+              {panel === "explorer" ? t("EXPLORADOR") : t("EXTENSÕES")}
               {panel === "explorer" ? (
                 <ExplorerToolbar
                   create={(kind) => startCreate(kind)}
@@ -2252,8 +2257,8 @@ export function App() {
                     toggle={() => toggleSection("editors")}
                     extra={
                       <button
-                        title="Novo arquivo de texto"
-                        aria-label="Novo arquivo"
+                        title={t("Novo arquivo de texto")}
+                        aria-label={t("Novo arquivo")}
                         onClick={newFile}
                       >
                         <FilePlus2 size={14} />
@@ -2277,8 +2282,8 @@ export function App() {
                     toggle={() => toggleSection("folders")}
                     extra={
                       <button
-                        title="Adicionar pasta ao workspace"
-                        aria-label="Adicionar pasta ao espaço de trabalho"
+                        title={t("Adicionar pasta ao workspace")}
+                        aria-label={t("Adicionar pasta ao espaço de trabalho")}
                         onClick={run(addFolder)}
                       >
                         <FolderPlus size={14} />
@@ -2291,7 +2296,7 @@ export function App() {
                       </p>
                     )}
                     {explorerOrder.rootsPending && roots.length > 1 ? (
-                      <p className="explorer-hint" role="status">Carregando ordem das pastas…</p>
+                      <p className="explorer-hint" role="status">{t("Carregando ordem das pastas…")}</p>
                     ) : roots.length ? (
                       <div className="workspace-roots">
                         {explorerOrder.roots.map((root) => {
@@ -2303,7 +2308,7 @@ export function App() {
                               <button
                                 className="tree-item"
                                 aria-expanded={open}
-                                title={root.name + " · Pasta do workspace"}
+                                title={t("{name} · Pasta do workspace", {name:root.name})}
                                 onFocus={() => {
                                   target.current = { entry: folder, root };
                                 }}
@@ -2386,12 +2391,9 @@ export function App() {
                     ) : (
                       <div className="side-empty">
                         <Folder size={22} />
-                        <strong>Nenhuma pasta aberta</strong>
-                        <p>
-                          Use o explorador para adicionar pastas de trabalho.
-                        </p>
-                        <button onClick={run(openFolder)}>
-                          Abrir pasta <ChevronRight size={13} />
+                        <strong>{t("Nenhuma pasta aberta")}</strong>
+                        <p>{t("Use o explorador para adicionar pastas de trabalho.")} </p>
+                        <button onClick={run(openFolder)}>{t("Abrir pasta")} <ChevronRight size={13} />
                         </button>
                       </div>
                     )}
@@ -2410,7 +2412,7 @@ export function App() {
                         outlineFor(focused.name, focused.text).map((item) => (
                           <button
                             key={item.line}
-                            title={"Ir à linha " + item.line}
+                            title={t("Ir à linha {line}", {line:item.line})}
                             onClick={() => jumpTo(item.line, 1)}
                           >
                             <Code2 size={13} />
@@ -2418,7 +2420,7 @@ export function App() {
                           </button>
                         ))
                       ) : (
-                        <p className="explorer-hint">Abra um editor.</p>
+                        <p className="explorer-hint">{t("Abra um editor.")}</p>
                       )}
                     </div>
                   </ExplorerSectionBox>
@@ -2433,8 +2435,8 @@ export function App() {
                     extra={
                       focused?.id && (
                         <button
-                          title="Ver histórico do arquivo ativo"
-                          aria-label="Ver histórico do arquivo ativo"
+                          title={t("Ver histórico do arquivo ativo")}
+                          aria-label={t("Ver histórico do arquivo ativo")}
                           onClick={run(() =>
                             showTimeline({
                               id: focused.id!,
@@ -2467,10 +2469,10 @@ export function App() {
                           <button
                             className="explorer-script"
                             key={item.name}
-                            title={"Copiar comando: " + item.command}
+                            title={t("Copiar comando: {command}", {command:item.command})}
                             onClick={run(async () => {
                               await copyWorkbenchText(item.command);
-                              notify("Comando copiado; não executado.");
+                              notify(t("Comando copiado; não executado."));
                             })}
                           >
                             <span>{item.name}</span>
@@ -2478,9 +2480,7 @@ export function App() {
                           </button>
                         ))
                       ) : (
-                        <p className="explorer-hint">
-                          Nenhum script NPM na pasta ativa.
-                        </p>
+                        <p className="explorer-hint">{t("Nenhum script NPM na pasta ativa.")} </p>
                       )}
                     </div>
                   </ExplorerSectionBox>
@@ -2493,14 +2493,12 @@ export function App() {
                     open={!collapsedSections.has("chat")}
                     toggle={() => toggleSection("chat")}
                   >
-                    <p className="explorer-hint">
-                      Rascunho local · sem conexão. Nenhum arquivo é enviado.
-                    </p>
+                    <p className="explorer-hint">{t("Rascunho local · sem conexão. Nenhum arquivo é enviado.")} </p>
                     <div className="explorer-results">
                       {chatDraft.map((item) => (
                         <button
                           key={item.id}
-                          title={"Retirar " + item.name}
+                          title={t("Retirar {name}", {name:item.name})}
                           onClick={() =>
                             setChatDraft((prev) =>
                               prev.filter((x) => x.id !== item.id),
@@ -2520,12 +2518,11 @@ export function App() {
               </div>
             ) : (
               <div className="extensions">
-                <p>Temas e snippets locais.</p>
+                <p>{t("Temas e snippets locais.")}</p>
                 <button className="primary sm" onClick={run(importPlugin)}>
-                  <Download size={14} /> Importar pacote
-                </button>
+                  <Download size={14} /> {t("Importar pacote")} </button>
                 {plugins.length === 0 ? (
-                  <p className="muted">Nenhuma extensão instalada.</p>
+                  <p className="muted">{t("Nenhuma extensão instalada.")}</p>
                 ) : (
                   plugins.map((p) => (
                     <div className="plugin" key={p.id}>
@@ -2534,16 +2531,15 @@ export function App() {
                         {p.name}
                       </strong>
                       <small>
-                        {p.snippets.length} snippets ·{" "}
-                        {Object.keys(p.themes).length} temas
-                      </small>
+                        {p.snippets.length} {t("snippets ·")}{" "}
+                        {Object.keys(p.themes).length} {t("temas")} </small>
                       {Object.keys(p.themes).length > 0 && (
                         <select
-                          aria-label={"Selecionar tema de " + p.name}
+                          aria-label={t("Selecionar tema de {name}", {name:p.name})}
                           value={themeNames[p.id] || ""}
                           onChange={(e) => theme(p.id, e.target.value)}
                         >
-                          <option value="">Escolher tema…</option>
+                          <option value="">{t("Escolher tema…")}</option>
                           {Object.keys(p.themes).map((n) => (
                             <option key={n}>{n}</option>
                           ))}
@@ -2552,18 +2548,14 @@ export function App() {
                       <button
                         onClick={run(async () => {
                           if (await result(bridge().export_plugin(p.id)))
-                            notify("Extensão exportada.");
+                            notify(t("Extensão exportada."));
                         })}
                       >
-                        <Upload size={13} />
-                        Exportar
-                      </button>
+                        <Upload size={13} />{t("Exportar")} </button>
                     </div>
                   ))
                 )}
-                <button className="secondary sm" onClick={resetTheme}>
-                  Restaurar tema padrão
-                </button>
+                <button className="secondary sm" onClick={resetTheme}>{t("Restaurar tema padrão")} </button>
               </div>
             )}
           </aside>
@@ -2576,7 +2568,7 @@ export function App() {
             max={primaryCap}
           />
         )}
-        <section className="stage" ref={centerStage} aria-label="Coluna central"
+        <section className="stage" ref={centerStage} aria-label={t("Coluna central")}
           data-terminal-full={terminalExpanded || undefined}
           data-terminal-editor={terminalEditorVisible || undefined}>
           {(tabs.length > 0 || terminalInEditor) && (
@@ -2585,7 +2577,7 @@ export function App() {
                 className="tabs"
                 ref={tabList}
                 role="tablist"
-                aria-label={terminalInEditor ? "Editores abertos" : "Arquivos abertos"}
+                aria-label={terminalInEditor ? t("Editores abertos") : t("Arquivos abertos")}
               >
                 {orderedTabs.map((t) => (
                   <EditorFileTab key={t.uid} id={t.uid} name={t.name}
@@ -2593,18 +2585,18 @@ export function App() {
                     dirty={t.text !== t.saved} activate={activateFileTab} close={closeFileTab} />
                 ))}
                 {terminalInEditor && <div className={"tab terminal-filetab" + (terminalEditorVisible ? " selected" : "")}>
-                  <button type="button" role="tab" aria-label="Terminal no editor" title="Terminal no editor"
+                  <button type="button" role="tab" aria-label={t("Terminal no editor")} title={t("Terminal no editor")}
                     aria-selected={terminalEditorVisible} onClick={() => chooseBottom("terminal")}>
-                    <SquareTerminal size={14} aria-hidden="true" /><span className="tab-label">Terminal</span>
+                    <SquareTerminal size={14} aria-hidden="true" /><span className="tab-label">{t("Terminal")}</span>
                   </button>
-                  <button type="button" className="tab-x" aria-label="Fechar aba Terminal"
-                    title="Fechar aba sem encerrar a sessão"
+                  <button type="button" className="tab-x" aria-label={t("Fechar aba Terminal")}
+                    title={t("Fechar aba sem encerrar a sessão")}
                     onClick={() => { setTerminalInEditor(false); setLowerOpen(false); }}><X size={14} strokeWidth={2.4} aria-hidden="true" /></button>
                 </div>}
               </div>
               <button
-                title="Novo arquivo"
-                aria-label="Nova aba"
+                title={t("Novo arquivo")}
+                aria-label={t("Nova aba")}
                 className="add-tab"
                 onClick={newFile}
               >
@@ -2628,14 +2620,12 @@ export function App() {
               {current && (
                 <>
                   {viewMode && current.saved !== current.text && (
-                    <small title="Os bytes exibidos correspondem à versão salva no disco.">
-                      Rascunho preservado
-                    </small>
+                    <small title={t("Os bytes exibidos correspondem à versão salva no disco.")}>{t("Rascunho preservado")} </small>
                   )}
                   {isMd(current.name) && !viewMode && (
                     <button
-                      title="Prévia Markdown"
-                      aria-label="Prévia Markdown"
+                      title={t("Prévia Markdown")}
+                      aria-label={t("Prévia Markdown")}
                       className={preview ? "on" : ""}
                       onClick={previewMd}
                     >
@@ -2646,13 +2636,13 @@ export function App() {
                     <button
                       title={
                         current.hexView
-                          ? "Voltar à visualização normal"
-                          : "Visualizar bytes em hexadecimal"
+                          ? t("Voltar à visualização normal")
+                          : t("Visualizar bytes em hexadecimal")
                       }
                       aria-label={
                         current.hexView
-                          ? "Voltar à visualização normal"
-                          : "Visualizar bytes em hexadecimal"
+                          ? t("Voltar à visualização normal")
+                          : t("Visualizar bytes em hexadecimal")
                       }
                       className={viewMode === "hex" ? "on" : ""}
                       onClick={toggleHex}
@@ -2662,8 +2652,8 @@ export function App() {
                   )}
                   {!viewMode && (
                     <button
-                      title="Salvar"
-                      aria-label="Salvar arquivo"
+                      title={t("Salvar")}
+                      aria-label={t("Salvar arquivo")}
                       disabled={saving}
                       onClick={run(async () => {
                         await save(current.uid);
@@ -2730,7 +2720,7 @@ export function App() {
               {sideDoc && (
                 <section
                   className="split-side"
-                  aria-label="Editor lateral"
+                  aria-label={t("Editor lateral")}
                   onFocusCapture={() => setSideFocused(true)}
                 >
                   <header>
@@ -2742,8 +2732,8 @@ export function App() {
                     </span>
                     {!sideDoc.readonlyMode && !sideDoc.hexView && (
                       <button
-                        title="Salvar editor lateral"
-                        aria-label="Salvar editor lateral"
+                        title={t("Salvar editor lateral")}
+                        aria-label={t("Salvar editor lateral")}
                         onClick={run(async () => {
                           await save(sideDoc.uid);
                         })}
@@ -2752,8 +2742,8 @@ export function App() {
                       </button>
                     )}
                     <button
-                      title="Fechar divisão"
-                      aria-label="Fechar divisão"
+                      title={t("Fechar divisão")}
+                      aria-label={t("Fechar divisão")}
                       onClick={() => {
                         setSideUid("");
                         setSideFocused(false);
@@ -2844,7 +2834,7 @@ export function App() {
           <aside
             className="side secondary-side"
             style={{ width: secondaryActual }}
-            aria-label="Barra lateral secundária"
+            aria-label={t("Barra lateral secundária")}
           >
             <ExplorerSectionBox
               section="outline"
@@ -2862,7 +2852,7 @@ export function App() {
                   </button>
                 ))
               ) : (
-                <p className="explorer-hint">Abra um editor.</p>
+                <p className="explorer-hint">{t("Abra um editor.")}</p>
               )}
             </ExplorerSectionBox>
             <ExplorerSectionBox
@@ -2880,33 +2870,31 @@ export function App() {
           <SquareTerminal size={13} />
         </span>
         <span className="status-ready">
-          <i /> {ready ? "Local" : "Conectando"}
+          <i /> {ready ? t("Local") : t("Conectando")}
         </span>
         <button
-          aria-label="Alternar painel inferior"
+          aria-label={t("Alternar painel inferior")}
           aria-pressed={terminalInEditor ? terminalEditorVisible : panelOpen}
-          title={"Painel (" + prefs.bindings.panel + ")"}
+          title={t("Painel ({shortcut})", {shortcut:prefs.bindings.panel})}
           onClick={toggleLower}
         >
           <PanelBottom size={13} />
         </button>
-        <button
-          aria-label="Configurações"
-          title={"Configurações (" + prefs.bindings.settings + ")"}
+        <button className="status-settings"
+          aria-label={t("Configurações")}
+          title={t("Configurações ({shortcut})", {shortcut:prefs.bindings.settings})}
           onClick={() => setPreferenceSection("settings")}
         >
           <Settings size={15} aria-hidden="true" />
         </button>
         <div className="flex-1" />
         {!!viewMode && (
-          <span>
-            Somente leitura · {viewMode === "hex" ? "Hexadecimal" : "PNG"}
+          <span>{t("Somente leitura ·")} {viewMode === "hex" ? t("Hexadecimal") : "PNG"}
           </span>
         )}
         {current && !viewMode && (
           <>
-            <span>
-              Ln {cursor[0]}, Col {cursor[1]}
+            <span>{t("Ln {line}, Col {column}", {line:cursor[0],column:cursor[1]})}
             </span>
             <span>{current.encoding?.toUpperCase()}</span>
             <span>
@@ -2915,26 +2903,26 @@ export function App() {
                 .replace("\n", "LF")
                 .replace("\r", "CR")}
             </span>
-            <span>{current.language || lang(current.name)}</span>
+            <span>{t(current.language || lang(current.name))}</span>
           </>
         )}
-        <button aria-label="Comandos" title="Comandos" onClick={showPalette}>
+        <button aria-label={t("Comandos")} title={t("Comandos")} onClick={showPalette}>
           <Command size={12} />
         </button>
       </footer>
       {menu && (
-        <ContextMenu key={menu.name} title={menu.name} kind="top"
+        <ContextMenu key={menu.name} title={t(menu.name)} translateLabels={t} kind="top"
           position={{ anchor: menu.anchor }} actions={menus[menu.name]}
           dismiss={() => setMenu(null)} />
       )}
       {treeMenu && (
         <ContextMenu key={treeMenu.entry.id + ":" + treeMenu.x + ":" + treeMenu.y}
-          title={"Ações de " + treeMenu.entry.name} kind="tree"
+          title={t("Ações de {name}", {name: treeMenu.entry.name})} translateLabels={t} kind="tree"
           position={treeMenu} actions={menuFor(treeMenu.entry, treeMenuRoot)}
           dismiss={() => setTreeMenu(null)} />
       )}
       {treeDialog && (
-        <ContextMenu title="Painéis do explorador" kind="overflow"
+        <ContextMenu title={t("Painéis do explorador")} translateLabels={t} kind="overflow"
           position={{ anchor: treeDialog }}
           actions={(Object.keys(sections) as ExplorerSection[]).map((section) => ({
             label: sections[section],
@@ -2944,7 +2932,7 @@ export function App() {
           dismiss={() => setTreeDialog(undefined)} />
       )}
       {codeMenu && (
-        <ContextMenu title="Ações do editor" kind="editor" position={codeMenu}
+        <ContextMenu title={t("Ações do editor")} translateLabels={t} kind="editor" position={codeMenu}
           actions={editorCodeMenu(codeMenu.target)} dismiss={() => setCodeMenu(null)} />
       )}
       {codeDialog && (
@@ -2962,13 +2950,10 @@ export function App() {
       )}
       {gallery && (
         <WorkspaceDialog
-          title={"Prévia PNG · " + gallery.folder.name}
+          title={t("Prévia PNG · {name}", {name:gallery.folder.name})}
           close={() => setGallery(null)}
         >
-          <p>
-            Selecione uma imagem PNG desta pasta. A prévia só lê a imagem
-            escolhida.
-          </p>
+          <p>{t("Selecione uma imagem PNG desta pasta. A prévia só lê a imagem escolhida.")} </p>
           {gallery.png.length ? (
             <div className="recent-list">
               {gallery.png.map((entry) => (
@@ -2985,13 +2970,10 @@ export function App() {
               ))}
             </div>
           ) : (
-            <p>Nenhum PNG nesta pasta.</p>
+            <p>{t("Nenhum PNG nesta pasta.")}</p>
           )}
           {gallery.limited && (
-            <p>
-              Lista limitada a até 60 arquivos PNG e 12 páginas da pasta
-              selecionada.
-            </p>
+            <p>{t("Lista limitada a até 60 arquivos PNG e 12 páginas da pasta selecionada.")} </p>
           )}
         </WorkspaceDialog>
       )}
@@ -2999,8 +2981,8 @@ export function App() {
         <JsonSettingsDialog
           title={
             config.entry
-              ? "Configurações de " + config.entry.name
-              : "Configuração do espaço de trabalho"
+              ? t("Configurações de {name}", {name: config.entry.name})
+              : t("Configuração do espaço de trabalho")
           }
           initial={config.data}
           save={saveScope}
@@ -3016,18 +2998,13 @@ export function App() {
       )}
       {workspaceDialog === "revert" && (
         <WorkspaceDialog
-          title="Reverter arquivo"
+          title={t("Reverter arquivo")}
           close={() => setWorkspaceDialog(null)}
         >
-          <p>
-            Recarregar <strong>{focused?.name}</strong> do disco? Alterações não
-            salvas neste arquivo serão descartadas.
-          </p>
+          <p>{t("Recarregar {name} do disco? Alterações não salvas neste arquivo serão descartadas.", {name:focused?.name ?? ""})} </p>
           <div className="dialog-actions">
-            <button onClick={() => setWorkspaceDialog(null)}>Cancelar</button>
-            <button className="primary" onClick={run(revert)}>
-              Reverter
-            </button>
+            <button onClick={() => setWorkspaceDialog(null)}>{t("Cancelar")}</button>
+            <button className="primary" onClick={run(revert)}>{t("Reverter")} </button>
           </div>
         </WorkspaceDialog>
       )}
@@ -3039,7 +3016,7 @@ export function App() {
           onOpenSnippets={() => {
             setPreferenceSection(null);
             if (focused) setSnippetDialog(true);
-            else notify("Abra um arquivo de texto primeiro.");
+            else notify(t("Abra um arquivo de texto primeiro."));
           }}
           tasks={npmScripts.map((item) => ({ label: item.name, type: "npm" }))}
           onOpenTasks={() => {
@@ -3062,7 +3039,7 @@ export function App() {
       {notification && (
         <div role="status" className="toast">
           {notification}
-          <button onClick={() => notify("")} aria-label="Fechar aviso">
+          <button onClick={() => notify("")} aria-label={t("Fechar aviso")}>
             <X size={14} />
           </button>
         </div>
@@ -3076,32 +3053,23 @@ export function App() {
           <section
             className="dialog"
             role="alertdialog"
-            aria-label="Alterações não salvas"
+            aria-label={t("Alterações não salvas")}
           >
             <div className="dialog-icon">
               <File size={20} />
             </div>
-            <h2>Salvar alterações?</h2>
-            <p>
-              O arquivo <strong>{confirmTab.name}</strong> foi alterado. Fechar
-              sem salvar descarta essas alterações.
-            </p>
+            <h2>{t("Salvar alterações?")}</h2>
+            <p>{t("O arquivo {name} foi alterado. Fechar sem salvar descarta essas alterações.", {name:confirmTab.name})} </p>
             <div className="dialog-actions">
-              <button autoFocus onClick={() => setConfirm(null)}>
-                Cancelar
-              </button>
-              <button disabled={saving} onClick={() => remove(confirmTab.uid)}>
-                Descartar
-              </button>
+              <button autoFocus onClick={() => setConfirm(null)}>{t("Cancelar")} </button>
+              <button disabled={saving} onClick={() => remove(confirmTab.uid)}>{t("Descartar")} </button>
               <button
                 className="primary"
                 disabled={saving}
                 onClick={run(async () => {
                   if (await save(confirmTab.uid)) remove(confirmTab.uid);
                 })}
-              >
-                Salvar
-              </button>
+              >{t("Salvar")} </button>
             </div>
           </section>
         </div>
@@ -3111,14 +3079,12 @@ export function App() {
           <section
             className="palette"
             role="dialog"
-            aria-label="Inserir snippet"
+            aria-label={t("Inserir snippet")}
             onMouseDown={(e) => e.stopPropagation()}
           >
-            <div className="list-title">INSERIR SNIPPET</div>
+            <div className="list-title">{t("INSERIR SNIPPET")}</div>
             {snippets.length === 0 ? (
-              <p className="p-4 muted">
-                Importe um pacote com snippets para começar.
-              </p>
+              <p className="p-4 muted">{t("Importe um pacote com snippets para começar.")} </p>
             ) : (
               snippets.map((s, i) => (
                 <button
@@ -3139,12 +3105,12 @@ export function App() {
             <button
               className="command-item"
               onClick={() => setSnippetDialog(false)}
-            >
-              Fechar <kbd>Esc</kbd>
+            >{t("Fechar")} <kbd>Esc</kbd>
             </button>
           </section>
         </div>
       )}
     </main>
+    </I18nProvider>
   );
 }

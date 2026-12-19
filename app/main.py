@@ -16,6 +16,8 @@ import time
 from assets import BundledUI, LocalFrontend, permitted_page
 from bridge import Api, NativeFiles
 from desktop_services import WorkbenchServices
+from host_locale import DEFAULT_LOCALE, QUIT_CONFIRMATION, error_text, for_dialog, normalize_locale, profile_locale, translate
+from preferences import Preferences
 from win_chrome import WinChrome
 
 VERSION = "0.5.8"
@@ -27,6 +29,17 @@ class Dialogs:
         self.webview = webview
         self.window = None
         self.chrome = None
+        self.locale = DEFAULT_LOCALE
+
+    def localization(self):
+        return {"global.quitConfirmation": for_dialog(self, QUIT_CONFIRMATION)}
+
+    def set_locale(self, locale):
+        self.locale = normalize_locale(locale)
+        # pywebview 6.2.1's WinForms form shares the Window localization dict.
+        current = getattr(self.window, "localization", None)
+        if isinstance(current, dict):
+            current.update(self.localization())
 
     def pick_folder(self):
         return self.window.create_file_dialog(self.webview.FileDialog.FOLDER) or ()
@@ -36,7 +49,8 @@ class Dialogs:
 
     def pick_plugins(self):
         return self.window.create_file_dialog(self.webview.FileDialog.OPEN, file_types=(
-            "Extensões (*.vsix;*.obscure-plugin;*.json)", "Todos os arquivos (*.*)")) or ()
+            for_dialog(self, "Extensões") + " (*.vsix;*.obscure-plugin;*.json)",
+            for_dialog(self, "Todos os arquivos") + " (*.*)")) or ()
 
     def pick_save(self, name):
         return self.window.create_file_dialog(self.webview.FileDialog.SAVE, save_filename=name) or ()
@@ -155,23 +169,43 @@ def wire_guard(window, ready, dialogs):
     window.events.restored += lambda: report_max_state(False)
 
 
+def preferences_dir():
+    return Path(os.environ.get("LOCALAPPDATA", str(Path.home()))) / "ObscureProject"
+
+
+def startup_locale(profile=None):
+    try:
+        return profile_locale(Preferences(preferences_dir(), profile).load())
+    except (OSError, ValueError):
+        return DEFAULT_LOCALE
+
+
 def main(argv=None):
+    argv = list(sys.argv[1:] if argv is None else argv)
+    # A version request or synthetic self-check never reads personal preferences.
+    synthetic = any(arg == "--version" or arg == "--self-check" or arg.startswith("--self-check=") for arg in argv)
+    cli_locale = DEFAULT_LOCALE if synthetic else startup_locale()
+    def t(source):
+        return translate(cli_locale, source)
+
     args = argparse.ArgumentParser(description="Obscure Project - WebView2")
     args.add_argument("--version", action="version", version="Obscure Project " + VERSION)
-    args.add_argument("--terminal", choices=("cmd","powershell","python","node"), help="Iniciar um perfil de terminal em nova janela")
-    args.add_argument("--terminal-folder", type=Path, help="Pasta de trabalho da nova janela")
-    args.add_argument("--profile", metavar="PERFIL", help="Abre uma janela com um perfil local existente")
-    args.add_argument("--self-check", type=Path, metavar="REPORT", help="Verificar o DOM e o bridge em uma janela de teste")
-    args.add_argument("files", type=Path, nargs="*", help="Arquivos para abrir, escolhidos na linha de comando")
+    args.add_argument("--terminal", choices=("cmd","powershell","python","node"), help=t("Iniciar um perfil de terminal em nova janela"))
+    args.add_argument("--terminal-folder", type=Path, help=t("Pasta de trabalho da nova janela"))
+    args.add_argument("--profile", metavar=t("PERFIL"), help=t("Abre uma janela com um perfil local existente"))
+    args.add_argument("--self-check", type=Path, metavar=t("RELATÓRIO"), help=t("Verificar o DOM e o bridge em uma janela de teste"))
+    args.add_argument("files", type=Path, nargs="*", help=t("Arquivos para abrir, escolhidos na linha de comando"))
     opt = args.parse_args(argv)
     if opt.self_check and opt.self_check.exists():
-        args.error("O relatório já existe. Escolha um novo nome.")
+        args.error(t("O relatório já existe. Escolha um novo nome."))
     if os.name != "nt":
-        args.error("Este host usa Microsoft Edge WebView2 no Windows.")
+        args.error(t("Este host usa Microsoft Edge WebView2 no Windows."))
     try:
         return launch(opt)
     except Exception as exc:
-        message = f"Falha ao iniciar o Obscure/WebView2: {exc}"
+        locale = DEFAULT_LOCALE if opt.self_check else startup_locale(opt.profile)
+        message = translate(locale, "Falha ao iniciar o Obscure/WebView2: {detail}",
+                            detail=error_text(locale, exc))
         if opt.self_check:
             if not opt.self_check.exists():
                 with opt.self_check.open("x", encoding="utf-8") as report:
@@ -193,7 +227,7 @@ def launch(opt):
     dialogs = Dialogs(webview)
     scratch = tempfile.TemporaryDirectory(prefix="obscure-smoke-") if opt.self_check else None
     testdir = Path(scratch.name) if scratch else None
-    preferences = testdir or Path(os.environ.get("LOCALAPPDATA", str(Path.home()))) / "ObscureProject"
+    preferences = testdir or preferences_dir()
     native = NativeFiles(dialogs, preferences)
     bridge = ChromeApi(native, ready.is_set, opt.profile)
     engine = LocalFrontend(BundledUI(ROOT / "ui" / "dist"))
@@ -201,8 +235,7 @@ def launch(opt):
                                 width=1180, height=760, min_size=(580, 360),
                                 frameless=True, easy_drag=False, resizable=True,
                                 background_color="#111117", text_select=True,
-                                localization={"global.quitConfirmation":
-                                  "Existem alterações não salvas. Deseja sair sem salvá-las?"})
+                                localization=dialogs.localization())
     dialogs.window = win
     wire_guard(win, ready, dialogs)
     result = {"ok":False, "version":VERSION, "renderer":"edgechromium"}
@@ -213,7 +246,7 @@ def launch(opt):
         if opt.terminal_folder:
             folder = native.grant(opt.terminal_folder.absolute())
             if folder["kind"] != "dir":
-                args.error("A pasta do terminal não existe.")
+                raise ValueError("A pasta do terminal não existe.")
             launch_terminal["folderId"] = folder["id"]
     for path in opt.files if not scratch else ():
         try:

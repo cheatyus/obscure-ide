@@ -1,3 +1,4 @@
+import { useI18n, isLocale, translate } from "../i18n";
 import {
   useEffect,
   useRef,
@@ -58,43 +59,44 @@ export function ExplorerToolbar({
   sectionsOpen: boolean;
   canCreate: boolean;
 }) {
+  const { t: tr } = useI18n();
   return (
     <div className="explorer-tools">
       <button
-        title="Novo arquivo"
-        aria-label="Criar arquivo na pasta"
+        title={tr("Novo arquivo")}
+        aria-label={tr("Criar arquivo na pasta")}
         disabled={!canCreate}
         onClick={() => create("file")}
       >
         <FilePlus2 size={15} />
       </button>
       <button
-        title="Nova pasta"
-        aria-label="Criar pasta"
+        title={tr("Nova pasta")}
+        aria-label={tr("Criar pasta")}
         disabled={!canCreate}
         onClick={() => create("dir")}
       >
         <FolderPlus size={15} />
       </button>
       <button
-        title="Atualizar explorador"
-        aria-label="Atualizar explorador"
+        title={tr("Atualizar explorador")}
+        aria-label={tr("Atualizar explorador")}
         disabled={!canCreate}
         onClick={refresh}
       >
         <RefreshCw size={14} />
       </button>
       <button
-        title="Recolher pastas"
-        aria-label="Recolher pastas"
+        title={tr("Recolher pastas")}
+        aria-label={tr("Recolher pastas")}
         disabled={!canCreate}
         onClick={collapse}
       >
         <ListTree size={14} />
       </button>
       <button
-        title="Painéis do explorador"
-        aria-label="Painéis do explorador"
+        title={tr("Painéis do explorador")}
+        aria-label={tr("Painéis do explorador")}
         aria-haspopup="menu"
         aria-expanded={sectionsOpen}
         onClick={(e) => sectionsMenu(e.currentTarget)}
@@ -119,12 +121,13 @@ export function ExplorerSectionBox({
   extra?: ReactNode;
   order?: {attrs: Record<string, string | undefined>; grip: ReactNode};
 }) {
+  const { t: tr } = useI18n();
   return (
     <div className="explorer-section">
       <div className="explorer-section-header" {...order?.attrs}>
         <button type="button" aria-expanded={open} onClick={toggle}>
           {open ? <ChevronDown size={13} /> : <ChevronRight size={13} />}
-          <span>{sections[section]}</span>
+          <span>{tr(sections[section])}</span>
         </button>
         {extra}
         {order?.grip}
@@ -144,8 +147,9 @@ export function OpenEditors({
   open: (tab: Tab) => void;
   close: (uid: string) => void;
 }) {
+  const { t: tr } = useI18n();
   if (!tabs.length)
-    return <p className="explorer-hint">Nenhum editor aberto.</p>;
+    return <p className="explorer-hint">{tr("Nenhum editor aberto.")}</p>;
   return (
     <div className="open-editors">
       {tabs.map((t) => (
@@ -155,19 +159,19 @@ export function OpenEditors({
         >
           <button
             title={t.name}
-            aria-label={"Ativar editor " + t.name}
+            aria-label={tr("Ativar editor {name}", {name:t.name})}
             onClick={() => open(t)}
           >
             <FileGlyph name={t.name} />
             <span>{t.name}</span>
             {t.saved !== t.text && (
-              <Circle size={7} fill="currentColor" aria-label="Alterado" />
+              <Circle size={7} fill="currentColor" aria-label={tr("Alterado")} />
             )}
           </button>
           <button
             className="editor-close-mini"
-            title={"Fechar " + t.name}
-            aria-label={"Fechar editor " + t.name}
+            title={tr("Fechar {name}", {name:t.name})}
+            aria-label={tr("Fechar editor {name}", {name:t.name})}
             onClick={() => close(t.uid)}
           >
             <X size={13} />
@@ -195,15 +199,16 @@ export function outlineFor(name: string, text: string): OutlineItem[] {
     .slice(0, 150);
 }
 export function TimelineList({ events }: { events: TimelineEvent[] | null }) {
+  const { t: tr, locale } = useI18n();
   if (events === null)
     return (
       <p className="explorer-hint">
-        Selecione um arquivo para ver o histórico local.
+        {tr("Selecione um arquivo para ver o histórico local.")}
       </p>
     );
   if (!events.length)
     return (
-      <p className="explorer-hint">Nenhum evento registrado localmente.</p>
+      <p className="explorer-hint">{tr("Nenhum evento registrado localmente.")}</p>
     );
   return (
     <ol className="timeline-list">
@@ -211,11 +216,14 @@ export function TimelineList({ events }: { events: TimelineEvent[] | null }) {
         <li key={e.at + "-" + i}>
           <Check size={12} />
           <span>
-            <b>{e.action}</b>
-            {e.detail && <small>{e.detail}</small>}
+            <b>{tr(({create:"Criado", move:"Movido", copy:"Copiado", trash:"Excluído", rename:"Renomeado", save:"Salvo"} as Record<string,string>)[e.action] ?? e.action)}</b>
+            {e.detail && <small>{e.action === "rename" ? e.detail :
+              e.action === "move" && e.detail.startsWith("Movido de ") ? tr("Movido de {name}", {name:e.detail.slice("Movido de ".length)}) :
+              e.action === "copy" && e.detail.startsWith("Copiado de ") ? tr("Copiado de {name}", {name:e.detail.slice("Copiado de ".length)}) :
+              ["Pasta criada", "Arquivo criado", "Salvo como", "Movido para a recuperação do Obscure"].includes(e.detail) ? tr(e.detail) : e.detail}</small>}
             <time dateTime={e.at}>
               {Number.isFinite(Date.parse(e.at))
-                ? new Date(e.at).toLocaleString("pt-BR")
+                ? new Date(e.at).toLocaleString(locale)
                 : e.at}
             </time>
           </span>
@@ -234,6 +242,7 @@ export function WorkspaceDialog({
   children: ReactNode;
   close: () => void;
 }) {
+  const { t: tr } = useI18n();
   const focus = useRef<HTMLElement>(null);
   useEffect(() => {
     focus.current
@@ -251,7 +260,7 @@ export function WorkspaceDialog({
       >
         <header>
           <h2>{title}</h2>
-          <button onClick={close} title="Fechar" aria-label="Fechar diálogo">
+          <button onClick={close} title={tr("Fechar")} aria-label={tr("Fechar diálogo")}>
             <X size={16} />
           </button>
         </header>
@@ -271,6 +280,7 @@ export function CreateEntryDialog({
   create: (name: string) => Promise<void>;
   close: () => void;
 }) {
+  const { t: tr } = useI18n();
   const [name, setName] = useState(""),
     [busy, setBusy] = useState(false),
     [error, setError] = useState("");
@@ -295,21 +305,21 @@ export function CreateEntryDialog({
   }
   return (
     <WorkspaceDialog
-      title={kind === "file" ? "Novo arquivo" : "Nova pasta"}
+      title={tr(kind === "file" ? "Novo arquivo" : "Nova pasta")}
       close={busy ? () => {} : close}
     >
       <p>
-        Em <strong>{parent.name}</strong>
+        {tr("Em")} <strong>{parent.name}</strong>
       </p>
       <form onSubmit={submit}>
         <label>
-          Nome
+          {tr("Nome")}
           <input
             autoFocus
-            aria-label="Nome"
+            aria-label={tr("Nome")}
             maxLength={240}
             value={name}
-            placeholder={kind === "file" ? "arquivo.txt" : "nova-pasta"}
+            placeholder={tr(kind === "file" ? "arquivo.txt" : "nova-pasta")}
             disabled={busy}
             onChange={(e) => setName(e.target.value)}
           />
@@ -317,10 +327,10 @@ export function CreateEntryDialog({
         {error && <p role="alert">{error}</p>}
         <div className="dialog-actions">
           <button type="button" onClick={close} disabled={busy}>
-            Cancelar
+            {tr("Cancelar")}
           </button>
           <button type="submit" className="primary" disabled={invalid || busy}>
-            Criar
+            {tr("Criar")}
           </button>
         </div>
       </form>
@@ -336,19 +346,20 @@ export function RecentDialog({
   open: (id: string) => void;
   close: () => void;
 }) {
+  const { t: tr } = useI18n();
   return (
-    <WorkspaceDialog title="Abrir recente" close={close}>
+    <WorkspaceDialog title={tr("Abrir recente")} close={close}>
       {items.length ? (
         <div className="recent-list">
           {items.map((x) => (
             <button key={x.id} onClick={() => open(x.id)}>
               {x.name}
-              <small>{x.kind}</small>
+              <small>{x.kind === "folder" ? tr("Pasta") : x.kind === "workspace" ? tr("Espaço de trabalho") : x.kind}</small>
             </button>
           ))}
         </div>
       ) : (
-        <p>Nenhuma pasta ou workspace recente.</p>
+        <p>{tr("Nenhuma pasta ou workspace recente.")}</p>
       )}
     </WorkspaceDialog>
   );
@@ -364,6 +375,7 @@ export function JsonSettingsDialog({
   save: (v: WorkspaceSettings) => Promise<void>;
   close: () => void;
 }) {
+  const { t: tr } = useI18n();
   const [draft, setDraft] = useState(JSON.stringify(initial, null, 2)),
     [error, setError] = useState(""),
     [busy, setBusy] = useState(false);
@@ -373,9 +385,10 @@ export function JsonSettingsDialog({
     setBusy(true);
     setError("");
     try {
-      const parsed: unknown = JSON.parse(draft);
+      let parsed: unknown;
+      try { parsed = JSON.parse(draft); } catch { throw Error(tr("JSON inválido.")); }
       if (!parsed || Array.isArray(parsed) || typeof parsed !== "object")
-        throw Error("Use um objeto JSON de configurações.");
+        throw Error(tr("Use um objeto JSON de configurações."));
       await save(parsed as WorkspaceSettings);
       close();
     } catch (e) {
@@ -388,12 +401,10 @@ export function JsonSettingsDialog({
     <WorkspaceDialog title={title} close={busy ? () => {} : close}>
       <form onSubmit={submit}>
         <p>
-          Configuração salva localmente. Quebra de linha, numeração, tabulação e
-          fonte podem ser aplicadas aos editores. Tarefas e formatação
-          automática não são executadas.
+          {tr("Configuração salva localmente. Quebra de linha, numeração, tabulação e fonte podem ser aplicadas aos editores. Tarefas e formatação automática não são executadas.")}
         </p>
         <textarea
-          aria-label="Configuração JSON"
+          aria-label={tr("Configuração JSON")}
           value={draft}
           onChange={(e) => setDraft(e.target.value)}
           rows={9}
@@ -403,10 +414,10 @@ export function JsonSettingsDialog({
         {error && <p role="alert">{error}</p>}
         <div className="dialog-actions">
           <button type="button" onClick={close} disabled={busy}>
-            Cancelar
+            {tr("Cancelar")}
           </button>
           <button type="submit" className="primary" disabled={busy}>
-            Salvar
+            {tr("Salvar")}
           </button>
         </div>
       </form>
@@ -427,8 +438,10 @@ export function copyWorkbenchText(value: string): Promise<void> {
       document.body.append(el);
       el.select();
       try {
-        if (!document.execCommand("copy"))
-          throw Error("A área de transferência não está disponível.");
+        if (!document.execCommand("copy")) {
+          const lang = document.documentElement.lang;
+          throw Error(translate(isLocale(lang) ? lang : "pt-BR", "A área de transferência não está disponível."));
+        }
       } finally {
         el.remove();
         previous?.focus();
@@ -492,12 +505,13 @@ export function ComparePanel({
   diff: Compared;
   close: () => void;
 }) {
+  const { t: tr } = useI18n();
   const rows = diffRows(diff.a, diff.b);
   return (
-    <section className="compare-panel" aria-label="Comparação local">
+    <section className="compare-panel" aria-label={tr("Comparação local")}>
       <header>
-        <strong>Comparação · somente leitura</strong>
-        <button onClick={close} aria-label="Fechar comparação">
+        <strong>{tr("Comparação · somente leitura")}</strong>
+        <button onClick={close} aria-label={tr("Fechar comparação")}>
           <X size={16} />
         </button>
       </header>
@@ -520,8 +534,7 @@ export function ComparePanel({
         ))}
       </div>
       <footer>
-        {Math.min(rows.length, 2400)} linhas comparadas · prévia até 1.200
-        linhas por arquivo
+        {tr("Linhas comparadas: {count} · prévia até 1.200 linhas por arquivo",{count:Math.min(rows.length, 2400)})}
       </footer>
     </section>
   );

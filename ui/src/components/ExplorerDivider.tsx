@@ -1,3 +1,4 @@
+import { useI18n } from "../i18n";
 import { type KeyboardEvent, type PointerEvent, useRef, useState } from "react";
 
 type Props = {
@@ -13,6 +14,7 @@ export function ExplorerDivider({
   min = 145,
   max = 540,
 }: Props) {
+  const { t: tr } = useI18n();
   const active = useRef<{ id: number; startX: number; startWidth: number } | null>(
     null,
   );
@@ -59,14 +61,14 @@ export function ExplorerDivider({
     <div
       className="explorer-divider"
       role="separator"
-      aria-label="Largura da barra lateral"
+      aria-label={tr("Largura da barra lateral")}
       aria-orientation="vertical"
       aria-valuemin={min}
       aria-valuemax={ceiling}
       aria-valuenow={clamp(width)}
-      aria-valuetext={clamp(width) + " pixels"}
+      aria-valuetext={tr("{count} pixels", {count:clamp(width)})}
       data-dragging={dragging || undefined}
-      title="Arraste para redimensionar a barra lateral"
+      title={tr("Arraste para redimensionar a barra lateral")}
       tabIndex={0}
       onPointerDown={begin}
       onPointerMove={move}

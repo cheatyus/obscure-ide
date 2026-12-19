@@ -1,3 +1,4 @@
+import { EditorState } from "@codemirror/state";
 import { searchPanelOpen } from "@codemirror/search";
 import { EditorView, ViewPlugin, type ViewUpdate } from "@codemirror/view";
 import "./find-panel.css";
@@ -40,7 +41,6 @@ function organizeFindPanel(panel: HTMLElement, handle: HTMLButtonElement) {
   };
 
   const title = row("title");
-  close.title = "Fechar busca (Esc)";
   title.append(handle, close);
   const settings = row("options");
   settings.append(...options);
@@ -48,7 +48,6 @@ function organizeFindPanel(panel: HTMLElement, handle: HTMLButtonElement) {
   const replacement = replace ? controls(replace, ["replace", "replaceAll"]) : null;
   panel.replaceChildren(title, query, settings, ...(replacement ? [replacement] : []));
   panel.setAttribute("role", "search");
-  panel.setAttribute("aria-label", "Localizar e substituir no arquivo");
   if (focusedField && selection) {
     focusedField.focus({ preventScroll: true });
     if (selection[0] !== null && selection[1] !== null) {
@@ -72,6 +71,9 @@ export const floatingFindPanel = ViewPlugin.fromClass(
 
     update(update: ViewUpdate) {
       const open = searchPanelOpen(update.state);
+      if (open && this.panel && update.state.facet(EditorState.phrases) !== update.startState.facet(EditorState.phrases)) {
+        this.localize(this.panel);
+      }
       if (open === searchPanelOpen(update.startState)) return;
       if (open) this.schedule();
       else this.detach();
@@ -90,6 +92,33 @@ export const floatingFindPanel = ViewPlugin.fromClass(
       });
     }
 
+    // Update labels only, never replace the search fields, query, selection or editor text.
+    private localize(panel: HTMLElement) {
+      const phrase = (key: string) => this.view.state.phrase(key);
+      panel.setAttribute("aria-label", phrase("Localizar e substituir no arquivo"));
+      for (const [name, key] of [["search", "Find"], ["replace", "Replace"]]) {
+        const field = panel.querySelector<HTMLInputElement>('input[name="'+name+'"]');
+        if (field) { field.placeholder = phrase(key); field.setAttribute("aria-label", phrase(key)); }
+      }
+      for (const [name, key] of [["next","next"],["prev","previous"],["select","all"],["replace","replace"],["replaceAll","replace all"]]) {
+        const button = panel.querySelector('button[name="'+name+'"]');
+        if (button) button.textContent = phrase(key);
+      }
+      for (const [name,key] of [["case","match case"],["re","regexp"],["word","by word"]]) {
+        const label = panel.querySelector('input[name="'+name+'"]')?.parentElement;
+        const text = label?.lastChild;
+        if (text?.nodeType === Node.TEXT_NODE) text.textContent = phrase(key);
+      }
+      const close = panel.querySelector<HTMLButtonElement>('button[name="close"]');
+      if (close) { close.title = phrase("Fechar busca (Esc)"); close.setAttribute("aria-label", phrase("close")); }
+      if (this.handle) {
+        this.handle.title = phrase("Arraste para mover · setas para ajustar · Home para centralizar");
+        this.handle.setAttribute("aria-label", phrase("Mover painel de busca"));
+        const text = this.handle.lastChild;
+        if (text?.nodeType === Node.TEXT_NODE) text.textContent = phrase("Localizar no arquivo");
+      }
+    }
+
     private attach(panel: HTMLElement) {
       if (this.panel === panel) return;
       this.detach();
@@ -98,17 +127,16 @@ export const floatingFindPanel = ViewPlugin.fromClass(
       const handle = document.createElement("button");
       handle.type = "button";
       handle.className = "obscure-find-handle";
-      handle.title = "Arraste para mover · setas para ajustar · Home para centralizar";
-      handle.setAttribute("aria-label", "Mover painel de busca");
       const grip = document.createElement("span");
       grip.className = "obscure-find-grip";
       grip.setAttribute("aria-hidden", "true");
-      handle.append(grip, "Localizar no arquivo");
+      handle.append(grip, document.createTextNode(""));
       organizeFindPanel(panel, handle);
       // Feed the stock search query for mouse/touch paste and autofill too.
       panel.addEventListener("input", this.onInput);
       panel.classList.add("obscure-floating-find");
       this.handle = handle;
+      this.localize(panel);
       handle.addEventListener("pointerdown", this.begin);
       handle.addEventListener("pointermove", this.move);
       handle.addEventListener("pointerup", this.end);

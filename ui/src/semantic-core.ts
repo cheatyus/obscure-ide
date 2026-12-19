@@ -62,7 +62,7 @@ export class LocalSemantic {
   private nextVersion = 0;
   private readonly service: ts.LanguageService;
 
-  constructor() {
+  constructor(messages?: Record<string, string>) {
     const settings: ts.CompilerOptions = {
       allowJs: true, checkJs: false, noLib: true, noEmit: true, skipLibCheck: true,
       jsx: ts.JsxEmit.Preserve, target: ts.ScriptTarget.ESNext, module: ts.ModuleKind.ESNext,
@@ -71,6 +71,7 @@ export class LocalSemantic {
       resolvePackageJsonExports: false, resolvePackageJsonImports: false, types: [],
     };
     const host: ts.LanguageServiceHost = {
+      getLocalizedDiagnosticMessages: () => messages,
       getScriptFileNames: () => [...this.files.values()].map(x => x.file),
       getScriptVersion: file => String(this.files.get(lower(file))?.version ?? 0),
       getScriptSnapshot: file => {

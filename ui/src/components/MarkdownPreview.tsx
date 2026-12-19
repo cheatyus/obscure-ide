@@ -1,3 +1,4 @@
+import { useI18n } from "../i18n";
 import { memo, useDeferredValue, useId, useRef, useState } from 'react';
 import type { KeyboardEvent, PointerEvent } from 'react';
 import ReactMarkdown from 'react-markdown';
@@ -12,13 +13,18 @@ let sessionWidth = 49;
 
 // Links and images are represented but never load remote content or navigate the host.
 const MarkdownBody = memo(function MarkdownBody({ source }: { source: string }) {
-  return <ReactMarkdown skipHtml remarkPlugins={GFM} components={{
+  const { t } = useI18n();
+  return <ReactMarkdown skipHtml remarkPlugins={GFM} remarkRehypeOptions={{
+    footnoteLabel: t("Notas de rodapé"),
+    footnoteBackLabel: (index) => t("Voltar à referência {number}", { number: index + 1 }),
+  }} components={{
     a: ({ children, href }) => <span className="md-link" title={href}>{children}</span>,
-    img: ({ alt }) => <span className="md-image" title="Imagens externas não são carregadas">▧ {alt || 'Imagem'}</span>
+    img: ({ alt }) => <span className="md-image" title={t("Imagens externas não são carregadas")}>▧ {alt || t("Imagem")}</span>
   }}>{source}</ReactMarkdown>;
 });
 
 export function MarkdownPreview({ text, close }: { text: string; close: () => void }) {
+  const { t, locale } = useI18n();
   const id = useId();
   const container = useRef<HTMLElement>(null);
   const pointer = useRef<number | null>(null);
@@ -45,22 +51,22 @@ export function MarkdownPreview({ text, close }: { text: string; close: () => vo
   }
   return <>
     <div className={'markdown-divider' + (dragging ? ' is-dragging' : '')} role="separator"
-      aria-label="Largura da prévia Markdown" aria-orientation="vertical" aria-controls={id}
+      aria-label={t("Largura da prévia Markdown")} aria-orientation="vertical" aria-controls={id}
       aria-valuemin={MIN_WIDTH} aria-valuemax={MAX_WIDTH} aria-valuenow={Math.round(ratio)}
-      aria-valuetext={Math.round(ratio) + '% da área do editor'} tabIndex={0}
-      title="Arraste para redimensionar • Setas para ajustar • Clique duplo para restaurar"
+      aria-valuetext={t("{width} da área do editor", { width: new Intl.NumberFormat(locale, { style: "percent" }).format(Math.round(ratio) / 100) })} tabIndex={0}
+      title={t("Arraste para redimensionar • Setas para ajustar • Clique duplo para restaurar")}
       onPointerDown={e => { if (e.button !== 0) return; e.preventDefault(); e.currentTarget.focus();
         pointer.current = e.pointerId; e.currentTarget.setPointerCapture(e.pointerId); setDragging(true); }}
       onPointerMove={drag} onPointerUp={end} onPointerCancel={end}
       onLostPointerCapture={() => { pointer.current = null; setDragging(false); }}
       onDoubleClick={() => update(49)} onKeyDown={key} />
     <aside ref={container} id={id} className="md-preview md-reader" style={{ flex: '0 0 ' + ratio + '%', width: ratio + '%', minWidth: 0 }}
-      aria-label="Prévia Markdown">
-      <div className="preview-head"><BookOpen size={14}/><span>PRÉVIA MARKDOWN</span>
-        <button title="Fechar prévia" aria-label="Fechar prévia" onClick={close}><X size={15}/></button>
+      aria-label={t("Prévia Markdown")}>
+      <div className="preview-head"><BookOpen size={14}/><span>{t("Prévia Markdown").toLocaleUpperCase(locale)}</span>
+        <button title={t("Fechar prévia")} aria-label={t("Fechar prévia")} onClick={close}><X size={15}/></button>
       </div>
-      <article aria-label="Conteúdo Markdown"><MarkdownBody source={source}/>
-        {text.length > LIMIT && <p className="md-limit">Prévia limitada aos primeiros {LIMIT.toLocaleString('pt-BR')} caracteres; o editor mantém o arquivo inteiro.</p>}
+      <article aria-label={t("Conteúdo Markdown")}><MarkdownBody source={source}/>
+        {text.length > LIMIT && <p className="md-limit">{t("Prévia limitada aos primeiros {count} caracteres; o editor mantém o arquivo inteiro.", { count: LIMIT.toLocaleString(locale) })}</p>}
       </article>
     </aside>
   </>;

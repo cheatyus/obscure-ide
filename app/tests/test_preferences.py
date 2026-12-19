@@ -1,3 +1,6 @@
+import copy
+import json
+from pathlib import Path
 import tempfile
 import unittest
 from preferences import Preferences, validate
@@ -29,3 +32,29 @@ class PreferencesTests(unittest.TestCase):
             data["activeProfile"] = "__proto__"
             with self.assertRaises(ValueError):
                 validate(data)
+
+    def test_language_migrates_legacy_and_persists_per_profile(self):
+        with tempfile.TemporaryDirectory() as root:
+            store = Preferences(root)
+            legacy = store.load()
+            settings = legacy["profiles"]["Padrão"]["settings"]
+            settings.pop("locale")
+            settings["fontSize"] = 18
+            Path(root, "preferences.json").write_text(json.dumps(legacy), encoding="utf-8")
+            migrated = store.load()
+            self.assertEqual(migrated["profiles"]["Padrão"]["settings"]["locale"], "pt-BR")
+            self.assertEqual(migrated["profiles"]["Padrão"]["settings"]["fontSize"], 18)
+            migrated["profiles"]["Arquivo"] = copy.deepcopy(migrated["profiles"]["Padrão"])
+            for language in ("en", "fr", "it", "ru"):
+                migrated["profiles"]["Arquivo"]["settings"]["locale"] = language
+                migrated = store.save(migrated)
+                self.assertEqual(Preferences(root, "Arquivo").load()["profiles"]["Arquivo"]["settings"]["locale"], language)
+                self.assertEqual(store.load()["profiles"]["Padrão"]["settings"]["locale"], "pt-BR")
+            migrated["profiles"]["Arquivo"]["settings"]["locale"] = "unknown-locale"
+            with self.assertRaises(ValueError):
+                store.save(migrated)
+            # Read an unknown future locale safely without losing other settings.
+            Path(root, "preferences.json").write_text(json.dumps(migrated), encoding="utf-8")
+            recovered = store.load()["profiles"]["Arquivo"]["settings"]
+            self.assertEqual(recovered["locale"], "pt-BR")
+            self.assertEqual(recovered["fontSize"], 18)

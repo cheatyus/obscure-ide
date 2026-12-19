@@ -1,3 +1,4 @@
+import { useI18n } from "../i18n";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { ChevronDown, ChevronUp, Search, X } from "lucide-react";
 import type { SessionTools, WorkbenchSession } from "../workbenchSessions";
@@ -47,6 +48,7 @@ export function TerminalLog({ session, resize, showSearch = false, onCloseSearch
   showSearch?: boolean;
   onCloseSearch?: () => void;
 }) {
+  const { t } = useI18n();
   const scroll = useRef<HTMLDivElement>(null);
   const field = useRef<HTMLInputElement>(null);
   const follow = useRef(true);
@@ -120,8 +122,8 @@ export function TerminalLog({ session, resize, showSearch = false, onCloseSearch
   return <div className="wb-log-block">
     {showSearch && <div className="wb-terminal-search" role="search">
       <Search size={14} aria-hidden="true" />
-      <input ref={field} type="search" value={query} maxLength={256} placeholder="Buscar na saída"
-        aria-label="Buscar na saída"
+      <input ref={field} type="search" value={query} maxLength={256} placeholder={t("Buscar na saída")}
+        aria-label={t("Buscar na saída")}
         onChange={event => { setQuery(event.target.value); setIndex(0); }}
         onKeyDown={event => {
           if (event.key === "Enter") move(event.shiftKey ? -1 : 1);
@@ -133,22 +135,22 @@ export function TerminalLog({ session, resize, showSearch = false, onCloseSearch
       <span className="wb-find-count" aria-live="polite">{query
         ? matches.length ? (active + 1) + " / " + matches.length + (matches.length === limit ? "+" : "") : "0"
         : ""}</span>
-      <button type="button" className="wb-icon-button" aria-label="Resultado anterior" title="Resultado anterior"
+      <button type="button" className="wb-icon-button" aria-label={t("Resultado anterior")} title={t("Resultado anterior")}
         onClick={() => move(-1)} disabled={!matches.length}><ChevronUp size={14} /></button>
-      <button type="button" className="wb-icon-button" aria-label="Próximo resultado" title="Próximo resultado"
+      <button type="button" className="wb-icon-button" aria-label={t("Próximo resultado")} title={t("Próximo resultado")}
         onClick={() => move(1)} disabled={!matches.length}><ChevronDown size={14} /></button>
-      <button type="button" className="wb-icon-button" aria-label="Fechar busca na saída" title="Fechar busca na saída"
+      <button type="button" className="wb-icon-button" aria-label={t("Fechar busca na saída")} title={t("Fechar busca na saída")}
         onClick={close}><X size={14} /></button>
     </div>}
-    <div className="wb-log" ref={scroll} tabIndex={0} aria-label="Saída da sessão"
+    <div className="wb-log" ref={scroll} tabIndex={0} aria-label={t("Saída da sessão")}
       onScroll={event => {
         const element = event.currentTarget;
         follow.current = (element.scrollHeight - element.scrollTop - element.clientHeight) < 24;
       }}>
-      {session.clipped && <div className="wb-log-note">A saída mais antiga foi descartada.</div>}
+      {session.clipped && <div className="wb-log-note">{t("A saída mais antiga foi descartada.")}</div>}
       {session.logs.length
         ? <pre>{formatted}</pre>
-        : <span className="wb-log-note">{session.running ? "Aguardando saída da sessão…" : "Não houve saída nesta sessão."}</span>}
+        : <span className="wb-log-note">{session.running ? t("Aguardando saída da sessão…") : t("Não houve saída nesta sessão.")}</span>}
     </div>
   </div>;
 }

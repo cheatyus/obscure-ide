@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState, type KeyboardEvent } from "react";
+import { useI18n } from "../i18n";
+import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import {
   ChevronDown,
   ChevronLeft,
@@ -33,9 +34,10 @@ const pad = Array.from({ length: COLS }, (_, i) =>
 const describe = (e: unknown) => (e instanceof Error ? e.message : String(e));
 const from = (s: Selection | null) => (s ? Math.min(s.anchor, s.extent) : 0);
 const to = (s: Selection | null) => (s ? Math.max(s.anchor, s.extent) : -1);
-const numberFormat = new Intl.NumberFormat("pt-BR");
 
 export function HexViewer({ id, name }: { id: string; name: string }) {
+  const { t, locale } = useI18n();
+  const numberFormat = useMemo(() => new Intl.NumberFormat(locale), [locale]);
   const [offset, setOffset] = useState(0),
     [page, setPage] = useState<HexPage | null>(null),
     [size, setSize] = useState<number | null>(null),
@@ -66,7 +68,7 @@ export function HexViewer({ id, name }: { id: string; name: string }) {
         if (!alive) return;
         if (p.offset !== offset)
           throw Error(
-            "A página de bytes retornou um offset diferente do solicitado.",
+            t("A página de bytes retornou um offset diferente do solicitado."),
           );
         setPage(p);
         setSize(p.size);
@@ -135,7 +137,7 @@ export function HexViewer({ id, name }: { id: string; name: string }) {
       serial.current++;
       setBusy(false);
       setMatch(null);
-      const n = parseOffset(jump, base, size || 0);
+      const n = parseOffset(jump, base, size || 0, locale);
       select(n, false, true);
       scroller.current?.focus({ preventScroll: true });
     } catch (e) {
@@ -145,14 +147,14 @@ export function HexViewer({ id, name }: { id: string; name: string }) {
   function cancelSearch() {
     serial.current++;
     setBusy(false);
-    setFeedback({ text: "Busca interrompida." });
+    setFeedback({ text: t("Busca interrompida.") });
   }
   async function find(direction: "next" | "prev") {
     if (size === null || !size) return;
     if (busy) return;
     const call = ++serial.current;
     try {
-      const cleaned = cleanQuery(query, mode),
+      const cleaned = cleanQuery(query, mode, locale),
         key = mode + "\0" + cleaned;
       const start =
         match?.key === key
@@ -162,15 +164,15 @@ export function HexViewer({ id, name }: { id: string; name: string }) {
         setFeedback({
           text:
             direction === "next"
-              ? "Fim do arquivo. Não há outra ocorrência adiante."
-              : "Início do arquivo. Não há outra ocorrência antes.",
+              ? t("Fim do arquivo. Não há outra ocorrência adiante.")
+              : t("Início do arquivo. Não há outra ocorrência antes."),
         });
         return;
       }
       let next: number | null = start;
       let scanned = 0;
       setBusy(true);
-      setFeedback({ text: "Buscando…" });
+      setFeedback({ text: t("Buscando…") });
       while (next !== null) {
         if (serial.current !== call) return;
         const currentOffset: number = next;
@@ -183,7 +185,7 @@ export function HexViewer({ id, name }: { id: string; name: string }) {
           const pos = response.offset,
             len = response.length;
           if (pos < 0 || pos >= size || len < 1 || pos + len > size)
-            throw Error("A busca retornou uma posição inválida.");
+            throw Error(t("A busca retornou uma posição inválida."));
           setMatch({ key, offset: pos, length: len });
           wantScroll.current = pos;
           setSelection({ anchor: pos, extent: pos + len - 1, cursor: pos });
@@ -194,13 +196,9 @@ export function HexViewer({ id, name }: { id: string; name: string }) {
             setOffset(pageOffset);
           }
           setFeedback({
-            text:
-              "Ocorrência em " +
-              offsetLabel(pos) +
-              " · " +
-              len +
-              " " +
-              (len === 1 ? "byte" : "bytes"),
+            text: len === 1
+              ? t("Ocorrência em {offset} · 1 byte", { offset: offsetLabel(pos) })
+              : t("Ocorrência em {offset} · {count} bytes", { offset: offsetLabel(pos), count: numberFormat.format(len) }),
           });
           return;
         }
@@ -209,12 +207,9 @@ export function HexViewer({ id, name }: { id: string; name: string }) {
           if (
             direction === "next" ? next <= currentOffset : next >= currentOffset
           )
-            throw Error("A busca não conseguiu avançar.");
+            throw Error(t("A busca não conseguiu avançar."));
           setFeedback({
-            text:
-              "Buscando… " +
-              numberFormat.format(Math.floor(scanned / 1024 / 1024)) +
-              " MiB verificados",
+            text: t("{count} MiB verificados…", { count: numberFormat.format(Math.floor(scanned / 1024 / 1024)) }),
           });
           await new Promise<void>((resolve) => setTimeout(resolve, 0));
         }
@@ -222,8 +217,8 @@ export function HexViewer({ id, name }: { id: string; name: string }) {
       setFeedback({
         text:
           direction === "next"
-            ? "Nenhuma ocorrência adiante."
-            : "Nenhuma ocorrência antes deste offset.",
+            ? t("Nenhuma ocorrência adiante.")
+            : t("Nenhuma ocorrência antes deste offset."),
       });
     } catch (e) {
       if (serial.current === call)
@@ -245,7 +240,7 @@ export function HexViewer({ id, name }: { id: string; name: string }) {
       end = to(selection);
     if (end - start + 1 > 65536) {
       setFeedback({
-        text: "Selecione até 64 KiB para copiar de uma vez.",
+        text: t("Selecione até 64 KiB para copiar de uma vez."),
         error: true,
       });
       return;
@@ -260,7 +255,7 @@ export function HexViewer({ id, name }: { id: string; name: string }) {
           finish = Math.min(end - at + 1, PAGE_SIZE) * 2;
         const content = part.hex.slice(begin, finish);
         if (content.length !== finish - begin)
-          throw Error("O arquivo mudou. Atualize a seleção para copiar.");
+          throw Error(t("O arquivo mudou. Atualize a seleção para copiar."));
         hexParts.push(content);
       }
       const bytesHex = hexParts.join("").match(/.{2}/g) || [];
@@ -270,12 +265,12 @@ export function HexViewer({ id, name }: { id: string; name: string }) {
           : new TextDecoder().decode(
               Uint8Array.from(bytesHex, (b) => parseInt(b, 16)),
             );
-      await writeClipboard(value);
+      await writeClipboard(value, locale);
       setFeedback({
-        text:
-          numberFormat.format(bytesHex.length) +
-          (bytesHex.length === 1 ? " byte copiado" : " bytes copiados") +
-          (format === "hex" ? " em hex." : " como UTF-8."),
+        text: bytesHex.length === 1
+          ? t(format === "hex" ? "1 byte copiado em hex." : "1 byte copiado como UTF-8.")
+          : t(format === "hex" ? "{count} bytes copiados em hex." : "{count} bytes copiados como UTF-8.",
+              { count: numberFormat.format(bytesHex.length) }),
       });
     } catch (e) {
       setFeedback({ text: describe(e), error: true });
@@ -352,35 +347,30 @@ export function HexViewer({ id, name }: { id: string; name: string }) {
   return (
     <section
       className="binary-view hex-workbench"
-      aria-label="Visualizador hexadecimal"
+      aria-label={t("Visualizador hexadecimal")}
     >
       <header className="hex-title">
         <span className="hex-title-glyph">
           <Hash size={17} />
         </span>
         <span className="hex-title-name">
-          <strong>Hexadecimal</strong>
+          <strong>{t("Hexadecimal")}</strong>
           <span>{name}</span>
         </span>
-        <span className="read-only">Somente leitura</span>
+        <span className="read-only">{t("Somente leitura")}</span>
         <span className="flex-1" />
-        <div className="hex-pages" aria-label="Paginação hexadecimal">
+        <div className="hex-pages" aria-label={t("Paginação hexadecimal")}>
           <span className="hex-range">
             {size === null
               ? "—"
               : size > 0
-                ? numberFormat.format(begin) +
-                  "–" +
-                  numberFormat.format(stop) +
-                  " / " +
-                  numberFormat.format(size) +
-                  " bytes"
-                : "0 bytes"}
+                ? t("{from}–{to} / {size} bytes", { from: numberFormat.format(begin), to: numberFormat.format(stop), size: numberFormat.format(size) })
+                : t("0 bytes")}
           </span>
           <button
             type="button"
-            title="Página anterior de bytes"
-            aria-label="Página anterior de bytes"
+            title={t("Página anterior de bytes")}
+            aria-label={t("Página anterior de bytes")}
             disabled={!shown || offset === 0}
             onClick={() => select(offset - PAGE_SIZE, false, true)}
           >
@@ -388,8 +378,8 @@ export function HexViewer({ id, name }: { id: string; name: string }) {
           </button>
           <button
             type="button"
-            title="Próxima página de bytes"
-            aria-label="Próxima página de bytes"
+            title={t("Próxima página de bytes")}
+            aria-label={t("Próxima página de bytes")}
             disabled={shown?.next_offset == null}
             onClick={() => select(shown!.next_offset!, false, true)}
           >
@@ -400,7 +390,7 @@ export function HexViewer({ id, name }: { id: string; name: string }) {
       <div className="hex-toolbar">
         <form
           className="hex-search-group"
-          aria-label="Busca em bytes"
+          aria-label={t("Busca em bytes")}
           onSubmit={(e) => {
             e.preventDefault();
             void find("next");
@@ -408,22 +398,22 @@ export function HexViewer({ id, name }: { id: string; name: string }) {
         >
           <Search size={15} aria-hidden="true" />
           <select
-            aria-label="Modo de busca"
+            aria-label={t("Modo de busca")}
             value={mode}
             onChange={(e) => {
               changeQuery("");
               setMode(e.target.value as "hex" | "text");
             }}
           >
-            <option value="text">Texto UTF-8</option>
+            <option value="text">{t("Texto UTF-8")}</option>
             <option value="hex">Hex</option>
           </select>
           <input
             ref={findField}
-            aria-label="Buscar bytes"
+            aria-label={t("Buscar bytes")}
             value={query}
             maxLength={4096}
-            placeholder={mode === "hex" ? "41 42 00" : "Texto literal"}
+            placeholder={mode === "hex" ? "41 42 00" : t("Texto literal")}
             disabled={size === 0}
             onChange={(e) => changeQuery(e.target.value)}
             onKeyDown={(e) => {
@@ -435,8 +425,8 @@ export function HexViewer({ id, name }: { id: string; name: string }) {
           />
           <button
             type="button"
-            title="Ocorrência anterior (Shift+Enter)"
-            aria-label="Ocorrência anterior"
+            title={t("Ocorrência anterior (Shift+Enter)")}
+            aria-label={t("Ocorrência anterior")}
             disabled={!size || busy}
             onClick={() => void find("prev")}
           >
@@ -444,8 +434,8 @@ export function HexViewer({ id, name }: { id: string; name: string }) {
           </button>
           <button
             type="submit"
-            title="Próxima ocorrência (Enter)"
-            aria-label="Próxima ocorrência"
+            title={t("Próxima ocorrência (Enter)")}
+            aria-label={t("Próxima ocorrência")}
             disabled={!size || busy}
           >
             <ChevronDown size={15} />
@@ -453,8 +443,8 @@ export function HexViewer({ id, name }: { id: string; name: string }) {
           {busy && (
             <button
               type="button"
-              title="Parar busca"
-              aria-label="Parar busca"
+              title={t("Parar busca")}
+              aria-label={t("Parar busca")}
               onClick={cancelSearch}
             >
               <X size={14} />
@@ -463,7 +453,7 @@ export function HexViewer({ id, name }: { id: string; name: string }) {
         </form>
         <form
           className="hex-jump-group"
-          aria-label="Ir para offset"
+          aria-label={t("Ir para offset")}
           onSubmit={(e) => {
             e.preventDefault();
             go();
@@ -471,40 +461,40 @@ export function HexViewer({ id, name }: { id: string; name: string }) {
         >
           <Crosshair size={15} aria-hidden="true" />
           <select
-            aria-label="Base do offset"
+            aria-label={t("Base do offset")}
             value={base}
             onChange={(e) => setBase(Number(e.target.value) as 10 | 16)}
           >
             <option value="16">Hex</option>
-            <option value="10">Decimal</option>
+            <option value="10">{t("Decimal")}</option>
           </select>
           <input
-            aria-label="Offset"
+            aria-label={t("Offset")}
             placeholder={base === 16 ? "0x1000" : "4096"}
             maxLength={20}
             value={jump}
             onChange={(e) => setJump(e.target.value)}
           />
-          <button type="submit" aria-label="Ir ao offset" disabled={!size}>
-            Ir
+          <button type="submit" aria-label={t("Ir ao offset")} disabled={!size}>
+            {t("Ir")}
           </button>
         </form>
         <div className="hex-copy-group">
           <button
             type="button"
-            title="Copiar hex (Ctrl+C)"
+            title={t("Copiar hex (Ctrl+C)")}
             disabled={!selection || copying}
             onClick={() => void copy("hex")}
           >
-            <Clipboard size={14} /> Copiar hex
+            <Clipboard size={14} /> {t("Copiar hex")}
           </button>
           <button
             type="button"
-            title="Copiar texto UTF-8"
+            title={t("Copiar texto UTF-8")}
             disabled={!selection || copying}
             onClick={() => void copy("text")}
           >
-            Copiar texto
+            {t("Copiar texto")}
           </button>
         </div>
       </div>
@@ -521,7 +511,7 @@ export function HexViewer({ id, name }: { id: string; name: string }) {
       <div
         className="hex-scroll"
         tabIndex={0}
-        aria-label="Grade de bytes"
+        aria-label={t("Grade de bytes")}
         ref={scroller}
         onScroll={(e) => setScrollTop(e.currentTarget.scrollTop)}
         onKeyDown={handleGridKeys}
@@ -537,14 +527,14 @@ export function HexViewer({ id, name }: { id: string; name: string }) {
         {pageError ? (
           <div className="hex-empty" role="alert">
             {pageError}
-            <button onClick={() => reload((n) => n + 1)}>Tentar de novo</button>
+            <button onClick={() => reload((n) => n + 1)}>{t("Tentar de novo")}</button>
           </div>
         ) : !shown ? (
-          <div className="hex-empty">Carregando bytes…</div>
+          <div className="hex-empty">{t("Carregando bytes…")}</div>
         ) : !shown.size ? (
-          <div className="hex-empty">Arquivo vazio.</div>
+          <div className="hex-empty">{t("Arquivo vazio.")}</div>
         ) : (
-          <table className="hex-grid" aria-label="Grade hexadecimal e ASCII">
+          <table className="hex-grid" aria-label={t("Grade hexadecimal e ASCII")}>
             <colgroup>
               <col className="hex-col-offset" />
               {pad.map((i) => (
@@ -554,7 +544,7 @@ export function HexViewer({ id, name }: { id: string; name: string }) {
             </colgroup>
             <thead>
               <tr>
-                <th scope="col">Offset</th>
+                <th scope="col">{t("Offset")}</th>
                 {pad.map((i) => (
                   <th scope="col" key={i}>
                     {i}
@@ -637,29 +627,29 @@ export function HexViewer({ id, name }: { id: string; name: string }) {
           </table>
         )}
       </div>
-      <footer className="hex-status" aria-label="Seleção hexadecimal">
+      <footer className="hex-status" aria-label={t("Seleção hexadecimal")}>
         {selection ? (
           <>
             <span>
-              Offset <strong>{offsetLabel(selection.cursor)}</strong>
+              {t("Offset")} <strong>{offsetLabel(selection.cursor)}</strong>
             </span>
             {byteValue !== null && (
               <span>
-                Byte <strong>0x{currentHex.toUpperCase()}</strong> · {byteValue}{" "}
+                {t("Byte")} <strong>0x{currentHex.toUpperCase()}</strong> · {byteValue}{" "}
                 dec · <strong>{displayASCII(byteValue)}</strong>
               </span>
             )}
             {selectionBytes > 1 && (
               <span>
-                {numberFormat.format(selectionBytes)} bytes selecionados
+                {t("{count} bytes selecionados", { count: numberFormat.format(selectionBytes) })}
               </span>
             )}
           </>
         ) : (
-          <span>Clique em um byte para inspecionar.</span>
+          <span>{t("Clique em um byte para inspecionar.")}</span>
         )}
         <span className="flex-1" />
-        <span>16 bytes por linha</span>
+        <span>{t("16 bytes por linha")}</span>
       </footer>
     </section>
   );

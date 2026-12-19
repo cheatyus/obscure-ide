@@ -1,3 +1,4 @@
+import { useI18n } from "../i18n";
 import { Copy, Minus, Square, X } from "lucide-react";
 
 type Props = {
@@ -13,13 +14,14 @@ export function WindowControls({
   close,
   maximized = false,
 }: Props) {
-  const maximizeLabel = maximized ? "Restaurar janela" : "Maximizar janela";
+  const { t: tr } = useI18n();
+  const maximizeLabel = tr(maximized ? "Restaurar janela" : "Maximizar janela");
   return (
-    <div className="app-window-controls" role="group" aria-label="Controles da janela">
+    <div className="app-window-controls" role="group" aria-label={tr("Controles da janela")}>
       <button
         type="button"
-        aria-label="Minimizar janela"
-        title="Minimizar janela"
+        aria-label={tr("Minimizar janela")}
+        title={tr("Minimizar janela")}
         onClick={minimize}
       >
         <Minus aria-hidden="true" />
@@ -35,8 +37,8 @@ export function WindowControls({
       <button
         type="button"
         className="app-window-close"
-        aria-label="Fechar janela"
-        title="Fechar janela"
+        aria-label={tr("Fechar janela")}
+        title={tr("Fechar janela")}
         onClick={close}
       >
         <X aria-hidden="true" />
