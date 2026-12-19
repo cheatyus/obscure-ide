@@ -69,6 +69,13 @@ def test():
         page.mouse.click(click_box["x"]+5, click_box["y"]+click_box["height"]/2)
         assert page.evaluate("()=>xtermRecords.writes.length+xtermRecords.opens.length+xtermRecords.clip.length+xtermRecords.reads")==0
 
+        # Select a real word using xterm's mouse behavior; only the explicit keyboard request copies.
+        word=rows.get_by_text("unsafe text",exact=True).bounding_box()
+        y=word["y"]+word["height"]/2
+        page.mouse.dblclick(word["x"]+15,y)
+        field.press("Control+Shift+c")
+        page.wait_for_function("()=>xtermRecords.clip.some(value=>value.includes('unsafe'))")
+
         page.keyboard.type("echo test")
         page.keyboard.press("Enter")
         page.keyboard.press("ArrowUp")
@@ -100,13 +107,6 @@ def test():
         page.wait_for_function("()=>xtermRecords.reads===3")
         expect(panel.get_by_role("status").filter(has_text="O texto para colar é inválido ou excede o limite.")).to_be_visible()
         assert not page.evaluate("xtermRecords.writes.some(row=>row[1].includes('unsafe control'))")
-        # Select a real word using xterm's mouse behavior; only the explicit keyboard request copies.
-        word=rows.get_by_text("unsafe text",exact=True).bounding_box()
-        y=word["y"]+word["height"]/2
-        page.mouse.dblclick(word["x"]+15,y)
-        field.press("Control+Shift+c")
-        page.wait_for_function("()=>xtermRecords.clip.some(value=>value.includes('unsafe'))")
-
         field.press("Control+f")
         find=panel.get_by_role("searchbox",name="Buscar na saída", exact=True)
         expect(find).to_be_focused()
