@@ -21,14 +21,15 @@ O Obscure IDE usa o WebView2 já instalado no Windows para exibir a interface, s
 | Área | Recursos |
 | --- | --- |
 | **Editor** | Abas de largura fixa, navegação por pastas, edição lado a lado, busca no documento, minimapa, guias de recuo e destaque de chaves. |
-| **Pré-visualização** | Markdown com painel redimensionável, PNG somente leitura e inspeção de bytes em hexadecimal, com busca por texto ou bytes. |
+| **Pré-visualização** | Markdown com painel redimensionável, PNG e inspeção hexadecimal somente leitura, com busca por texto ou bytes. Objetos `.obj` compilados abrem em hexadecimal; Wavefront OBJ em texto continua editável. |
 | **Workspaces** | Várias raízes, arquivos recentes, perfis de preferências, Explorer reorganizável e comandos com atalhos visíveis. |
+| **C++** | Realce de sintaxe em código e cabeçalhos C/C++, como `.cpp` e `.hpp`. |
 | **JavaScript / TypeScript** | Definições, referências, hierarquia de chamadas, formatação e ações de código locais nos arquivos abertos. Renomeações e correções passam por revisão antes de aplicar. |
 | **Terminal e painéis** | Sessões CMD, PowerShell, Python e Node (quando disponíveis), saída, problemas e [execução, compilação e depuração pelo editor](docs/EXECUCAO.md). |
 | **Aparência** | Temas locais claros, escuros e de alto contraste, personalização de layout e suporte à preferência de reduzir movimento. |
 | **Idiomas** | Português (Brasil), inglês, français, italiano e русский, com idioma salvo por perfil. |
 
-Para iniciar um jogo C++ pelo editor, siga o guia de [compilação e execução de um `.vcxproj`](docs/EXECUCAO.md#compilar-e-abrir-um-jogo-c-com-msbuild).
+Para iniciar um jogo C++ pelo editor, [escolha um `.exe` existente](docs/EXECUCAO.md#abrir-um-exe-existente) ou [compile e execute a partir do `.vcxproj`](docs/EXECUCAO.md#compilar-e-abrir-um-jogo-c-com-msbuild).
 
 Atalhos iniciais: **Ctrl+O** abre arquivos, **Ctrl+Shift+O** abre pasta, **Ctrl+Shift+P** abre a paleta de comandos, **Ctrl+F** busca no arquivo e **Ctrl+Shift+M** alterna a prévia Markdown. Você pode consultar e alterar atalhos nas preferências.
 
