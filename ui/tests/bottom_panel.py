@@ -94,7 +94,9 @@ def select(page, trigger, label, option):
 def assert_docked(page, panel):
     bounds = panel.bounding_box()
     stage = page.locator(".stage").bounding_box()
-    assert abs(bounds["x"] - stage["x"]) < 2 and abs(bounds["width"] - stage["width"]) < 2, (bounds, stage)
+    minimap = page.locator(".obscure-minimap-shell:visible").bounding_box()
+    expected_end = minimap["x"] if minimap else stage["x"] + stage["width"]
+    assert abs(bounds["x"] - stage["x"]) < 2 and abs(bounds["x"] + bounds["width"] - expected_end) < 2, (bounds, stage, minimap)
     assert bounds["height"] <= stage["height"] * .45 + 2, (bounds, stage)
     head = panel.locator(".wb-head").bounding_box()
     close = panel.get_by_role("button", name="Ocultar painel inferior").bounding_box()

@@ -97,6 +97,9 @@ def run():
         expect(primary).to_have_count(0)
         rail.get_by_role("button",name="Explorador",exact=True).click()
         page.set_viewport_size({"width":580,"height":360})
+        # The shell fits the regions from a ResizeObserver, so let it finish
+        # before requiring the compact Explorer toolbar's two-track header.
+        page.wait_for_function("""()=>document.querySelector(".primary-side").getBoundingClientRect().width<=240""")
         for bar,close in ((primary,primary_close),(secondary,secondary_close)):
             expect(close).to_be_visible()
             outer=rect(bar);x=rect(close)
