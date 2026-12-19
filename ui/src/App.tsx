@@ -379,7 +379,7 @@ export function App() {
     if (position !== layout.panelPosition)
       run(() => prefs.setLayout({ panelPosition: position }))();
     setDockMaximized(false);
-  });
+  }, () => setPreferenceSection("layout"));
   const openBridge = useRef<(e: Entry) => Promise<void>>(async () => {});
   const focusSequence = useRef(0);
   const docs = useRef<Tab[]>([]);
@@ -2724,7 +2724,6 @@ export function App() {
             <BottomPanel
               position={fitted.panelPosition}
               resize={resizeLayout(fitted.panelPosition === "left" || fitted.panelPosition === "right" ? "panelWidth" : "panelHeight", fitted.panelSize)}
-              onLayoutSettings={() => setPreferenceSection("layout")}
               drag={panelDrag}
               active={bottomTab}
               onTab={chooseBottom}
@@ -2816,7 +2815,7 @@ export function App() {
           <i /> {ready ? t("Local") : t("Conectando")}
         </span>
         <button
-          aria-label={t("Alternar painel inferior")}
+          aria-label={t(fitted.panelPosition === "bottom" ? "Alternar painel inferior" : "Alternar painel")}
           aria-pressed={terminalInEditor ? terminalEditorVisible : panelOpen}
           title={t("Painel ({shortcut})", {shortcut:prefs.bindings.panel})}
           onClick={toggleLower}

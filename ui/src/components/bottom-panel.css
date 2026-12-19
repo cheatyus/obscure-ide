@@ -67,7 +67,7 @@
   background: var(--wb-bar);
   border-bottom: 1px solid var(--line);
 }
-.wb-dock-grip.wb-icon-button { cursor: grab; inline-size: 23px; }
+.wb-dock-grip.wb-icon-button { cursor: grab; inline-size: 23px; touch-action: none; }
 .wb-dock-grip.wb-icon-button:active { cursor: grabbing; }
 .wb-tabs {
   display: flex;

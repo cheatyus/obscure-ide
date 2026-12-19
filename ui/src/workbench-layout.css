@@ -145,7 +145,7 @@
 .stage[data-panel-visible][data-terminal-full]:not([data-terminal-editor]) > .editor-workspace {
   display: none;
 }
-/* Only exists during a drag originating from this window's panel grip. */
+/* Only exists during a captured gesture on this window's panel grip. */
 .panel-dock-targets {
   position: absolute;
   z-index: 15;

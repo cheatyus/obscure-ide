@@ -1,5 +1,5 @@
 export const workbenchLabels: Record<string, readonly [string, string, string, string]> = {
-  "Painel de ferramentas": ["Tool panel", "Panneau d’outils", "Pannello strumenti", "Панель инструментов"],
+  "Ocultar painel": ["Hide panel", "Masquer le panneau", "Nascondi pannello", "Скрыть панель"],
   "Mover painel": ["Move panel", "Déplacer le panneau", "Sposta pannello", "Переместить панель"],
   "Arraste para encaixar o painel; clique para configurar": ["Drag to dock the panel; click for settings", "Faire glisser pour ancrer le panneau ; cliquer pour les réglages", "Trascina per agganciare il pannello; fai clic per configurare", "Перетащите для закрепления панели или нажмите для настройки"],
   "Altura do painel": ["Panel height", "Hauteur du panneau", "Altezza del pannello", "Высота панели"],

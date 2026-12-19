@@ -107,6 +107,18 @@ def run():
         panel.get_by_text("Sessão aberta",exact=False).first.wait_for()
         panel.evaluate("(node)=>window.dockIdentity=node")
         assert_parts(page,"bottom","side","right")
+        grip=panel.get_by_role("button",name="Mover painel",exact=True)
+        grip.press("Enter")
+        close_layout(page.get_by_role("dialog",name="Preferências"))
+        grab=box(grip)
+        x,y=grab["x"]+grab["width"]/2,grab["y"]+grab["height"]/2
+        page.mouse.move(x,y);page.mouse.down();page.mouse.move(x+20,y+8,steps=5)
+        expect(page.locator(".panel-dock-targets")).to_be_visible()
+        page.keyboard.press("Escape");page.mouse.up()
+        expect(page.locator(".panel-dock-targets")).not_to_be_visible()
+        expect(page.get_by_role("dialog",name="Preferências")).not_to_be_visible()
+        expect(panel).to_have_attribute("data-dock","bottom")
+        assert page.evaluate("panelFixture.started.length")==1
         for position in ("left","top","right","bottom"):
             drag_panel_to(page,panel,position)
             assert_parts(page,position,"side","right")

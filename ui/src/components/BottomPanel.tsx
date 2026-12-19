@@ -46,7 +46,6 @@ type Props = {
   position: PanelPosition;
   resize: LayoutResize;
   drag: PanelDockDrag;
-  onLayoutSettings: () => void;
   maximized?: boolean;
   onToggleMaximized?: () => void;
   onOpenTerminalSettings?: () => void;
@@ -283,7 +282,7 @@ function PortsPane({ sessions }: {sessions: readonly WorkbenchSession[]}) {
 
 export function BottomPanel({
   active, onTab, open, onToggle, ready = true, folderId = null,
-  diagnostics, diagnosticsBusy, fileLabel, onJump, debugFile, position, resize, drag, onLayoutSettings,
+  diagnostics, diagnosticsBusy, fileLabel, onJump, debugFile, position, resize, drag,
   maximized, onToggleMaximized, onOpenTerminalSettings, activeFile, getSelectedText,
   workingFolders = [], defaultProfile, onSetDefaultProfile, onOpenInEditor,
   dockedInEditor, onOpenNewWindow, launchRequest,
@@ -323,7 +322,7 @@ export function BottomPanel({
     onTab(TABS[next][0]);
     tabs.current?.querySelectorAll("button")[next]?.focus();
   }
-  return <section aria-label={t(position === "bottom" || dockedInEditor ? "Painel inferior" : "Painel de ferramentas")} className="workbench-bottom" hidden={!open} data-dock={effectiveDock}
+  return <section aria-label={t(position === "bottom" || dockedInEditor ? "Painel inferior" : "Painel")} className="workbench-bottom" hidden={!open} data-dock={effectiveDock}
     style={fill ? undefined : vertical ? { width: resize.value } : { height: resize.value }}>
     {open && <>
       {!fill && <LayoutDivider className="wb-divider" key={position}
@@ -333,7 +332,7 @@ export function BottomPanel({
       <header className="wb-head">
         {!dockedInEditor && <button type="button" className="wb-icon-button wb-dock-grip"
           aria-label={t("Mover painel")} title={t("Arraste para encaixar o painel; clique para configurar")}
-          draggable={true} onDragStart={drag.start} onDragEnd={drag.end} onClick={onLayoutSettings}>
+          {...drag.grip}>
           <GripVertical size={14} aria-hidden="true" />
         </button>}
         <div className="wb-tabs" role="tablist" ref={tabs} onKeyDown={navigate} aria-label={t("Ferramentas do painel")}>
@@ -352,8 +351,9 @@ export function BottomPanel({
           onClick={onToggleMaximized}>{maximized?<Minimize2 size={14}/>:<Maximize2 size={14}/>}</button>}
         {dockedInEditor && onOpenInEditor && <button type="button" className="wb-icon-button" title={t("Mover para o painel")}
           aria-label={t("Mover para o painel")} onClick={onOpenInEditor}><PanelBottom size={14}/></button>}
-        <button type="button" className="wb-icon-button wb-close-panel" title={t("Ocultar painel inferior")}
-          aria-label={t("Ocultar painel inferior")} onClick={onToggle}><X size={16} /></button>
+        <button type="button" className="wb-icon-button wb-close-panel"
+          title={t(position === "bottom" ? "Ocultar painel inferior" : "Ocultar painel")}
+          aria-label={t(position === "bottom" ? "Ocultar painel inferior" : "Ocultar painel")} onClick={onToggle}><X size={16} /></button>
       </header>
       <div className="wb-content" id={id + "-body"} role="tabpanel" aria-labelledby={id + "-tab-" + active}>
         {shell.error && <div className="wb-error" role="alert">
