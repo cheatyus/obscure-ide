@@ -158,7 +158,7 @@ def test():
         expect(output.get_by_text("Última parte final", exact=False)).to_be_visible()
         page.get_by_role("tab", name=re.compile("^My report.PY")).filter(visible=True).click()
         expect(editor).to_contain_text("local draft after launch")
-        expect(stop).to_be_disabled()
+        expect(stop).to_have_count(0)
         expect(panel).to_be_hidden()
 
         # A different focused group supplies the exact Node file. Opening an
@@ -186,7 +186,7 @@ def test():
         expect(stop).to_be_enabled()
         assert page.evaluate("()=>panelFixture.stopped[0]===runFixture.started[0].id&&panelFixture.stopped.length===1")
         stop.click()
-        expect(stop).to_be_disabled()
+        expect(stop).to_have_count(0)
         assert page.evaluate("()=>panelFixture.started.length===1&&panelFixture.input.length===0&&panelFixture.stopped[1]===runFixture.started[1].id")
 
         # MSBuild targets show a distinct build action and native wording, not Play.
