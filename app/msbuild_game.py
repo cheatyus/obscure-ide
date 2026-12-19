@@ -18,7 +18,7 @@ from struct import unpack
 import xml.etree.ElementTree as ET
 
 from host_locale import LocalizedValueError
-from msbuild_run import _plain
+from msbuild_run import _plain, escape_property
 from preview import open_regular_readonly
 from workspace import linklike
 
@@ -173,7 +173,17 @@ def _within(path: Path, root: Path, *, missing: bool = False) -> bool:
 
 
 def game_configurations(project: Path, workspace: Path) -> tuple[GameConfiguration, ...]:
-    """Read declared Debug/Release pairs only; do not expand imports or evaluate conditions."""
+    """Read declared Debug/Release app pairs, never evaluate a project."""
+    return _project_configurations(project, workspace, applications_only=True)
+
+
+def project_build_configurations(project: Path, workspace: Path) -> tuple[GameConfiguration, ...]:
+    """Build includes declared library pairs that Play deliberately omits."""
+    return _project_configurations(project, workspace, applications_only=False)
+
+
+def _project_configurations(project: Path, workspace: Path, *, applications_only: bool) -> tuple[GameConfiguration, ...]:
+    """Read declared configurations only; do not expand imports or evaluate conditions."""
     if (not isinstance(project, Path) or project.suffix.casefold() != ".vcxproj"
             or not _within(project, workspace) or not project.is_file()):
         return ()
@@ -197,6 +207,9 @@ def game_configurations(project: Path, workspace: Path) -> tuple[GameConfigurati
                 pair = item.get("Include", "").split("|")
                 if len(pair) == 2 and pair[0] in _CONFIGURATIONS and pair[1] in _MACHINES:
                     declared.add(GameConfiguration(*pair))
+        if not applications_only:
+            return tuple(GameConfiguration(c, p) for c in _CONFIGURATIONS for p in _MACHINES
+                         if GameConfiguration(c, p) in declared)
         # An explicitly declared non-application shouldn't expose the game
         # action. Imports and richer conditions aren't executed here; the
         # successful MSBuild result must still prove ConfigurationType.
@@ -220,12 +233,6 @@ def game_configurations(project: Path, workspace: Path) -> tuple[GameConfigurati
         return ()
 
 
-def _escape_solution_property(value: str) -> str:
-    # Command-line properties also split on comma. Escape before one argv item
-    # is handed to MSBuild, never interpolate a project value into a shell.
-    return "".join(f"%{ord(c):02X}" if c in "%*?@$();',=" else c for c in value)
-
-
 def _solution_properties(path: Path | None, workspace: Path) -> tuple[str, ...]:
     if path is None:
         return ()
@@ -234,7 +241,7 @@ def _solution_properties(path: Path | None, workspace: Path) -> tuple[str, ...]:
     values = {"BuildingSolutionFile": "true", "SolutionDir": str(path.parent) + os.sep,
               "SolutionExt": path.suffix, "SolutionFileName": path.name,
               "SolutionName": path.stem, "SolutionPath": str(path)}
-    return tuple(f"-property:{key}={_escape_solution_property(value)}" for key, value in values.items())
+    return tuple(f"-property:{key}={escape_property(value)}" for key, value in values.items())
 
 
 def plan_game_build(project: Path, workspace: Path, selection: GameConfiguration, *,

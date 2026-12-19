@@ -20,9 +20,9 @@ from preferences import Preferences, valid_name
 from project_startup_memory import ProjectStartupMemory
 from node_inspector import Controller
 from sessions import LocalSessions
-from msbuild_game import GameConfiguration, game_configurations
-from msbuild_run import find_visual_studio_msbuild
-from run_plans import CPP_SUFFIXES, FILE_ACTIONS, RUN_LABELS, file_profile, supported_actions
+from msbuild_game import GameConfiguration, game_configurations, project_build_configurations
+from msbuild_run import configured_msbuild_command, find_visual_studio_msbuild, valid_build_pair
+from run_plans import CPP_SUFFIXES, FILE_ACTIONS, RUN_LABELS, RunPlan, Tool, file_profile, supported_actions
 
 
 SHELL_PROFILES = {"cmd", "powershell", "python", "node"}
@@ -349,6 +349,54 @@ class WorkbenchServices:
             return {**session, "sourceId": file_id, "action": "run",
                     "configuration": configuration, "platform": platform}
         return self._reply(begin)
+
+    def _project_build_pairs(self, entry):
+        path, root = entry.path, self._run_root(entry)
+        if path.suffix.casefold() == ".vcxproj":
+            return tuple((config.configuration, config.platform) for config in project_build_configurations(path, root))
+        if path.suffix.casefold() in (".sln", ".slnx"):
+            from solution_startup import solution_build_configurations
+            return tuple(pair for pair in solution_build_configurations(path, root) if valid_build_pair(*pair))
+        return ()
+
+    def session_project_build_configurations(self, file_id):
+        """List actual Build pairs, even when nothing in the solution can be run."""
+        def choices():
+            pairs = self._project_build_pairs(self._native.entry(file_id, "file"))
+            return [{"configuration": configuration, "platform": platform} for configuration, platform in pairs]
+        return self._reply(choices)
+
+    def session_project_build(self, file_id, configuration, platform):
+        """Build the selected project or whole solution in an advertised pair. No launch."""
+        def build():
+            entry = self._native.entry(file_id, "file")
+            path, root = entry.path, self._run_root(entry)
+            if (not isinstance(configuration, str) or not isinstance(platform, str)
+                    or (configuration, platform) not in self._project_build_pairs(entry)):
+                raise LocalizedValueError("Projeto de inicialização ou configuração inválida.")
+            engine = find_visual_studio_msbuild()
+            if engine is None:
+                raise LocalizedValueError("O MSBuild do Visual Studio não está disponível.")
+            argv = configured_msbuild_command(path, engine, configuration, platform)
+            checksum = sha256(self._native.bytes_of(path)).digest()
+            if entry.original_hash is not None and entry.original_hash != checksum:
+                raise LocalizedValueError("O projeto mudou no disco. Reabra antes de executar.")
+            solution = path.suffix.casefold() in (".sln", ".slnx")
+            if not confirm(self._native.dialogs, "Compilar solução" if solution else "Compilar projeto",
+                           "Compilar {name} em {configuration}|{platform}? O Obscure não vai iniciar o resultado. O projeto pode executar etapas próprias de compilação.",
+                           name=path.name, configuration=configuration, platform=platform,
+                           suffix="\n\n" + str(path)):
+                return None
+            latest = self._native.entry(file_id, "file")
+            if (latest.path != path or self._run_root(latest) != root
+                    or sha256(self._native.bytes_of(path)).digest() != checksum
+                    or (configuration, platform) not in self._project_build_pairs(latest)
+                    or configured_msbuild_command(path, engine, configuration, platform) != argv):
+                raise LocalizedValueError("O projeto mudou no disco. Reabra antes de executar.")
+            plan = RunPlan("msbuild", path, path.parent, Tool(engine), argv[1:], action="build")
+            session = self._sessions.start_prepared_file(plan)
+            return {**session, "sourceId": file_id, "action": "build", "configuration": configuration, "platform": platform}
+        return self._reply(build)
 
     def session_game_configurations(self, file_id):
         def choices():

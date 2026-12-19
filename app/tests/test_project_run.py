@@ -12,6 +12,7 @@ import unittest
 from unittest.mock import Mock, patch
 
 from bridge import Api, NativeFiles
+from msbuild_run import configured_msbuild_command
 from desktop_services import WorkbenchServices
 from sessions import LocalSessions
 from test_compiled_run import Child
@@ -263,3 +264,52 @@ class ProjectRun(unittest.TestCase):
         self.assertEqual(len(values), 1)
         self.assertFalse(values[0].get("preferred", False), "stale remembered project not reused")
         self.assertEqual(values[0]["name"], "Other")
+
+
+    def test_build_solution_uses_selected_whole_solution_pair_and_does_not_play(self):
+        data = solution_text((self.project.name, GAME_ID), sol_configuration="Debug").replace("Debug|x64", "Debug|Any CPU")
+        self.solution.write_text(data, encoding="utf-8")
+        self.assertEqual(self.api.session_project_build_configurations(self.solution_id),
+                         {"ok": True, "data":[{"configuration":"Debug","platform":"Any CPU"}]})
+        launch = Mock(return_value={"id":"owned build","kind":"run","profile":"msbuild"})
+        self.api._sessions.start_prepared_file = launch
+        response = self.api.session_project_build(self.solution_id, "Debug", "Any CPU")
+        self.assertTrue(response["ok"], response)
+        self.assertEqual(response["data"]["action"], "build")
+        argv = launch.call_args.args[0]
+        self.assertEqual(argv.source, self.solution)
+        self.assertEqual(argv.action, "build")
+        self.assertIn("-target:Build", argv.flags)
+        self.assertIn("-property:Configuration=Debug", argv.flags)
+        self.assertIn("-property:Platform=Any CPU", argv.flags)
+        self.assertFalse(any(value.startswith("-getProperty") for value in argv.flags))
+        self.assertEqual(self.dialogs.confirm.call_args.args, (
+            "Build solution", f"Build {self.solution.name} in Debug|Any CPU? Obscure will not launch the result. "
+            f"The project can run its own build steps.\n\n{self.solution}"))
+        self.assertFalse(self.running.is_set())
+        self.dialogs.pick_executable.assert_not_called()
+
+    def test_build_only_project_shows_real_configuration_even_without_play(self):
+        library = self.root / "Library.vcxproj"
+        library.write_text(PROJECT.replace("Debug|x64", "Debug|Win32").replace("Application", "StaticLibrary"))
+        key = self.native.grant(library, self.root, workspace=self.root)["id"]
+        self.assertEqual(self.targets(key), [])
+        self.assertEqual(self.api.session_project_build_configurations(key)["data"], [
+            {"configuration":"Debug","platform":"Win32"}, {"configuration":"Release","platform":"x64"}])
+        start = Mock(return_value={"id":"owned library","kind":"run","profile":"msbuild"})
+        self.api._sessions.start_prepared_file = start
+        self.assertTrue(self.api.session_project_build(key, "Debug", "Win32")["ok"])
+        start.assert_called_once()
+        self.assertIn("-property:Platform=Win32", start.call_args.args[0].flags)
+        self.assertEqual(start.call_args.args[0].source, library)
+        self.assertFalse(self.api.session_project_build(key, "Debug", "Win32;Imported=other")["ok"])
+        self.assertEqual(self.dialogs.confirm.call_count, 1)
+
+    def test_build_decline_and_invalid_command_data_never_spawns(self):
+        self.api._sessions.start_prepared_file = Mock()
+        self.dialogs.confirm.return_value = False
+        self.assertEqual(self.api.session_project_build(self.project_id, "Debug", "x64"), {"ok":True,"data":None})
+        self.api._sessions.start_prepared_file.assert_not_called()
+        for label in ("x64,Other=1", "x64 %40 property", "x64;Another=1", " x64"):
+            with self.subTest(label=label), self.assertRaises(ValueError):
+                configured_msbuild_command(self.project, self.engine, "Debug", label)

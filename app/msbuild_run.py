@@ -189,6 +189,31 @@ def _managed_input(project):
         return False
 
 
+def escape_property(value: str) -> str:
+    # MSBuild splits command-line property lists on semicolon or comma.
+    # Feed one escaped arg at a time, never through a shell.
+    return "".join(f"%{ord(c):02X}" if c in "%*?@$();',=" else c for c in value)
+
+
+def valid_build_pair(configuration, platform) -> bool:
+    # Standard VS labels (including Any CPU, x86, Win32, and custom labels)
+    # are data, not free-form MSBuild property strings.
+    return all(isinstance(value, str) and value == value.strip()
+               and re.fullmatch(r"[\w .+()\-]{1,128}", value) is not None
+               for value in (configuration, platform))
+
+
+def configured_msbuild_command(project: Path, engine: Path, configuration: str, platform: str) -> tuple[str, ...]:
+    """Build one natively validated configuration/platform without running its output."""
+    if (not _plain(project) or project.suffix.casefold() not in (".sln", ".slnx", ".vcxproj")
+            or not _plain(engine) or engine.name.casefold() != "msbuild.exe"
+            or not valid_build_pair(configuration, platform)):
+        raise LocalizedValueError("Projeto de inicialização ou configuração inválida.")
+    return (str(engine), str(project), "-target:Build", "-nologo", "-noAutoResponse", "-nodeReuse:false",
+            "-property:Configuration=" + escape_property(configuration),
+            "-property:Platform=" + escape_property(platform))
+
+
 def msbuild_command(project: Path, *, dotnet: Path | None = None,
                     configuration: Literal["Debug", "Release"] | None = None) -> tuple[str, ...] | None:
     """Return a build-only argv. Caller supplies only an already validated installed SDK host.
