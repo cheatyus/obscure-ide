@@ -561,6 +561,7 @@ class LocalSessions:
         self._spawn = spawn
         self._spawn_conpty = spawn_conpty
         self._sessions = {}
+        self._game_artifacts = {}
         self._lock = threading.RLock()
         self._closed = False
 
@@ -630,6 +631,43 @@ class LocalSessions:
                            compiled=plan if plan.compiler else None,
                            output_root=output_root, locale=locale)
 
+    def start_game_build(self, project, workspace, selection, engine, *, private_root,
+                         source_checksum, source_is_current, locale=None):
+        from game_sequence import GameSequence
+
+        private_root = _local_directory(private_root)
+        project = self._local_file(project)
+        workspace = _local_directory(workspace)
+        if private_root.is_relative_to(workspace):
+            raise LocalizedValueError("A área temporária de compilação precisa ficar fora do projeto.")
+        with self._lock:
+            self._reserve_session()
+            remembered = (project, workspace, selection, source_checksum)
+            scratch = tempfile.TemporaryDirectory(prefix="obscure-game-", dir=private_root)
+            def remember(artifact):
+                with self._lock:
+                    if self._closed:
+                        return
+                    self._game_artifacts.pop(remembered, None)
+                    self._game_artifacts[remembered] = artifact
+                    if len(self._game_artifacts) > MAX_RETAINED:
+                        self._game_artifacts.pop(next(iter(self._game_artifacts)))
+            try:
+                process = GameSequence(
+                    project=project, workspace=workspace, selection=selection, engine=engine,
+                    scratch=Path(scratch.name), private_root=private_root, source_is_current=source_is_current,
+                    approved_existing=self._game_artifacts.get(remembered), record_launch=remember,
+                    cleanup=scratch.cleanup, env=_child_environment(),
+                    creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0), spawn=self._spawn,
+                    job_factory=_WindowsJob if os.name == "nt" else None, locale=locale)
+                session = _Session(process, None, "msbuild", project.name, project.parent, "run", "utf-8")
+                self._sessions[session.id] = session
+                session.begin()
+                return session.describe()
+            except BaseException:
+                scratch.cleanup()
+                raise
+
     def list_tasks(self, workspace):
         return [{"id": name, "label": name} for name in _task_names(_local_directory(workspace))]
 
@@ -663,18 +701,23 @@ class LocalSessions:
             raise ValueError("Esse executável não foi encontrado nos locais de instalação padrão.")
         return exe
 
+    def _reserve_session(self):
+        # Caller holds _lock. Both simple children and managed staged jobs
+        # occupy one slot from start until the terminal reports exit.
+        if self._closed:
+            raise RuntimeError("O editor está fechando.")
+        if sum(s.process.poll() is None for s in self._sessions.values()) >= MAX_RUNNING:
+            raise LocalizedValueError("Há {count} sessões ativas. Encerre uma antes de continuar.", count=MAX_RUNNING)
+        while len(self._sessions) >= MAX_RETAINED:
+            expired = next((key for key, s in self._sessions.items() if s.process.poll() is not None), None)
+            if expired is None:
+                raise RuntimeError("Limite de sessões atingido.")
+            self._sessions.pop(expired)
+
     def _start(self, profile, cwd, *, kind="terminal", label=None, exe=None, flags=None,
                commandline=None, tool_env=(), compiled=None, output_root=None, locale=None):
         with self._lock:
-            if self._closed:
-                raise RuntimeError("O editor está fechando.")
-            if sum(s.process.poll() is None for s in self._sessions.values()) >= MAX_RUNNING:
-                raise LocalizedValueError("Há {count} sessões ativas. Encerre uma antes de continuar.", count=MAX_RUNNING)
-            while len(self._sessions) >= MAX_RETAINED:
-                expired = next((key for key, s in self._sessions.items() if s.process.poll() is not None), None)
-                if expired is None:
-                    raise RuntimeError("Limite de sessões atingido.")
-                self._sessions.pop(expired)
+            self._reserve_session()
             exe = exe or self._executable(profile)
             flags = _PROFILES[profile].flags if flags is None else flags
             label = label or _PROFILES[profile].label
@@ -776,6 +819,7 @@ class LocalSessions:
     def close_all(self):
         with self._lock:
             self._closed = True
+            self._game_artifacts.clear()
             sessions, self._sessions = tuple(self._sessions.values()), {}
         for session in sessions:
             try:

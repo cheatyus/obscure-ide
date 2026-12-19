@@ -16,6 +16,8 @@ from host_locale import LocalizedValueError, confirm, error_text, for_dialog, pr
 from preferences import Preferences, valid_name
 from node_inspector import Controller
 from sessions import LocalSessions
+from msbuild_game import GameConfiguration, game_configurations
+from msbuild_run import find_visual_studio_msbuild
 from run_plans import FILE_ACTIONS, RUN_LABELS, file_profile, supported_actions
 
 
@@ -123,7 +125,14 @@ class WorkbenchServices:
                         state["target"] = plan.manifest.name
                 actions.append(state)
             primary = {key:value for key,value in actions[0].items() if key != "id"}
-            return {"supported": True, "action": choices[0], "actions": actions, **primary}
+            output = {"supported": True, "action": choices[0], "actions": actions, **primary}
+            if entry.path.suffix.casefold() == ".vcxproj" and game_configurations(entry.path, self._run_root(entry)):
+                available = find_visual_studio_msbuild() is not None
+                output.update(gameBuildAndRun=True, gameBuildAndRunAvailable=available)
+                if not available:
+                    output["gameBuildAndRunReason"] = for_dialog(self._native.dialogs,
+                                                            "O MSBuild do Visual Studio não está disponível.")
+            return output
         return self._reply(capability)
 
     def session_run_file(self, profile, file_id):
@@ -188,6 +197,53 @@ class WorkbenchServices:
         else:
             session = self._sessions.start_prepared_file(plan)
         return ({**session, "action": plan.action, "sourceId": file_id} if isinstance(session, dict) else session)
+
+    def session_game_configurations(self, file_id):
+        def choices():
+            entry = self._native.entry(file_id, "file")
+            return [{"configuration": choice.configuration, "platform": choice.platform}
+                    for choice in game_configurations(entry.path, self._run_root(entry))]
+        return self._reply(choices)
+
+    def session_game_build_and_run(self, file_id, configuration, platform):
+        def begin():
+            if not isinstance(configuration, str) or not isinstance(platform, str):
+                raise LocalizedValueError("Configuração de jogo inválida.")
+            entry = self._native.entry(file_id, "file")
+            path, root = entry.path, self._run_root(entry)
+            selection = GameConfiguration(configuration, platform)
+            if selection not in game_configurations(path, root):
+                raise LocalizedValueError("Configuração de jogo inválida.")
+            engine = find_visual_studio_msbuild()
+            if engine is None:
+                raise LocalizedValueError("O MSBuild do Visual Studio não está disponível.")
+            try:
+                checksum = sha256(self._native.bytes_of(path)).digest()
+            except OSError:
+                raise LocalizedValueError("O projeto mudou no disco. Reabra antes de executar.") from None
+            if entry.original_hash is not None and checksum != entry.original_hash:
+                raise LocalizedValueError("O projeto mudou no disco. Reabra antes de executar.")
+            dialogs = self._native.dialogs
+            if not confirm(dialogs, "Compilar e abrir jogo",
+                           "Compilar {name} em {configuration}|{platform} e abrir somente o executável confirmado? O projeto pode executar etapas próprias de compilação.",
+                           name=path.name, configuration=configuration, platform=platform):
+                return None
+
+            def current():
+                try:
+                    fresh = self._native.entry(file_id, "file")
+                    return (fresh.path == path and self._run_root(fresh) == root
+                            and sha256(self._native.bytes_of(path)).digest() == checksum)
+                except (OSError, ValueError):
+                    return False
+            if not current():
+                raise LocalizedValueError("O projeto mudou no disco. Reabra antes de executar.")
+            session = self._sessions.start_game_build(path, root, selection, engine,
+                                                       private_root=self._native.settings_dir,
+                                                       source_checksum=checksum, source_is_current=current,
+                                                       locale=getattr(dialogs, "locale", None))
+            return {**session,"sourceId":file_id,"action":"run","configuration":configuration,"platform":platform}
+        return self._reply(begin)
 
     def session_run_selected(self, id, text):
         def run():

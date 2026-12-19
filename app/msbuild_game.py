@@ -29,6 +29,8 @@ _MACHINES = {"Win32": (0x014C, 0x010B), "x64": (0x8664, 0x020B), "ARM64": (0xAA6
 _PROPERTIES = ("Configuration", "Platform", "ConfigurationType", "TargetPath", "TargetDir", "TargetFileName")
 _MAX_DATA = 512 * 1024
 _MAX_EXE = 1024 ** 3
+_MATCH_PAIR = re.compile(r"""\s*(['"])\$\(Configuration\)\|\$\(Platform\)\1\s*==\s*(['"])([^'"\r\n]+)\2\s*""", re.I)
+_NON_APPLICATION = frozenset(("staticlibrary", "dynamiclibrary", "utility", "makefile"))
 _WINDOWS_DEVICE = re.compile(r"(?:CON|PRN|AUX|NUL|CONIN\$|CONOUT\$|(?:COM|LPT)[1-9¹²³])(?:\.|$)", re.I)
 PROBE_MANIFEST = b"""<Project xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
   <PropertyGroup><ObscureProbe>ObscureTargetProperties</ObscureProbe></PropertyGroup>
@@ -195,8 +197,25 @@ def game_configurations(project: Path, workspace: Path) -> tuple[GameConfigurati
                 pair = item.get("Include", "").split("|")
                 if len(pair) == 2 and pair[0] in _CONFIGURATIONS and pair[1] in _MACHINES:
                     declared.add(GameConfiguration(*pair))
+        # An explicitly declared non-application shouldn't expose the game
+        # action. Imports and richer conditions aren't executed here; the
+        # successful MSBuild result must still prove ConfigurationType.
+        kinds = {}
+        for group in document:
+            if name(group) != "PropertyGroup":
+                continue
+            condition = group.get("Condition")
+            match = _MATCH_PAIR.fullmatch(condition) if condition else None
+            if condition and match is None:
+                continue
+            scoped = tuple(pair for pair in declared if not match or
+                           "|".join((pair.configuration, pair.platform)).casefold() == match[3].casefold())
+            for prop in group:
+                if name(prop) == "ConfigurationType" and not prop.get("Condition"):
+                    for pair in scoped:
+                        kinds[pair] = (prop.text or "").strip().casefold()
         return tuple(GameConfiguration(c, p) for c in _CONFIGURATIONS for p in _MACHINES
-                     if GameConfiguration(c, p) in declared)
+                     if (choice := GameConfiguration(c, p)) in declared and kinds.get(choice) not in _NON_APPLICATION)
     except (ET.ParseError, OSError, UnicodeError, ValueError):
         return ()
 

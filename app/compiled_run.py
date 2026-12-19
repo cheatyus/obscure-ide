@@ -54,8 +54,10 @@ class _WinStage:
     def __init__(self, handle, api):
         self._handle, self.api = handle, api
 
-    def wait(self):
-        self.api.WaitForSingleObject(self._handle, self.api.INFINITE)
+    def wait(self, timeout=None):
+        period = self.api.INFINITE if timeout is None else min(0xfffffffe, max(0, int(timeout * 1000)))
+        if self.api.WaitForSingleObject(self._handle, period) == self.api.WAIT_TIMEOUT:
+            raise subprocess.TimeoutExpired("owned process", timeout)
         return self.api.GetExitCodeProcess(self._handle)
 
     def terminate(self):
@@ -70,7 +72,7 @@ class _WinStage:
         self.api.CloseHandle(self._handle)
 
 
-def _start_suspended_windows(argv, cwd, env, flags, stdout, stderr, make_job):
+def _start_suspended_windows(argv, cwd, env, flags, stdout, stderr, make_job, before_resume=None):
     """Attach the suspended compiler/program before it can start descendants."""
     import _winapi
     import ctypes
@@ -103,6 +105,8 @@ def _start_suspended_windows(argv, cwd, env, flags, stdout, stderr, make_job):
         job = make_job(child)
         if job is None:
             raise OSError(errno.ENOSYS, os.strerror(errno.ENOSYS))
+        if before_resume is not None:
+            before_resume(child)
         resume = ctypes.WinDLL("kernel32", use_last_error=True).ResumeThread
         resume.argtypes, resume.restype = (wintypes.HANDLE,), wintypes.DWORD
         if resume(thread) == 0xffffffff:
