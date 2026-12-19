@@ -2245,6 +2245,16 @@ export function App() {
     const key = (e: KeyboardEvent) => {
       const element = e.target instanceof Element ? e.target : null;
       if (element?.closest(".obs-preferences,.obscure-command-dialog,.editor-action-sheet")) return;
+      // A real terminal owns its key stream, including Escape and clipboard
+      // chords. Do not take its input just because it was docked outside Panel.
+      if (element?.closest(".xterm")) {
+        if (matchCommand(e, prefs.bindings)==="panel") {
+          e.preventDefault();
+          e.stopPropagation();
+          toggleLower();
+        }
+        return;
+      }
       if (element?.closest("[data-context-menu]") &&
           !e.altKey && !e.ctrlKey && !e.metaKey &&
           ["Escape", "Tab", "ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Home", "End", "Enter", " "].includes(e.key))
@@ -2296,7 +2306,7 @@ export function App() {
         gallery
       )
         return;
-      if (element?.closest(".workbench-bottom,[data-menu-kind=terminal]")) {
+      if (element?.closest(".workbench-bottom,[data-tool-content=terminal],[data-menu-kind=terminal]")) {
         if (matchCommand(e, prefs.bindings) === "panel") {
           e.preventDefault();
           e.stopPropagation();
