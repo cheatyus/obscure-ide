@@ -24,7 +24,7 @@ O Obscure IDE usa o WebView2 já instalado no Windows para exibir a interface, s
 | **Pré-visualização** | Markdown com painel redimensionável, PNG somente leitura e inspeção de bytes em hexadecimal, com busca por texto ou bytes. |
 | **Workspaces** | Várias raízes, arquivos recentes, perfis de preferências, Explorer reorganizável e comandos com atalhos visíveis. |
 | **JavaScript / TypeScript** | Definições, referências, hierarquia de chamadas, formatação e ações de código locais nos arquivos abertos. Renomeações e correções passam por revisão antes de aplicar. |
-| **Terminal e painéis** | Sessões CMD, PowerShell, Python e Node (quando disponíveis), saída, problemas e depuração local de Node. |
+| **Terminal e painéis** | Sessões CMD, PowerShell, Python e Node (quando disponíveis), saída, problemas e [execução, compilação e depuração pelo editor](docs/EXECUCAO.md). |
 | **Aparência** | Temas locais claros, escuros e de alto contraste, personalização de layout e suporte à preferência de reduzir movimento. |
 | **Idiomas** | Português (Brasil), inglês, français, italiano e русский, com idioma salvo por perfil. |
 
@@ -58,7 +58,7 @@ Em **Configurações → Idioma da interface**, escolha seu idioma. A escolha va
 
 ## Limites atuais
 
-O Obscure IDE é um editor próprio, não uma distribuição do VS Code. Pode importar **temas e snippets declarativos compatíveis**, mas não executa extensões do VS Code. A análise JS/TS é local e não indexa todas as dependências do workspace. O depurador integrado é para Node; a aba Portas lista portas conhecidas das sessões, sem encaminhamento. O rascunho de chat é local e não envia conteúdo a serviços de IA.
+O Obscure IDE é um editor próprio, não uma distribuição do VS Code. Pode importar **temas e snippets declarativos compatíveis**, mas não executa extensões do VS Code. A análise JS/TS é local e não indexa todas as dependências do workspace. A depuração pelo botão do editor está disponível para Node.js no painel Debug e Python no Terminal. A aba Portas lista portas conhecidas das sessões, sem encaminhamento. O rascunho de chat é local e não envia conteúdo a serviços de IA.
 
 Abrir um arquivo não o executa. A prévia Markdown não executa HTML ou scripts externos. Executar um arquivo ou comando no terminal é uma ação separada.
 
