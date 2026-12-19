@@ -145,10 +145,6 @@ class RunTests(unittest.TestCase):
         self.assertFalse(self.calls)
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
     def test_named_tasks_keep_one_task_slot_with_fresh_ids_and_bounded_predecessor(self):
         (self.workspace / "package.json").write_text('{"scripts":{"first":"node one","second":"node two"}}')
         cli = self.bin / "node_modules" / "npm" / "bin" / "npm-cli.js"
@@ -181,3 +177,6 @@ if __name__ == "__main__":
             self.manager.poll(first["id"])
         self.assertTrue(self.manager.poll(third["id"])["running"])
         stop_and_drain(third)
+
+if __name__ == "__main__":
+    unittest.main()
