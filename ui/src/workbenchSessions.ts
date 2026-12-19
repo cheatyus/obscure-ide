@@ -19,6 +19,7 @@ export type LocalSession = {
   transport?: "conpty" | "pipes";
   slot?: AutomaticSessionSlot;
   replacesId?: string;
+  interactive?: boolean;
 };
 export type LocalDebugAction = "pause" | "continue" | "step_over" | "step_into" | "step_out";
 export type LocalDebugState = {
@@ -30,8 +31,10 @@ export type LocalDebugState = {
 };
 export type LocalPort = { host: string; port: number; kind: string };
 type Chunk = { seq: number; stream: "stdout" | "stderr"; text: string };
+type RawChunk = Chunk & { raw?: string };
+type TerminalScreen = { logs: Chunk[]; clipped: boolean; version: number; reset: "gap" | "clear" };
 export type LocalSnapshot = {
-  chunks: Chunk[];
+  chunks: RawChunk[];
   next_cursor: number;
   running: boolean;
   has_more?: boolean;
@@ -47,6 +50,7 @@ type TerminalSession = LocalSession & {
   debugState?: LocalDebugState | null;
   logs: Chunk[];
   clipped: boolean;
+  screen?: TerminalScreen;
   ports: LocalPort[];
   runSourceId?: string;
   runSourcePath?: {absolute: string; relative: string | null};
@@ -389,14 +393,17 @@ export function useWorkbenchSessions(open: boolean, ready: boolean) {
       }
       const matcher = problemMatchers.current.get(id);
       if (data.dropped) matcher?.breakGap();
-      const batch: Chunk[] = [];
+      const batch: Chunk[] = [], raw: Chunk[] = [];
+      const interactive = old.interactive === true && old.transport === "conpty";
       let seen = after;
       for (const chunk of data.chunks) {
         if (chunk.seq <= seen) continue;
         seen = chunk.seq;
         const text = plainTerminalText(chunk.text, parser[chunk.stream] ?? parser.stdout);
+        const tty = interactive && (chunk.raw ?? chunk.text);
+        if (tty) raw.push({ seq:chunk.seq, stream:chunk.stream, text:tty.slice(-TEXT_LIMIT) });
         if (text) {
-          batch.push({ ...chunk, text: text.slice(-TEXT_LIMIT) });
+          batch.push({ seq:chunk.seq, stream:chunk.stream, text: text.slice(-TEXT_LIMIT) });
           matcher?.push(text, chunk.stream);
         }
       }
@@ -416,7 +423,7 @@ export function useWorkbenchSessions(open: boolean, ready: boolean) {
       const ports = running ? (data.ports || []) : [];
       const samePorts = old.ports.length === ports.length && old.ports.every((p, i) =>
         p.host === ports[i].host && p.port === ports[i].port && p.kind === ports[i].kind);
-      if (cursor === after && !batch.length && old.running === running && old.draining === draining && old.exitCode === data.exit_code && samePorts && sameDebug && runProblems === old.runProblems && (!data.dropped || old.clipped))
+      if (cursor === after && !batch.length && !raw.length && old.running === running && old.draining === draining && old.exitCode === data.exit_code && samePorts && sameDebug && runProblems === old.runProblems && (!data.dropped || old.clipped))
         return;
       if (!running && old.running)
         emit(
@@ -427,8 +434,17 @@ export function useWorkbenchSessions(open: boolean, ready: boolean) {
           typeof data.exit_code === "number" && data.exit_code !== 0 ? "error" : undefined,
         );
       const retained = batch.length ? boundedLogs(old.logs, batch) : { logs: old.logs, clipped: false };
+      let screen = old.screen;
+      if (interactive && (raw.length || data.dropped)) {
+        const dataForScreen = boundedLogs(data.dropped ? [] : screen?.logs ?? [], raw);
+        screen = {
+          logs: dataForScreen.logs, clipped: !!screen?.clipped || dataForScreen.clipped || data.dropped,
+          version: (screen?.version ?? 0) + (data.dropped ? 1 : 0),
+          reset: data.dropped ? "gap" : screen?.reset ?? "clear",
+        };
+      }
       update((xs) => xs.map((s) => s.id === id ? {
-        ...s, cursor, running, draining, ports, debugState, exitCode: data.exit_code, logs: retained.logs, runProblems,
+        ...s, cursor, running, draining, ports, debugState, exitCode: data.exit_code, logs: retained.logs, runProblems, screen,
         clipped: old.clipped || retained.clipped || data.dropped,
       } : s));
     };
@@ -454,7 +470,10 @@ export function useWorkbenchSessions(open: boolean, ready: boolean) {
           inFlight.current.delete(s.id);
         }
       }));
-      if (!disposed) timer = window.setTimeout(tick, open ? 320 : 900);
+      if (!disposed) {
+        const interactive = current.current.some(row => row.running && row.interactive);
+        timer = window.setTimeout(tick, open ? interactive ? 90 : 320 : 900);
+      }
     };
     void tick();
     return () => {
@@ -468,7 +487,10 @@ export function useWorkbenchSessions(open: boolean, ready: boolean) {
     start, startDebug, send, stop, stopRun, remove, resize, debugAction, runFile, runGame, launchExecutable, launchProject, buildProject, runSelected, listTasks, runTask,
     dismissError: () => setError(""),
     clearEvents: () => setEvents([]),
-    clearLog: (id: string) => update((xs) => xs.map((item) => item.id === id ? { ...item, logs: [], clipped: false } : item)),
+    clearLog: (id: string) => update((xs) => xs.map((item) => item.id === id ? {
+      ...item, logs: [], clipped: false,
+      screen: item.screen ? {logs:[], clipped:false, version:item.screen.version+1, reset:"clear"} : undefined,
+    } : item)),
   };
 }
 

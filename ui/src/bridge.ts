@@ -130,6 +130,7 @@ export interface Api {
   session_list_tasks?(folder_id: string): Promise<Reply<Array<{ id: string; label: string }>>>;
   session_run_task?(folder_id: string, script_name: string): Promise<Reply<LocalSession | null>>;
   session_input(id: string, text: string): Promise<Reply<{ written: number }>>;
+  session_terminal_write?(id: string, data: string): Promise<Reply<{ written: number }>>;
   session_poll(id: string, after: number): Promise<Reply<LocalSnapshot>>;
   session_stop(id: string): Promise<Reply<{ stopped: boolean }>>;
   session_resize?(

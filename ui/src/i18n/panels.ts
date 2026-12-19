@@ -48,6 +48,15 @@ export const panelLabels: Record<string, readonly [string,string,string,string]>
     "Trascina per regolare l’altezza",
     "Перетащите, чтобы изменить высоту"
   ],
+  "Terminal interativo": [
+    "Interactive terminal", "Terminal interactif", "Terminale interattivo", "Интерактивный терминал"
+  ],
+  "Entrada longa demais ou terminal ocupado.": [
+    "Input is too long or the terminal is busy.",
+    "La saisie est trop longue ou le terminal est occupé.",
+    "L’input è troppo lungo o il terminale è occupato.",
+    "Ввод слишком длинный или терминал занят."
+  ],
   "Selecionar sessão": [
     "Select session",
     "Sélectionner une session",

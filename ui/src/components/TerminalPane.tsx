@@ -1,5 +1,5 @@
 import { useI18n } from "../i18n";
-import { useEffect, useReducer, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useReducer, useRef, useState } from "react";
 import type { CSSProperties, FormEvent, KeyboardEvent, MouseEvent } from "react";
 import {
   ArrowDown, ArrowUp, Bug, ChevronDown, ChevronRight, Code2, Columns2, Ellipsis,
@@ -11,6 +11,8 @@ import { WorkbenchPicker } from "./WorkbenchPicker";
 import { TerminalLog } from "./TerminalLog";
 import type { RunAction } from "../bridge";
 import { shellDisplayName, type SessionTools, type WorkbenchSession } from "../workbenchSessions";
+
+const XtermSurface = lazy(() => import("./XtermSurface"));
 
 type FolderChoice = { id: string; name: string };
 type CommandHistory = { items: string[]; index: number; draft: string };
@@ -70,6 +72,8 @@ export function TerminalPane({
   const actionsAnchor = useRef<HTMLButtonElement>(null);
   const command = useRef<HTMLInputElement>(null);
   const isInteractive = (s?: WorkbenchSession) => !!s?.running && !["run", "task"].includes(s.kind);
+  const liveTerminal = (s?: WorkbenchSession) => s?.interactive === true &&
+    s.transport === "conpty" && typeof api?.session_terminal_write === "function";
   const displayName = (s: WorkbenchSession) => memory.meta.get(s.id)?.name ?? shellDisplayName(s.profile, s.label, t);
   const splitSessions = memory.split?.map(id => sessions.find(s => s.id === id)).filter((s):s is WorkbenchSession => !!s) ?? [];
   const split = splitSessions.length === 2 && splitSessions.some(s => s.id === current?.id);
@@ -78,7 +82,7 @@ export function TerminalPane({
   useEffect(() => {
     setFeedback("");
     setRename(null);
-    if (isInteractive(current)) command.current?.focus({ preventScroll: true });
+    if (isInteractive(current) && !liveTerminal(current)) command.current?.focus({ preventScroll: true });
   }, [current?.id]);
 
   function setInput(value: string | ((previous: string) => string)) {
@@ -223,7 +227,7 @@ export function TerminalPane({
     {label:t("Buscar na saída"),icon:Search,group:t("Saída"),disabled:!current,key:"Ctrl+F",run:()=>showSearch(true)},
     {label:t("Comando anterior"),icon:ArrowUp,group:t("Saída"),disabled:!isInteractive(current)||!h?.items.length,key:"↑",run:()=>stepHistory(-1)},
     {label:t("Próximo comando"),icon:ArrowDown,group:t("Saída"),disabled:!isInteractive(current)||!h?.items.length,key:"↓",run:()=>stepHistory(1)},
-    {label:t("Limpar saída da sessão"),icon:Trash2,group:t("Saída"),disabled:!current||(!current.logs.length&&!current.clipped),run:()=>{if(current) shell.clearLog(current.id)}},
+    {label:t("Limpar saída da sessão"),icon:Trash2,group:t("Saída"),disabled:!current||(!current.logs.length&&!current.clipped&&!current.screen?.logs.length&&!current.screen?.clipped),run:()=>{if(current) shell.clearLog(current.id)}},
     ...(activeFileAction && (api?.session_run_file || api?.session_file_action) ? [{label:t(activeFileAction==="build" ? "Compilar projeto ativo" : "Executar arquivo ativo"),
       icon:activeFileAction==="build" ? Hammer : Play,group:t("Executar"),disabled:busy||!onRunActiveFile,run:()=>onRunActiveFile?.()}] : []),
     ...(api?.session_run_selected && getSelectedText ? [{label:t("Executar seleção"),icon:Play,group:t("Executar"),disabled:busy||!isInteractive(current),run:()=>void executeSelected()}] : []),
@@ -293,9 +297,14 @@ export function TerminalPane({
         {split && <button className="wb-split-heading" type="button" onClick={()=>select(session.id)}
           onContextMenu={event=>{select(session.id);context(event,"session")}}
           title={displayName(session)}>{displayName(session)}</button>}
-        <TerminalLog session={session} resize={shell.resize}
-          showSearch={session.id===current?.id&&search} onCloseSearch={()=>showSearch(false)}/>
-        {session.id===current?.id && isInteractive(session) && <form className="wb-command" onSubmit={event=>void send(event)}>
+        {liveTerminal(session) ? <Suspense fallback={<div className="wb-log-note">{t("Carregando…")}</div>}>
+          <XtermSurface session={session} active={session.id===current?.id}
+            resize={shell.resize} showSearch={session.id===current?.id&&search}
+            select={()=>select(session.id)} toggleSearch={()=>showSearch(value=>!value)}
+            closeSearch={()=>showSearch(false)}/>
+        </Suspense> : <TerminalLog session={session} resize={shell.resize}
+          showSearch={session.id===current?.id&&search} onCloseSearch={()=>showSearch(false)}/>}
+        {session.id===current?.id && !liveTerminal(session) && isInteractive(session) && <form className="wb-command" onSubmit={event=>void send(event)}>
           <ChevronRight size={15} aria-hidden="true"/>
           <input ref={command} type="text" aria-label={t("Comando da sessão")} value={input}
             placeholder={t("Digite uma linha e pressione Enter")} autoComplete="off" autoCapitalize="off" spellCheck={false}

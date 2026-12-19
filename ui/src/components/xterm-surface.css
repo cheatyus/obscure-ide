@@ -1,0 +1,19 @@
+.wb-xterm-block { position: relative; }
+.wb-xterm-host {
+  flex: 1;
+  min-inline-size: 0;
+  min-block-size: 0;
+  overflow: hidden;
+  padding: 4px 8px 3px;
+  background: var(--wb-background, var(--panel));
+}
+.wb-xterm-host > .xterm {
+  inline-size: 100%;
+  block-size: 100%;
+}
+.wb-xterm-notice {
+  flex: none;
+  padding: 1px 8px;
+  font-size: 11px;
+  color: var(--panel-text, var(--text));
+}
