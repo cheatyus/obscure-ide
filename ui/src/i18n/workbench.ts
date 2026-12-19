@@ -1,4 +1,6 @@
 export const workbenchLabels: Record<string, readonly [string, string, string, string]> = {
+  "Acoplar abaixo do editor": ["Dock below the editor","Ancrer sous l’éditeur","Aggancia sotto l’editor","Закрепить под редактором"],
+  "Restaurar grupos do painel": ["Restore panel groups","Restaurer les groupes du panneau","Ripristina gruppi del pannello","Восстановить группы панели"],
   "Juntar às abas": ["Join tabs","Regrouper les onglets","Unisci alle schede","Объединить вкладки"],
   "Dividir à esquerda": ["Split left","Scinder à gauche","Dividi a sinistra","Разделить слева"],
   "Dividir à direita": ["Split right","Scinder à droite","Dividi a destra","Разделить справа"],

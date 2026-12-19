@@ -35,6 +35,7 @@ type Props = {
   defaultProfile?: string;
   onSetDefaultProfile?: (id: string) => void;
   onOpenInEditor?: () => void;
+  onDockBelowEditor: () => void;
   dockedInEditor?: boolean;
   onOpenNewWindow?: (profile: string, folderId: string|null) => void;
   onOpenTerminalSettings?: () => void;
@@ -46,7 +47,7 @@ type Props = {
 
 export function TerminalPane({
   shell, folderId, ready, selected, select, memory, defaultProfile, onSetDefaultProfile,
-  onOpenInEditor, dockedInEditor, onOpenNewWindow, onOpenTerminalSettings, activeFile,
+  onOpenInEditor, onDockBelowEditor, dockedInEditor, onOpenNewWindow, onOpenTerminalSettings, activeFile,
   getSelectedText, workingFolders, launchDebug,
 }: Props) {
   const { t } = useI18n();
@@ -207,6 +208,7 @@ export function TerminalPane({
       : {label:t("Remover sessão encerrada"),icon:X,group:t("Encerramento"),disabled:current.draining,run:()=>{shell.remove(current.id);memory.meta.delete(current.id);memory.recall.delete(current.id);}},
   ] : [];
   const actions: MenuAction[] = [
+    {label:t("Acoplar abaixo do editor"),icon:SquareArrowOutUpRight,group:t("Painel"),run:onDockBelowEditor},
     {label:t("Buscar na saída"),icon:Search,group:t("Saída"),disabled:!current,key:"Ctrl+F",run:()=>showSearch(true)},
     {label:t("Comando anterior"),icon:ArrowUp,group:t("Saída"),disabled:!isInteractive(current)||!h?.items.length,key:"↑",run:()=>stepHistory(-1)},
     {label:t("Próximo comando"),icon:ArrowDown,group:t("Saída"),disabled:!isInteractive(current)||!h?.items.length,key:"↓",run:()=>stepHistory(1)},

@@ -20,24 +20,28 @@
 .workbench > .statusbar[hidden],
 .workbench .rail[hidden] { display: none; }
 .workbench > .body {
+  position: relative;
   grid-area: workarea;
   min-inline-size: 0;
   min-block-size: 0;
   overflow: hidden;
   display: grid;
   grid-template-columns: auto auto auto minmax(0,1fr) auto auto auto;
-  grid-template-rows: auto minmax(0,1fr) auto;
+  grid-template-rows: auto auto minmax(0,1fr) auto auto;
+  --empty-parts: ". . . . . . .";
   --body-parts: "rail primary primary-handle center secondary-handle secondary .";
-  grid-template-areas: ". . . . . . ." var(--body-parts) ". . . . . . .";
+  grid-template-areas: var(--empty-parts) var(--empty-parts) var(--body-parts) var(--empty-parts) var(--empty-parts);
 }
 .workbench > .body[data-primary-side="right"] {
   --body-parts: ". secondary secondary-handle center primary-handle primary rail";
 }
 .workbench > .body[data-activity-position="top"] {
-  grid-template-areas: "activity activity activity activity activity activity activity" var(--body-parts) ". . . . . . .";
+  grid-template-areas: "activity activity activity activity activity activity activity"
+    var(--empty-parts) var(--body-parts) var(--empty-parts) var(--empty-parts);
 }
 .workbench > .body[data-activity-position="bottom"] {
-  grid-template-areas: ". . . . . . ." var(--body-parts) "activity activity activity activity activity activity activity";
+  grid-template-areas: var(--empty-parts) var(--empty-parts) var(--body-parts) var(--empty-parts)
+    "activity activity activity activity activity activity activity";
 }
 .body > .rail { grid-area: rail; }
 .body:is([data-activity-position="top"],[data-activity-position="bottom"]) > .rail {
@@ -65,10 +69,28 @@
   block-size: 2px;
   border-radius: 2px 2px 0 0;
 }
+/* CSS spans refer to physical window sides, independent of primary bar placement.
+   Column 1/7 belongs to the side Activity Bar and is never included. */
+.body[data-panel-span] > .wide-panel-slot {
+  grid-column: 2 / 7;
+  min-inline-size: 0;
+  align-self: stretch;
+}
+.body[data-panel-span="left"] > .wide-panel-slot { grid-column: 2 / 5; }
+.body[data-panel-span="right"] > .wide-panel-slot { grid-column: 4 / 7; }
+.body[data-wide-position="top"] > .wide-panel-slot { grid-row: 2; }
+.body[data-wide-position="bottom"] > .wide-panel-slot { grid-row: 4; }
+.body[data-panel-span][data-activity-position="side"] > .rail { grid-row: 2 / 5; }
+
+
 .body > .primary-side { grid-area: primary; container-type: inline-size; }
 .body > .primary-divider { grid-area: primary-handle; inline-size: 8px; }
 .body > .secondary-divider { grid-area: secondary-handle; inline-size: 8px; }
 .body > .secondary-side { grid-area: secondary; overflow: auto; }
+.body[data-panel-span="left"][data-primary-side="left"] > :is(.secondary-side,.secondary-divider),
+.body[data-panel-span="left"][data-primary-side="right"] > :is(.primary-side,.primary-divider),
+.body[data-panel-span="right"][data-primary-side="right"] > :is(.secondary-side,.secondary-divider),
+.body[data-panel-span="right"][data-primary-side="left"] > :is(.primary-side,.primary-divider) { grid-row: 2 / 5; }
 .workbench .body > .side {
   min-inline-size: 0;
   max-inline-size: none;
@@ -109,6 +131,7 @@
   overflow: hidden;
 }
 .stage > .editor-workspace {
+  position: relative;
   grid-area: editors;
   display: flex;
   flex-direction: column;

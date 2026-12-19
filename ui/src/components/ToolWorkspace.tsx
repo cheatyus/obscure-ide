@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type PointerEvent, type MouseEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
-import { GripVertical, Move } from "lucide-react";
+import { GripVertical, Move, PanelBottom } from "lucide-react";
 import { useI18n } from "../i18n";
 import {
   locateToolView, moveToolGroup, moveToolView, resizeToolSplit, toolRegions, toolViews,
@@ -8,6 +8,8 @@ import {
 } from "../tool-layout";
 import { ContextMenu, type MenuAction } from "./ContextMenu";
 import { LayoutDivider } from "./LayoutDivider";
+import { DragPreview, type DragPreviewPoint } from "./DragPreview";
+import type { PanelRect } from "./workbench-fit";
 import "./tool-workspace.css";
 
 export const toolLabels: Record<ToolViewId,string> = {
@@ -19,8 +21,13 @@ const modes: Record<ToolDropMode,string> = {
   join:"Juntar às abas", left:"Dividir à esquerda", right:"Dividir à direita", top:"Dividir acima", bottom:"Dividir abaixo",
 };
 const edges: readonly ToolDropMode[]=["left","right","top","bottom"];
-const sameTarget = (a:ToolDropTarget|null,b:ToolDropTarget|null) =>
-  a?.region === b?.region && a?.group === b?.group && a?.mode === b?.mode && a?.before === b?.before;
+type DockBelow = { belowEditor:true };
+const below: DockBelow = {belowEditor:true};
+type DropHit = ToolDropTarget | DockBelow;
+const isBelow = (target:DropHit|null): target is DockBelow => !!target && "belowEditor" in target;
+const sameTarget = (a:DropHit|null,b:DropHit|null) =>
+  isBelow(a) || isBelow(b) ? isBelow(a) && isBelow(b) :
+    a?.region === b?.region && a?.group === b?.group && a?.mode === b?.mode && a?.before === b?.before;
 type DragSource = { view:ToolViewId; group?:never } | { group:string; view?:never };
 type GripGesture = { source:DragSource; id:number; x:number; y:number; node:HTMLButtonElement; started:boolean };
 
@@ -29,7 +36,7 @@ export function toolGroups(node:ToolNode|null):ToolGroup[] {
 }
 
 export function useToolWorkspace(layout: ToolLayout, commit: (value:ToolLayout)=>void, reveal: (region:ToolRegion)=>void,
-  activeProfile: string, enabled: boolean) {
+  activeProfile: string, enabled: boolean, dockTerminalBelow: () => void) {
   const [hosts] = useState(() => {
     const elements = new Map<ToolViewId,HTMLDivElement>();
     for (const view of toolViews) {
@@ -43,12 +50,14 @@ export function useToolWorkspace(layout: ToolLayout, commit: (value:ToolLayout)=
   const [active,setActive]=useState<Record<string,ToolViewId>>({"tools-main":"terminal"});
   const [focus,setFocus]=useState<ToolViewId | null>(null);
   const [source,setSource]=useState<DragSource | null>(null);
-  const [preview,setPreview]=useState<ToolDropTarget | null>(null);
+  const [preview,setPreview]=useState<DropHit | null>(null);
+  const [point,setPoint]=useState<DragPreviewPoint | null>(null);
   const [menu,setMenu]=useState<{source:DragSource;anchor:HTMLElement}|null>(null);
   const gesture=useRef<GripGesture|null>(null), suppressed=useRef(false);
 
-  function activate(view:ToolViewId,{revealRegion=false,sendFocus=false}: {revealRegion?:boolean;sendFocus?:boolean}={}) {
-    const here=locateToolView(layout,view);
+  function activate(view:ToolViewId,{revealRegion=false,sendFocus=false}: {revealRegion?:boolean;sendFocus?:boolean}={},
+    placements=layout) {
+    const here=locateToolView(placements,view);
     if(!here) return;
     setActive(previous=>previous[here.group.id]===view?previous:{...previous,[here.group.id]:view});
     if(revealRegion) reveal(here.region);
@@ -79,7 +88,7 @@ export function useToolWorkspace(layout: ToolLayout, commit: (value:ToolLayout)=
   function end() {
     const current=gesture.current;
     gesture.current=null;
-    setSource(null);setPreview(null);
+    setSource(null);setPreview(null);setPoint(null);
     if(current?.started) suppressed.current=true;
     if(current?.node.hasPointerCapture(current.id)) current.node.releasePointerCapture(current.id);
   }
@@ -105,8 +114,10 @@ export function useToolWorkspace(layout: ToolLayout, commit: (value:ToolLayout)=
   useEffect(()=>{end();setMenu(null);setActive({"tools-main":"terminal"});setFocus(null);},[activeProfile]);
   useEffect(()=>{if(!enabled)end();},[enabled]);
 
-  function targetAt(x:number,y:number, from:DragSource):ToolDropTarget|null {
-    const target=document.elementFromPoint(x,y)?.closest<HTMLElement>("[data-tool-drop]");
+  function targetAt(x:number,y:number, from:DragSource):DropHit|null {
+    const element=document.elementFromPoint(x,y);
+    if(from.view==="terminal" && element?.closest("[data-tool-dock-below-editor]"))return below;
+    const target=element?.closest<HTMLElement>("[data-tool-drop]");
     const region=toolRegions.find(item=>item===target?.dataset.toolRegion);
     const mode=(["join",...edges] as const).find(item=>item===target?.dataset.toolDrop);
     if(!target || !region || !mode) return null;
@@ -131,6 +142,7 @@ export function useToolWorkspace(layout: ToolLayout, commit: (value:ToolLayout)=
           current.started=true;setSource(from);setMenu(null);
         }
         event.preventDefault();
+        setPoint({x:event.clientX,y:event.clientY});
         const next=targetAt(event.clientX,event.clientY,current.source);
         setPreview(previous=>sameTarget(previous,next)?previous:next);
       },
@@ -139,7 +151,8 @@ export function useToolWorkspace(layout: ToolLayout, commit: (value:ToolLayout)=
         if(current?.id!==event.pointerId)return;
         const next=current.started?targetAt(event.clientX,event.clientY,current.source):null;
         end();
-        if(next)apply(current.source,next);
+        if(isBelow(next)) dockTerminalBelow();
+        else if(next)apply(current.source,next);
       },
       onPointerCancel(event:PointerEvent<HTMLButtonElement>){if(gesture.current?.id===event.pointerId)end();},
       onLostPointerCapture(event:PointerEvent<HTMLButtonElement>){if(gesture.current?.id===event.pointerId)end();},
@@ -157,7 +170,7 @@ export function useToolWorkspace(layout: ToolLayout, commit: (value:ToolLayout)=
       },
     };
   }
-  return {layout,hosts,activeIn,activate,focus,setFocus,source,preview,grip,menu,setMenu,moved,apply,
+  return {layout,hosts,activeIn,activate,focus,setFocus,source,preview,point,grip,menu,setMenu,moved,apply,dockTerminalBelow,
     resize(region:ToolRegion,id:string,ratio:number) {
       const next=resizeToolSplit(layout,region,id,ratio);
       if(enabled&&next!==layout)commit(next);
@@ -182,9 +195,9 @@ const attrs = (tools:ToolWorkbench,target:ToolDropTarget) => ({
   "data-tool-before":target.before,"data-tool-preview":sameTarget(tools.preview,target)||undefined,
 });
 
-export function ToolTabs({tools,group,region,onSelect,counters={}}:{
+export function ToolTabs({tools,group,region,onSelect,counters={},hideGroupGrip=false}:{
   tools:ToolWorkbench;group:ToolGroup;region:ToolRegion;onSelect?:(view:ToolViewId)=>void;
-  counters?:Partial<Record<ToolViewId,number>>;
+  counters?:Partial<Record<ToolViewId,number>>; hideGroupGrip?:boolean;
 }){
   const {t}=useI18n();
   const active=tools.activeIn(group);
@@ -198,6 +211,23 @@ export function ToolTabs({tools,group,region,onSelect,counters={}}:{
     event.preventDefault();event.stopPropagation();select(group.views[i]);
     strip.current?.querySelectorAll<HTMLButtonElement>("[role=tab]")[i]?.focus();
   }
+  useLayoutEffect(()=>{
+    const viewport=strip.current;
+    if(!viewport)return;
+    const reveal=()=>{
+      const item=viewport.querySelector<HTMLElement>(`[data-tool-tab="${active}"]`);
+      if(!item)return;
+      const outer=viewport.getBoundingClientRect(), inner=item.getBoundingClientRect();
+      if(inner.left<outer.left || inner.width>outer.width)
+        viewport.scrollLeft += Math.floor(inner.left-outer.left);
+      else if(inner.right>outer.right)
+        viewport.scrollLeft += Math.ceil(inner.right-outer.right);
+    };
+    reveal();
+    const size=new ResizeObserver(reveal);
+    size.observe(viewport);
+    return ()=>size.disconnect();
+  },[active,group.views.join("|")]);
   useLayoutEffect(()=>{
     if(!tools.focus||!group.views.includes(tools.focus))return;
     const button=strip.current?.querySelector<HTMLButtonElement>(`[data-tool-tab="${tools.focus}"]`);
@@ -214,10 +244,10 @@ export function ToolTabs({tools,group,region,onSelect,counters={}}:{
         {t(toolLabels[view])}{!!counters[view]&&<span className="wb-count" aria-label={String(counters[view])}>{counters[view]}</span>}
       </button>)}
     </div>
-    <button type="button" className="wb-icon-button tool-group-grip" title={t("Mover grupo de ferramentas")}
+    {!hideGroupGrip && <button type="button" className="wb-icon-button tool-group-grip" title={t("Mover grupo de ferramentas")}
       aria-label={t("Mover grupo de ferramentas")} data-tool-group-grip={group.id} {...tools.grip({group:group.id})}>
       <GripVertical size={13} aria-hidden="true"/>
-    </button>
+    </button>}
   </div>;
 }
 
@@ -330,6 +360,28 @@ export function HiddenToolTargets({tools,hidden}:{tools:ToolWorkbench;hidden:rea
   </div>;
 }
 
+export function TerminalBelowTarget({tools}:{tools:ToolWorkbench}) {
+  const {t}=useI18n();
+  if(tools.source?.view!=="terminal") return null;
+  return <div className="terminal-below-target" data-tool-dock-below-editor=""
+    data-tool-preview={isBelow(tools.preview)||undefined} aria-hidden="true">
+    <PanelBottom size={14}/> {t("Acoplar abaixo do editor")}
+  </div>;
+}
+
+export function TerminalBelowPreview({tools,rect}:{tools:ToolWorkbench;rect:PanelRect}) {
+  return isBelow(tools.preview) && <div className="terminal-below-preview"
+    data-tool-dock-footprint="" style={rect} aria-hidden="true"/>;
+}
+
+export function ToolDragPreview({tools}:{tools:ToolWorkbench}) {
+  const {t}=useI18n();
+  const view=tools.source?.view;
+  return <DragPreview point={tools.point} kind="tool" allowed={!!tools.preview}
+    label={t(view?toolLabels[view]:"Mover grupo de ferramentas")}
+    detail={isBelow(tools.preview)?t("Acoplar abaixo do editor"):tools.preview?t(modes[tools.preview.mode]):undefined}/>;
+}
+
 export function ToolDestinationMenu({tools}:{tools:ToolWorkbench}) {
   const {t}=useI18n();
   if(!tools.menu)return null;
@@ -348,6 +400,9 @@ export function ToolDestinationMenu({tools}:{tools:ToolWorkbench}) {
         [{label:t("Grupo {number}: {view}",{number:index+1,view:t(toolLabels[group!.views[0]])}),children:actions}];
     });
     return {label:t(regions[region]),icon:Move,disabled:!choices.length,children:choices};
+  });
+  if(source.view==="terminal") options.unshift({
+    label:t("Acoplar abaixo do editor"),run:tools.dockTerminalBelow,icon:PanelBottom,group:t("Painel"),
   });
   return <ContextMenu title={t("Mover ferramenta para…")} position={{anchor}} actions={options}
     dismiss={()=>tools.setMenu(null)} kind="overflow"/>;

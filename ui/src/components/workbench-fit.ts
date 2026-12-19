@@ -1,4 +1,4 @@
-import { layoutLimits, type PanelPosition, type WorkbenchLayout } from "../workbench-layout";
+import { layoutLimits, panelFootprint, type PanelPosition, type WorkbenchLayout } from "../workbench-layout";
 
 type Dimensions = Pick<WorkbenchLayout, "primaryWidth" | "secondaryWidth" | "panelWidth" | "panelHeight">;
 export type LayoutDimension = keyof Dimensions;
@@ -11,9 +11,12 @@ function fit(value: number, limit: {min: number; max: number}, available: number
   return { min, max, value: Math.max(min, Math.min(max, value)) };
 }
 
+export type WorkbenchBounds = { width: number; height: number; rail: number; primary: boolean; secondary: boolean; panel: boolean };
+export type PanelRect = {left:number;width:number;height:number;top?:number;bottom?:number};
+
 export function fitWorkbenchShell(layout: WorkbenchLayout, dimensions: Dimensions, {
   width, height, rail, primary, secondary, panel,
-}: { width: number; height: number; rail: number; primary: boolean; secondary: boolean; panel: boolean }) {
+}: WorkbenchBounds) {
   const remainingWidth = rounded(width - rail - 8 * (Number(primary) + Number(secondary)));
   const sidebarMinimum = (primary ? layoutLimits.primaryWidth.min : 0)
     + (secondary ? layoutLimits.secondaryWidth.min : 0);
@@ -36,4 +39,29 @@ export function fitWorkbenchShell(layout: WorkbenchLayout, dimensions: Dimension
     ? fit(dimensions.panelHeight, layoutLimits.panelHeight, height * .45)
     : fit(dimensions.panelWidth, layoutLimits.panelWidth, Math.min(editorColumnWidth * .56, editorColumnWidth - editorMinimum));
   return { primarySize, secondarySize, panelSize, panelPosition: effectivePanel };
+}
+
+
+/** Predicted panel geometry in body coordinates. It uses the same fitted
+ * minima and preferred sizes as the renderer, without moving any views. */
+export function previewWorkbenchPanel(layout:WorkbenchLayout, dimensions:Dimensions, bounds:WorkbenchBounds,
+  horizontalRailHeight:number):PanelRect {
+  const fitted=fitWorkbenchShell(layout,dimensions,{...bounds,panel:true});
+  const sidebarOnLeft=layout.primarySide==="left";
+  const startRail=sidebarOnLeft?bounds.rail:0, endRail=sidebarOnLeft?0:bounds.rail;
+  const primary=fitted.primarySize.value+(bounds.primary?8:0);
+  const secondary=fitted.secondarySize.value+(bounds.secondary?8:0);
+  const start=startRail+(sidebarOnLeft?primary:secondary);
+  const end=endRail+(sidebarOnLeft?secondary:primary);
+  const editorWidth=Math.max(0,bounds.width-start-end);
+  const top=layout.activityPosition==="top"?horizontalRailHeight:0;
+  const position=fitted.panelPosition;
+  if(position==="left"||position==="right")
+    return {left:position==="left"?start:start+editorWidth-fitted.panelSize.value,
+      width:fitted.panelSize.value,height:bounds.height,top};
+  const {left,right}=panelFootprint(layout.panelPosition,layout.panelAlignment);
+  const x=left?startRail:start;
+  const width=Math.max(0,bounds.width-x-(right?endRail:end));
+  return {left:x,width,height:fitted.panelSize.value,
+    ...(position==="top"?{top}:{bottom:layout.activityPosition==="bottom"?horizontalRailHeight:0})};
 }

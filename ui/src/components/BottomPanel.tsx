@@ -31,6 +31,9 @@ type Props = {
   onTab: (tab: ToolViewId) => void;
   open: boolean;
   tools: ToolWorkbench;
+  terminalSolo?: boolean;
+  onShowPanelGroups?: () => void;
+  onDockBelowEditor: () => void;
   sideToolVisible?: boolean;
   onToggle: () => void;
   ready?: boolean;
@@ -278,7 +281,7 @@ function PortsPane({ sessions }: {sessions: readonly WorkbenchSession[]}) {
 }
 
 export function BottomPanel({
-  onTab, open, tools, sideToolVisible, onToggle, ready = true, folderId = null,
+  onTab, open, tools, terminalSolo, onShowPanelGroups, onDockBelowEditor, sideToolVisible, onToggle, ready = true, folderId = null,
   diagnostics, diagnosticsBusy, fileLabel, onJump, debugFile, position, resize, drag,
   maximized, onToggleMaximized, onOpenTerminalSettings, activeFile, getSelectedText,
   workingFolders = [], defaultProfile, onSetDefaultProfile, onOpenInEditor,
@@ -304,7 +307,7 @@ export function BottomPanel({
     && shell.profiles.some(profile=>profile.id==="node"&&profile.available);
   const panelGroup = tools.layout.regions.panel;
   const editorGroup:ToolGroup = {kind:"group",id:"terminal-editor",views:["terminal"]};
-  const shownGroup = dockedInEditor ? editorGroup : panelGroup;
+  const shownGroup = dockedInEditor || terminalSolo ? editorGroup : panelGroup;
   const counters = { problems: diagnostics?.filter(entry=>entry.severity!=="info").length,
     ports:shell.sessions.reduce((n,s)=>n+s.ports.length,0),
     terminal:shell.sessions.filter(s=>s.kind!=="debug"&&s.running).length };
@@ -322,10 +325,13 @@ export function BottomPanel({
           <GripVertical size={14} aria-hidden="true" />
         </button>}
         {shownGroup?.kind === "group" ? <ToolTabs tools={tools} group={shownGroup}
-          region="panel" onSelect={onTab} counters={counters}/> : <span className="wb-spacer"/>}
+          region="panel" onSelect={onTab} counters={counters} hideGroupGrip={dockedInEditor || terminalSolo}/> : <span className="wb-spacer"/>}
         {onToggleMaximized && <button type="button" className="wb-icon-button"
           title={maximized?t("Restaurar painel"):t("Maximizar painel")} aria-label={maximized?t("Restaurar painel"):t("Maximizar painel")}
           onClick={onToggleMaximized}>{maximized?<Minimize2 size={14}/>:<Maximize2 size={14}/>}</button>}
+        {terminalSolo && !dockedInEditor && onShowPanelGroups && <button type="button" className="wb-icon-button"
+          title={t("Restaurar grupos do painel")} aria-label={t("Restaurar grupos do painel")}
+          onClick={onShowPanelGroups}><PanelBottom size={14}/></button>}
         {dockedInEditor && onOpenInEditor && <button type="button" className="wb-icon-button" title={t("Mover para o painel")}
           aria-label={t("Mover para o painel")} onClick={onOpenInEditor}><PanelBottom size={14}/></button>}
         <button type="button" className="wb-icon-button wb-close-panel"
@@ -346,6 +352,7 @@ export function BottomPanel({
     <TerminalPane shell={shell} folderId={folderId} ready={ready}
           selected={terminalSelected} select={setTerminalSelected} memory={memory}
           defaultProfile={defaultProfile} onSetDefaultProfile={onSetDefaultProfile} onOpenInEditor={onOpenInEditor}
+          onDockBelowEditor={onDockBelowEditor}
           dockedInEditor={dockedInEditor} onOpenNewWindow={onOpenNewWindow}
           onOpenTerminalSettings={onOpenTerminalSettings} activeFile={activeFile} getSelectedText={getSelectedText}
           workingFolders={workingFolders} launchDebug={canLaunchDebug && debugFile ? () => {

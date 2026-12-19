@@ -71,7 +71,7 @@ import {
   type TreeMenu,
 } from "./components/TreeActions";
 import { LayoutDivider, type LayoutResize } from "./components/LayoutDivider";
-import { fitWorkbenchShell, type LayoutDimension } from "./components/workbench-fit";
+import { fitWorkbenchShell, previewWorkbenchPanel, type LayoutDimension } from "./components/workbench-fit";
 import { PanelDockDrop, usePanelDockDrop } from "./components/PanelDockDrop";
 import { WindowControls } from "./components/WindowControls";
 import {
@@ -104,8 +104,8 @@ import { useExplorerOrder } from "./components/ExplorerOrder";
 import { isTerminalProfile, matchCommand, usePreferences } from "./prefs";
 import { PreferencesPanel } from "./PreferencesPanel";
 import { BottomPanel } from "./components/BottomPanel";
-import { HiddenToolTargets, ToolDestinationMenu, ToolSurface, ToolTitleGrip, ToolTree, useToolWorkspace } from "./components/ToolWorkspace";
-import { locateToolView, type ToolRegion, type ToolViewId } from "./tool-layout";
+import { HiddenToolTargets, TerminalBelowPreview, TerminalBelowTarget, ToolDestinationMenu, ToolDragPreview, ToolSurface, ToolTitleGrip, ToolTree, toolGroups, useToolWorkspace } from "./components/ToolWorkspace";
+import { locateToolView, moveToolView, type ToolRegion, type ToolViewId } from "./tool-layout";
 import { CommandPicker, PaletteTrigger } from "./components/CommandPicker";
 import { TerminalDock } from "./components/TerminalDock";
 import { layoutMenu } from "./layout-menu";
@@ -226,14 +226,22 @@ export function App() {
   const [outlineCollapsed,setOutlineCollapsed] = useState(false);
   const [timelineCollapsed,setTimelineCollapsed] = useState(false);
   const [dockMaximized, setDockMaximized] = useState(false);
+  const [terminalSolo,setTerminalSolo] = useState(false);
   const [terminalInEditor, setTerminalInEditor] = useState(false);
   const [terminalEditorActive, setTerminalEditorActive] = useState(false);
   const [startupPanelOpen, setStartupPanelOpen] = useState(false);
   const [launchRequest, setLaunchRequest] = useState<{profile:string;folderId:string|null;seq:number}|null>(null);
-  const terminalSlots = { dock: useRef<HTMLDivElement>(null), editor: useRef<HTMLDivElement>(null) };
+  const terminalSlots = {
+    dock: useRef<HTMLDivElement>(null), wide: useRef<HTMLDivElement>(null), editor: useRef<HTMLDivElement>(null),
+  };
   const panelOpen = startupPanelOpen || prefs.settings.panel;
   const terminalEditorVisible = panelOpen && terminalInEditor && terminalEditorActive;
-  const terminalExpanded = terminalInEditor ? terminalEditorVisible : panelOpen && dockMaximized;
+  const layout = prefs.settings.layout;
+  const horizontalPreferred = layout.panelPosition === "bottom" || layout.panelPosition === "top";
+  const panelCanMaximize = !horizontalPreferred || layout.panelAlignment === "center";
+  const terminalExpanded = terminalInEditor ? terminalEditorVisible : panelOpen && panelCanMaximize && dockMaximized;
+  useEffect(()=>{ if (!panelCanMaximize) setDockMaximized(false); },[panelCanMaximize]);
+  useEffect(()=>setTerminalSolo(false),[prefs.activeProfile]);
   useEffect(() => {
     if (!panelOpen) {
       setTerminalEditorActive(false);
@@ -330,8 +338,10 @@ export function App() {
   const [snippetDialog, setSnippetDialog] = useState(false),
     [themeNames, setThemeNames] = useState<Record<string, string>>({});
   const toolLayout = prefs.settings.toolLayout;
-  const tools = useToolWorkspace(toolLayout, value => run(() => prefs.update({ toolLayout: value }))(),
-    showToolRegion, prefs.activeProfile, prefs.ready);
+  const tools = useToolWorkspace(toolLayout, value => {
+    if (locateToolView(value,"terminal")?.region !== "panel") setTerminalSolo(false);
+    run(() => prefs.update({ toolLayout: value }))();
+  }, showToolRegion, prefs.activeProfile, prefs.ready, dockTerminalBelowEditor);
   const primaryTools = toolLayout.regions.primary;
   const compactNavigation = primaryTools?.kind === "group" && primaryTools.views.length === 2 &&
     primaryTools.views[0] === "explorer" && primaryTools.views[1] === "extensions" &&
@@ -367,32 +377,38 @@ export function App() {
   const rootLabel = useRef<HTMLDivElement>(null),
     shellBody = useRef<HTMLDivElement>(null),
     centerStage = useRef<HTMLElement>(null),
+    activityRail = useRef<HTMLElement>(null),
     inMutation = useRef(false);
   const [layoutBox, setLayoutBox] = useState(() => ({ width: window.innerWidth, height: window.innerHeight }));
   useLayoutEffect(() => {
-    const body = shellBody.current, stage = centerStage.current;
-    if (!body || !stage) return;
+    const body = shellBody.current, rail = activityRail.current;
+    if (!body) return;
     const measure = () => {
-      const width = body.clientWidth, height = stage.clientHeight;
-      setLayoutBox((before) => before.width === width && before.height === height
-        ? before : { width, height });
+      const horizontal = layout.activityPosition === "top" || layout.activityPosition === "bottom";
+      const width = body.clientWidth;
+      const height = Math.max(0, body.clientHeight - (horizontal ? rail?.offsetHeight || 0 : 0));
+      setLayoutBox(before => before.width === width && before.height === height ? before : { width, height });
     };
     const observer = new ResizeObserver(measure);
     observer.observe(body);
-    observer.observe(stage);
+    if (rail) observer.observe(rail);
     measure();
     return () => observer.disconnect();
-  }, []);
-  const layout = prefs.settings.layout;
+  }, [layout.activityPosition]);
   const activePreview = layoutPreview ? { [layoutPreview.field]: layoutPreview.value } : {};
-  const fitted = fitWorkbenchShell(layout, { ...layout, ...activePreview }, {
+  const shellBounds = {
     ...layoutBox,
     primary: sidebar,
     secondary: prefs.settings.secondarySidebar,
     panel: panelOpen && !terminalInEditor,
     rail: layout.activityPosition === "side"
       ? (prefs.settings.density === "compact" ? 41 : 48) * prefs.settings.uiZoom / 100 : 0,
-  });
+  };
+  const dimensions={...layout,...activePreview};
+  const fitted = fitWorkbenchShell(layout, dimensions, shellBounds);
+  // Center lives in the editor grid. Wide horizontal alignments use the body
+  // tracks so covered sidebars end at the panel edge instead of being overlaid.
+  const widePanel = panelOpen && !terminalInEditor && horizontalPreferred && layout.panelAlignment !== "center";
   function resizeLayout(field: LayoutDimension, bounds: Pick<LayoutResize, "value" | "min" | "max">): LayoutResize {
     return {
       ...bounds,
@@ -409,8 +425,15 @@ export function App() {
     if (!prefs.ready) return;
     if (position !== layout.panelPosition)
       run(() => prefs.setLayout({ panelPosition: position }))();
+    setTerminalSolo(false);
     setDockMaximized(false);
   }, () => setPreferenceSection("layout"));
+  const railHeight=layout.activityPosition==="top"||layout.activityPosition==="bottom"
+    ? activityRail.current?.offsetHeight || 0 : 0;
+  const belowPreview=tools.source?.view==="terminal"
+    ? previewWorkbenchPanel({...layout,panelPosition:"bottom",panelAlignment:"center"},dimensions,shellBounds,railHeight) : null;
+  const regionPreview=panelDrag.hovered
+    ? previewWorkbenchPanel({...layout,panelPosition:panelDrag.hovered},dimensions,shellBounds,railHeight) : null;
   const openBridge = useRef<(e: Entry) => Promise<void>>(async () => {});
   const focusSequence = useRef(0);
   const docs = useRef<Tab[]>([]);
@@ -1551,6 +1574,7 @@ export function App() {
     setLowerOpen(!panelOpen);
   }
   function chooseBottom(tab: ToolViewId) {
+    if (tab !== "terminal") setTerminalSolo(false);
     if (tab === "terminal" && terminalInEditor) {
       setTerminalEditorActive(true);
       if (!panelOpen) setLowerOpen(true);
@@ -1562,8 +1586,27 @@ export function App() {
     }
     tools.activate(tab, { revealRegion:true });
   }
+  function dockTerminalBelowEditor() {
+    if (!prefs.ready) return;
+    const placement = locateToolView(toolLayout,"terminal");
+    let next = toolLayout;
+    if (placement?.region !== "panel") {
+      const target = toolGroups(toolLayout.regions.panel)[0];
+      next = moveToolView(toolLayout,"terminal",{region:"panel",group:target?.id,mode:"join"});
+      if (locateToolView(next,"terminal")?.region !== "panel") return;
+    }
+    setTerminalInEditor(false);
+    setTerminalEditorActive(false);
+    setDockMaximized(false);
+    const centerOnly = next.regions.panel?.kind === "split";
+    setTerminalSolo(centerOnly);
+    if (!prefs.settings.panel || layout.panelPosition !== "bottom" || layout.panelAlignment !== "center" || next !== toolLayout)
+      run(() => prefs.update({panel:true,layout:{...layout,panelPosition:"bottom",panelAlignment:"center"},toolLayout:next}))();
+    tools.activate("terminal",{sendFocus:true},next);
+  }
   function toggleTerminalPlacement() {
-    const inEditor = !terminalInEditor;
+    if (terminalInEditor) { dockTerminalBelowEditor(); return; }
+    const inEditor = true;
     setTerminalInEditor(inEditor);
     setTerminalEditorActive(inEditor);
     setDockMaximized(false);
@@ -2204,7 +2247,8 @@ export function App() {
     if(!terminalInEditor) return undefined;
     return <div className={"tab terminal-filetab" + (terminalEditorVisible ? " selected" : "")}>
       <button type="button" role="tab" aria-label={t("Terminal no editor")} title={t("Terminal no editor")}
-        aria-selected={terminalEditorVisible} onClick={() => chooseBottom("terminal")}>
+        aria-selected={terminalEditorVisible} data-tool-drag="terminal"
+        {...tools.grip({view:"terminal"},()=>chooseBottom("terminal"))}>
         <SquareTerminal size={14} aria-hidden="true"/><span className="tab-label">{t("Terminal")}</span>
       </button>
       <button type="button" className="tab-x" aria-label={t("Fechar aba Terminal")}
@@ -2399,8 +2443,10 @@ export function App() {
         />
       </header>
       <div className="body" ref={shellBody}
-        data-primary-side={layout.primarySide} data-activity-position={layout.activityPosition}>
-        <nav className="rail" aria-label={t("Atividades")} hidden={layout.activityPosition === "hidden"}>
+        data-primary-side={layout.primarySide} data-activity-position={layout.activityPosition}
+        data-panel-span={widePanel ? layout.panelAlignment : undefined}
+        data-wide-position={widePanel ? fitted.panelPosition : undefined}>
+        <nav className="rail" ref={activityRail} aria-label={t("Atividades")} hidden={layout.activityPosition === "hidden"}>
           <button
             aria-label={t("Explorador")}
             title={t("Explorador")}
@@ -2454,7 +2500,7 @@ export function App() {
           data-terminal-full={terminalExpanded || undefined}
           data-terminal-editor={terminalEditorVisible || undefined}
           data-panel-position={fitted.panelPosition}
-          data-panel-visible={(panelOpen && !terminalInEditor) || undefined}>
+          data-panel-visible={(panelOpen && !terminalInEditor && !widePanel) || undefined}>
           <div className="editor-workspace">
           {(comparison || terminalExpanded) && (tabs.length > 0 || terminalInEditor) && (
             <EditorGroupTabStrip tabs={orderedTabs} active={terminalEditorVisible ? "" : focused?.uid || ""}
@@ -2470,20 +2516,24 @@ export function App() {
             </div>
           )}
           <div className="terminal-slot" data-terminal-slot="editor" ref={terminalSlots.editor} hidden={!terminalEditorVisible} />
+          {(!terminalExpanded || terminalInEditor) && <TerminalBelowTarget tools={tools}/>}
           </div>
-          <div className="terminal-slot" data-terminal-slot="dock" ref={terminalSlots.dock} hidden={terminalInEditor || !panelOpen} />
-          <TerminalDock dock={terminalSlots.dock} editor={terminalSlots.editor} inEditor={terminalInEditor}>
+          <div className="terminal-slot" data-terminal-slot="dock" ref={terminalSlots.dock} hidden={terminalInEditor || !panelOpen || widePanel} />
+          <TerminalDock dock={widePanel ? terminalSlots.wide : terminalSlots.dock} editor={terminalSlots.editor} inEditor={terminalInEditor}>
             <BottomPanel
               position={fitted.panelPosition}
               resize={resizeLayout(fitted.panelPosition === "left" || fitted.panelPosition === "right" ? "panelWidth" : "panelHeight", fitted.panelSize)}
               drag={panelDrag}
               tools={tools}
-              sideToolVisible={toolVisible("terminal") || toolVisible("debug") || toolVisible("output")}
+              terminalSolo={terminalSolo}
+              onShowPanelGroups={() => setTerminalSolo(false)}
+              onDockBelowEditor={dockTerminalBelowEditor}
+              sideToolVisible={toolVisible("terminal") || toolVisible("debug") || toolVisible("output") || toolVisible("ports")}
               onTab={chooseBottom}
               open={terminalInEditor ? terminalEditorVisible : panelOpen}
               onToggle={() => setLowerOpen(false)}
               maximized={terminalExpanded}
-              onToggleMaximized={terminalInEditor ? undefined : () => setDockMaximized(value => !value)}
+              onToggleMaximized={terminalInEditor || !panelCanMaximize ? undefined : () => setDockMaximized(value => !value)}
               dockedInEditor={terminalInEditor}
               onOpenInEditor={locateToolView(toolLayout,"terminal")?.region === "panel" ? toggleTerminalPlacement : undefined}
               launchRequest={launchRequest}
@@ -2518,7 +2568,13 @@ export function App() {
             />
           </TerminalDock>
           <PanelDockDrop drag={panelDrag} />
+          {terminalExpanded && !terminalInEditor && <TerminalBelowTarget tools={tools}/>}
         </section>
+        <div className="terminal-slot wide-panel-slot" data-terminal-slot="wide"
+          ref={terminalSlots.wide} hidden={!widePanel}/>
+        {belowPreview && <TerminalBelowPreview tools={tools} rect={belowPreview}/>}
+        {regionPreview && <div className="terminal-below-preview" data-panel-dock-footprint=""
+          style={regionPreview} aria-hidden="true"/>}
         {prefs.settings.secondarySidebar && (
           <aside className="side secondary-side" style={{ width: fitted.secondarySize.value }}
             aria-label={t("Barra lateral secundária")}>
@@ -2922,6 +2978,7 @@ export function App() {
       <EditorDragCue trace={trace} label={carriedEditorLabel} detail={dropCaption}
         icon={carriedDocument ? <FileGlyph name={carriedDocument.name} size={16}/> : <Columns2 size={16}/>}
         allowed={!!drop && !drop.insert?.unchanged}/>
+      <ToolDragPreview tools={tools}/>
       <footer className="statusbar" hidden={!layout.statusBarVisible}>
         <span className="status-logo">
           <SquareTerminal size={13} />
