@@ -49,8 +49,10 @@ def centered(page, preview=None):
     assert near(editor["x"],panel["x"]) and near(expected_right,panel["x"]+panel["width"]), (editor,panel,expected_right)
     assert near(editor["y"]+editor["height"],panel["y"]), (editor,panel)
     assert left["x"]+left["width"] <= editor["x"] and right["x"] >= editor["x"]+editor["width"]
-    assert near(left["height"],right["height"]) and near(left["y"],editor["y"]) and near(right["y"],editor["y"])
-    assert near(left["height"],editor["height"]+panel["height"])
+    row=rect(page.locator("[data-editor-command-bar]"))
+    assert near(left["height"],right["height"]) and near(left["y"],row["y"]) and near(right["y"],row["y"]), (row,left,right)
+    assert near(row["y"]+row["height"],editor["y"]), (row,editor)
+    assert near(left["height"],row["height"]+editor["height"]+panel["height"]), (row,left,editor,panel)
     assert page.locator('.stage').get_attribute('data-terminal-full') is None
     if preview:
         assert all(near(preview[field],panel[field]) for field in ("x","y","width","height")), (preview,panel)
