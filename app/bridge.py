@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from functools import partial
+import errno
 import hashlib
 import os
 import tempfile
@@ -338,6 +339,36 @@ class NativeFiles:
         self.activity.record("create",path,"Pasta criada" if kind == "dir" else "Arquivo criado")
         return entry
 
+    def move_entry(self, handle, parent):
+        """Single Explorer drop, scoped to open roots and independent of clipboard."""
+        entry = self.mutable_entry(handle)
+        folder = self._destination_directory(parent)
+        if entry.workspace not in self.roots:
+            raise ValueError("Escolha um item do workspace para mover.")
+        source = entry.path
+        if folder.path == source.parent:
+            raise ValueError("O item já está nessa pasta.")
+        if folder.path.is_relative_to(source):
+            raise ValueError("Uma pasta não pode ser movida para dentro dela mesma.")
+        target = folder.path / validate_filename(source.name)
+        if folder.file_key[0] != entry.file_key[0]:
+            raise ValueError("Não é possível mover entre discos pelo explorador.")
+        if os.path.lexists(target):
+            raise ValueError("Já existe um item com esse nome no destino.")
+        try:
+            # One OS rename. Never copy/delete or replace an existing target,
+            # including when a same-name item appears just before the move.
+            rename_no_replace(source, target)
+        except FileExistsError:
+            raise ValueError("Já existe um item com esse nome no destino.") from None
+        except OSError as error:
+            if error.errno == errno.EXDEV or getattr(error, "winerror", None) == 17:
+                raise ValueError("Não é possível mover entre discos pelo explorador.") from None
+            raise
+        self._rebase(source, target, folder.workspace)
+        self.activity.record("move", target, f"Movido de {source.parent.name}")
+        return self.descriptor(handle, folder.workspace)
+
     def reveal_entry(self, handle):
         return reveal_windows(self._any_entry(handle).path)
 
@@ -579,6 +610,9 @@ class Api:
 
     def create_entry(self, parentId, name, kind):
         return self._reply(partial(self._native.create_entry,parentId,name,kind))
+
+    def move_entry(self, sourceId, parentId):
+        return self._reply(partial(self._native.move_entry, sourceId, parentId))
 
     def reveal_entry(self, id):
         return self._reply(partial(self._native.reveal_entry,id))

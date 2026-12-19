@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import errno
 import json
 from pathlib import Path
 import tempfile
@@ -7,6 +8,7 @@ import unittest
 from unittest.mock import patch
 
 from bridge import Api, NativeFiles
+from file_actions import rename_no_replace
 from workspaces import WORKSPACE_FORMAT
 
 
@@ -80,6 +82,110 @@ class WorkbenchTests(unittest.TestCase):
         self.assertEqual((self.two/"sub"/"code.txt").read_text(),"sample")
         self.assertEqual(moved["ancestors"][0]["id"],target["id"])
         self.assertEqual([x["action"] for x in self.api.timeline(token)["data"]],["move","save","create"])
+
+    def test_explorer_move_keeps_open_handles_and_clipboard(self):
+        dest = self.new(self.add_other(), "assets", "dir")
+        item = self.new(self.one_id, "main.txt")
+        token = item["id"]
+        self.assertTrue(self.api.read_file(token)["ok"])
+        self.assertTrue(self.api.save_file(token, "before move")["ok"])
+        keep = self.new(self.one_id, "clipboard.txt")
+        self.assertTrue(self.api.copy_entries([keep["id"]], True)["ok"])
+        clipboard = self.host.clipboard
+
+        reply = self.api.move_entry(token, dest["id"])
+        self.assertTrue(reply["ok"], reply)
+        self.assertEqual(reply["data"]["id"], token)
+        self.assertEqual([hop["id"] for hop in reply["data"]["ancestors"]], [dest["id"]])
+        self.assertIs(self.host.clipboard, clipboard)
+        self.assertFalse((self.one / "main.txt").exists())
+        moved = self.two / "assets" / "main.txt"
+        self.assertEqual(moved.read_text(encoding="utf-8"), "before move")
+        self.assertTrue(self.api.save_file(token, "saved from original tab")["ok"])
+        self.assertEqual(moved.read_text(encoding="utf-8"), "saved from original tab")
+        self.assertEqual(Path(self.api.entry_paths(token)["data"]["relative"]), Path("assets/main.txt"))
+        self.assertEqual([entry["action"] for entry in self.api.timeline(token)["data"]],
+                         ["save", "move", "save", "create"])
+
+    def test_explorer_directory_move_rebases_descendants(self):
+        dest = self.new(self.add_other(), "new-parent", "dir")
+        folder = self.new(self.one_id, "assets", "dir")
+        child = self.new(folder["id"], "child.txt")
+        self.assertTrue(self.api.read_file(child["id"])["ok"])
+        reply = self.api.move_entry(folder["id"], dest["id"])
+        self.assertTrue(reply["ok"], reply)
+        self.assertEqual(reply["data"]["id"], folder["id"])
+        self.assertTrue(self.api.save_file(child["id"], "still open")["ok"])
+        self.assertFalse((self.one / "assets").exists())
+        self.assertEqual((self.two / "new-parent/assets/child.txt").read_text(encoding="utf-8"), "still open")
+        listed = self.api.list_folder(folder["id"])["data"]["items"][0]
+        self.assertEqual(listed["id"], child["id"])
+        self.assertEqual([hop["id"] for hop in listed["ancestors"]], [dest["id"], folder["id"]])
+
+    def test_explorer_move_rejects_conflict_scope_and_invalid_destinations(self):
+        folder = self.new(self.one_id, "folder", "dir")
+        inside = self.new(folder["id"], "inside", "dir")
+        source = self.new(self.one_id, "sample.txt")
+        clash = self.new(folder["id"], "sample.txt")
+        origin = self.one / "sample.txt"
+        original_dest = self.one / "folder/sample.txt"
+        origin.write_text("source", encoding="utf-8")
+        original_dest.write_text("destination", encoding="utf-8")
+        external = self.two / "external.txt"
+        external.write_text("outside", encoding="utf-8")
+        self.dialogs.files = (external,)
+        outside = self.api.choose_files()["data"][0]
+        rejected = [
+            (source["id"], folder["id"]), (source["id"], self.one_id),
+            (self.one_id, folder["id"]), (folder["id"], inside["id"]),
+            (folder["id"], folder["id"]), (source["id"], clash["id"]),
+            (outside["id"], folder["id"]), (source["id"], str(self.two)),
+            (source["id"], outside["id"]), (str(origin), folder["id"]),
+        ]
+        with patch("bridge.rename_no_replace", wraps=rename_no_replace) as rename:
+            for moving, target in rejected:
+                with self.subTest(moving=moving, target=target):
+                    self.assertFalse(self.api.move_entry(moving, target)["ok"])
+            self.assertFalse(rename.called)
+        self.assertEqual(origin.read_text(encoding="utf-8"), "source")
+        self.assertEqual(original_dest.read_text(encoding="utf-8"), "destination")
+        self.assertEqual(external.read_text(encoding="utf-8"), "outside")
+        self.assertTrue((self.one / "folder/inside").is_dir())
+
+    def test_explorer_move_never_overwrites_late_conflict_or_copies_across_volumes(self):
+        source = self.new(self.one_id, "source.txt")
+        folder = self.new(self.one_id, "dest", "dir")
+        original = self.one / "source.txt"
+        target = self.one / "dest/source.txt"
+        original.write_text("source", encoding="utf-8")
+        with patch("bridge.rename_no_replace", side_effect=OSError(errno.EXDEV, "fixture")):
+            self.assertFalse(self.api.move_entry(source["id"], folder["id"])["ok"])
+        self.assertTrue(original.is_file())
+        self.assertFalse(target.exists())
+
+        def concurrent_conflict(src, dst):
+            target.write_text("arrived first", encoding="utf-8")
+            rename_no_replace(src, dst)
+        self.dialogs.locale = "en"
+        with patch("bridge.rename_no_replace", side_effect=concurrent_conflict):
+            self.assertEqual(self.api.move_entry(source["id"], folder["id"]), {
+                "ok": False, "error": "An item with that name already exists in the destination.",
+            })
+        self.assertEqual(original.read_text(encoding="utf-8"), "source")
+        self.assertEqual(target.read_text(encoding="utf-8"), "arrived first")
+
+    def test_explorer_move_refuses_stale_destination_replaced_by_link(self):
+        source = self.new(self.one_id, "origin.txt")
+        folder = self.new(self.one_id, "target", "dir")
+        path = self.one / "target"
+        path.rmdir()
+        try:
+            path.symlink_to(self.two, target_is_directory=True)
+        except OSError:
+            self.skipTest("symlink creation unavailable")
+        self.assertFalse(self.api.move_entry(source["id"], folder["id"])["ok"])
+        self.assertTrue((self.one / "origin.txt").is_file())
+        self.assertFalse((self.two / "origin.txt").exists())
 
     def test_copy_cancel_on_link_or_stale_source(self):
         two_id=self.add_other()

@@ -126,6 +126,7 @@ export interface Api {
     name: string,
     kind: "file" | "dir",
   ): Promise<Reply<Entry>>;
+  move_entry(sourceId: string, parentId: string): Promise<Reply<Entry>>;
   reveal_entry(id: string): Promise<Reply<boolean>>;
   open_with(id: string): Promise<Reply<boolean>>;
   entry_paths(
