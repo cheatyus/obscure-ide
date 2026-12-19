@@ -1206,3 +1206,11 @@ body {accent-color:var(--theme-check);}
 .brand-mark path:nth-child(2) {fill:var(--brand-core);}
 .brand-mark path:nth-child(3) {fill:var(--brand-face);}
 .brand-mark path:nth-child(4) {fill:color-mix(in srgb,var(--brand-face) 69%,var(--top-text));}
+
+@media (max-height: 410px) {
+  .welcome-content { padding-block: 7px; }
+  .welcome h1 { margin-block: 6px 4px; }
+  .welcome .launchers { margin-block: 8px; }
+  .welcome .shortcut-title { margin-bottom: 4px; }
+  .welcome .shortcut { height: 28px; }
+}

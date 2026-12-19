@@ -66,7 +66,7 @@ def run():
         assert side.locator('.cm-editor').evaluate('(el)=>getComputedStyle(el).fontSize')=='16px'
         side.locator('.cm-content').click();page.keyboard.press('Control+End');page.keyboard.type(' right')
         assert 'right' not in page.locator('.edit-area .cm-content').inner_text()
-        side.get_by_role('button',name='Salvar editor lateral').click()
+        page.locator('[data-active-editor-actions]').get_by_role('button',name='Salvar editor lateral').click()
         page.wait_for_function("()=>window.calls.some(x=>x[0]==='save'&&x[1]==='a2')")
         editor_group_action(page,side,"Fechar grupo")
 

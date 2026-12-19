@@ -13,7 +13,9 @@ function fit(value: number, limit: {min: number; max: number}, available: number
   return { min, max, value: Math.max(min, Math.min(max, value)) };
 }
 
-export type WorkbenchBounds = { width: number; height: number; rail: number; primary: boolean; secondary: boolean; panel: boolean };
+export type WorkbenchBounds = {
+  width:number; height:number; rail:number; primary:boolean; secondary:boolean; panel:boolean; commandHeight?:number;
+};
 export type PanelRect = {left:number;width:number;height:number;top?:number;bottom?:number};
 
 export function fitWorkbenchShell(layout: WorkbenchLayout, dimensions: Dimensions, {
@@ -58,13 +60,15 @@ export function previewWorkbenchPanel(layout:WorkbenchLayout, dimensions:Dimensi
   const editorWidth=Math.max(0,bounds.width-start-end);
   const top=layout.activityPosition==="top"?horizontalRailHeight:0;
   const position=fitted.panelPosition;
+  const commandHeight=bounds.commandHeight??0;
   if(position==="left"||position==="right")
     return {left:position==="left"?start:start+editorWidth-fitted.panelSize.value,
-      width:fitted.panelSize.value,height:bounds.height,top};
+      width:fitted.panelSize.value,height:Math.max(0,bounds.height-commandHeight),top:top+commandHeight};
   const {left,right}=panelFootprint(layout.panelPosition,layout.panelAlignment);
   const x=left?startRail:start;
   const minimap=layout.panelAlignment==="center" ? editorInset?.(editorWidth,position) || 0 : 0;
   const width=Math.max(0,bounds.width-x-(right?endRail:end)-minimap);
   return {left:x,width,height:fitted.panelSize.value,
-    ...(position==="top"?{top}:{bottom:layout.activityPosition==="bottom"?horizontalRailHeight:0})};
+    ...(position==="top"?{top:top+(layout.panelAlignment==="center"?commandHeight:0)}
+      :{bottom:layout.activityPosition==="bottom"?horizontalRailHeight:0})};
 }

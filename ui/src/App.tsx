@@ -407,22 +407,28 @@ export function App() {
   const rootLabel = useRef<HTMLDivElement>(null),
     shellBody = useRef<HTMLDivElement>(null),
     centerStage = useRef<HTMLElement>(null),
+    editorCommandBar = useRef<HTMLDivElement>(null),
     editorWorkspace = useRef<HTMLDivElement>(null),
     activityRail = useRef<HTMLElement>(null),
     inMutation = useRef(false);
-  const [layoutBox, setLayoutBox] = useState(() => ({ width: window.innerWidth, height: window.innerHeight }));
+  const [layoutBox, setLayoutBox] = useState(() => ({
+    width: window.innerWidth, height: window.innerHeight, commandHeight: 0,
+  }));
   useLayoutEffect(() => {
-    const body = shellBody.current, rail = activityRail.current;
+    const body = shellBody.current, rail = activityRail.current, commands=editorCommandBar.current;
     if (!body) return;
     const measure = () => {
       const horizontal = layout.activityPosition === "top" || layout.activityPosition === "bottom";
       const width = body.clientWidth;
       const height = Math.max(0, body.clientHeight - (horizontal ? rail?.offsetHeight || 0 : 0));
-      setLayoutBox(before => before.width === width && before.height === height ? before : { width, height });
+      const commandHeight=commands?.offsetHeight ?? 0;
+      setLayoutBox(before => before.width === width && before.height === height && before.commandHeight===commandHeight
+        ? before : { width, height, commandHeight });
     };
     const observer = new ResizeObserver(measure);
     observer.observe(body);
     if (rail) observer.observe(rail);
+    if (commands) observer.observe(commands);
     measure();
     return () => observer.disconnect();
   }, [layout.activityPosition]);
@@ -2586,6 +2592,7 @@ export function App() {
     const doc=focused;
     const mode=doc?.hexView ? "hex" : doc?.readonlyMode;
     const capability=doc && !mode ? runCapability(runCaps,doc) : undefined;
+    const fileRunner=!!defaultFileAction(capability);
     const vsProject=!!doc?.id && isVisualStudioProject(doc.name);
     const launchExe=doc?.id && executableLaunchAvailable() && isExecutableName(doc.name);
     const exeHint=t(playStatus ? "Pare a execução atual antes de iniciar outra."
@@ -2594,7 +2601,7 @@ export function App() {
     const previewEnabled=canPreview && !previewHidden.has(doc.uid);
     const saveLabel=groups.focus===primarySeat ? "Salvar arquivo" : "Salvar editor lateral";
     const hexLabel=doc?.hexView ? "Voltar à visualização normal" : "Visualizar bytes em hexadecimal";
-    return <div className="editor-command-bar" role="toolbar" data-editor-command-bar data-active-editor-actions aria-label={t("Barra de comandos do editor")}>
+    return <div ref={editorCommandBar} className="editor-command-bar" role="toolbar" data-editor-command-bar data-active-editor-actions aria-label={t("Barra de comandos do editor")}>
       {activeProject ? <ProjectToolbar options={projectOptions} busy={projectBusy}
         canPlay={canPlayProject} canBuild={canBuildProject} solution={/\.slnx?$/i.test(activeProject.name)}
         playKey={projectPlayKey} buildKey={solutionBuildKey} playRef={projectPlayButton}
@@ -2619,7 +2626,7 @@ export function App() {
           onClick={run(()=>launchExistingExecutable(doc.id))}>
           <PlayGlyph size={14}/>
         </button>}
-        {doc && capability?.supported && <EditorRunControl key={JSON.stringify([doc.uid,doc.id,doc.name])}
+        {doc && capability && fileRunner && <EditorRunControl key={JSON.stringify([doc.uid,doc.id,doc.name])}
           capability={capability} busy={saving || terminalBusy} dirty={doc.text !== doc.saved}
           playOccupied={!!playStatus} runStop={playStatus ? stopControl : undefined}
           run={action=>void runEditorFile(doc.uid, action)}
@@ -2627,7 +2634,7 @@ export function App() {
           buildKey={vsProject ? solutionBuildKey : undefined}
           game={doc.id && /\.vcxproj$/i.test(doc.name) && capability.gameBuildAndRun
             ? {id:doc.id,name:doc.name,run:(choice,error)=>runGameProject(doc,choice,error)} : undefined}/>}
-        {!!playStatus && !capability?.supported && stopControl}
+        {!!playStatus && !fileRunner && stopControl}
       </>}
       {doc && <div className="editor-document-commands" role="group" aria-label={t("Arquivo ativo")}>
         {!mode && <button type="button" title={t(saveLabel)+" ("+prefs.bindings.save+")"}
