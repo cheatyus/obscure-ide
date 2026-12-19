@@ -153,7 +153,7 @@ def run():
         page.set_viewport_size({"width":580,"height":360})
         expect(panel).to_have_attribute("data-dock","bottom")
         assert_parts(page,"bottom","bottom","right")
-        assert page.evaluate("prefs.profiles['Padrão'].settings.layout.panelPosition")== "left"
+        assert page.evaluate("JSON.parse(localStorage.getItem('docking-fixture')).profiles['Padrão'].settings.layout.panelPosition")== "left"
         page.set_viewport_size({"width":1240,"height":780})
         expect(panel).to_have_attribute("data-dock","left")
         assert_parts(page,"left","bottom","right")
