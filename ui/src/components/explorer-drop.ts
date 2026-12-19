@@ -2,6 +2,39 @@ import { useEffect, useRef, useState, type DragEvent, type PointerEvent as React
 import type { Entry, Folder } from "../bridge";
 
 type Destination = { entry: Entry; root: Folder };
+type Inspection = { destination: Destination; reason?: never } | {
+  destination: null; reason: "choose-folder" | "same-folder" | "inside-itself";
+};
+type Feedback = { point: { x: number; y: number }; entry: Entry; inspection: Inspection };
+
+function createFeedbackStore() {
+  let snapshot: Feedback | null = null;
+  let pending: Feedback | null = null;
+  let frame = 0;
+  const listeners = new Set<() => void>();
+  const publish = () => {
+    frame = 0;
+    if (snapshot === pending) return;
+    snapshot = pending;
+    listeners.forEach(listener => listener());
+  };
+  return {
+    getSnapshot: () => snapshot,
+    subscribe(listener: () => void) {
+      listeners.add(listener);
+      return () => { listeners.delete(listener); };
+    },
+    set(value: Feedback | null) {
+      pending = value;
+      if (value) {
+        if (!frame) frame = window.requestAnimationFrame(publish);
+      } else {
+        window.cancelAnimationFrame(frame);
+        publish();
+      }
+    },
+  };
+}
 type Gesture = {
   entry: Entry; parentId: string; button: HTMLButtonElement;
   pointerId: number; x: number; y: number; active: boolean;
@@ -29,6 +62,7 @@ export function useExplorerDrop({ enabled, canStart, expand, move }: {
   const skipPointerClick = useRef(false);
   const [targetId, setTargetId] = useState<string | null>(null);
   const [dragId, setDragId] = useState<string | null>(null);
+  const [feedback] = useState(createFeedbackStore);
 
   function mark(destination: Destination | null) {
     const id = destination?.entry.id ?? null;
@@ -49,16 +83,24 @@ export function useExplorerDrop({ enabled, canStart, expand, move }: {
     const drag = source.current;
     source.current = null;
     if (drag?.active) setDragId(null);
+    feedback.set(null);
     if (drag?.button.hasPointerCapture(drag.pointerId)) drag.button.releasePointerCapture(drag.pointerId);
     mark(null);
   }
 
-  function inspect(event: PointerEvent, drag: Gesture) {
-    const element = document.elementFromPoint(event.clientX, event.clientY)?.closest("[data-explorer-drop-id]");
-    const destination = element && targets.current.get(element);
-    if (!destination || destination.entry.id === drag.parentId || destination.entry.id === drag.entry.id ||
-        destination.entry.ancestors?.some((ancestor) => ancestor.id === drag.entry.id)) return null;
-    return destination;
+  function inspect(event: PointerEvent, drag: Gesture): Inspection {
+    const pointed = document.elementFromPoint(event.clientX, event.clientY);
+    // The workspace root's separate reorder grip lives in its header row.
+    // It may not start a file move, but the whole row is a folder destination.
+    const element = pointed?.closest("[data-explorer-drop-id]") ??
+      pointed?.closest(".explorer-root-header")?.querySelector(":scope > [data-explorer-drop-id]");
+    const destination = element ? targets.current.get(element) : undefined;
+    if (!destination) return { destination: null, reason: "choose-folder" };
+    if (destination.entry.id === drag.entry.id ||
+        destination.entry.ancestors?.some((ancestor) => ancestor.id === drag.entry.id))
+      return { destination: null, reason: "inside-itself" };
+    if (destination.entry.id === drag.parentId) return { destination: null, reason: "same-folder" };
+    return { destination };
   }
 
   useEffect(() => {
@@ -85,12 +127,14 @@ export function useExplorerDrop({ enabled, canStart, expand, move }: {
         catch { stop(); return; }
       }
       event.preventDefault();
-      mark(inspect(event, drag));
+      const inspection = inspect(event, drag);
+      mark(inspection.destination);
+      feedback.set({ point: {x: event.clientX, y: event.clientY}, entry: drag.entry, inspection });
     }
     function onUp(event: PointerEvent) {
       const drag = source.current;
       if (!drag || event.pointerId !== drag.pointerId) return;
-      const destination = drag.active && drag.button.isConnected ? inspect(event, drag) : null;
+      const destination = drag.active && drag.button.isConnected ? inspect(event, drag).destination : null;
       stop();
       if (!destination) return;
       event.preventDefault();
@@ -134,7 +178,7 @@ export function useExplorerDrop({ enabled, canStart, expand, move }: {
       "data-explorer-drag-source": entry.id,
       "data-explorer-dragging": dragId === entry.id ? "true" : undefined,
       onPointerDown(event: ReactPointerEvent<HTMLButtonElement>) {
-        if (event.button !== 0 || !event.isPrimary || event.pointerType === "touch" || busy.current) return;
+        if (event.button !== 0 || !event.isPrimary || event.pointerType === "touch" || source.current || busy.current) return;
         const parentId = entry.ancestors?.at(-1)?.id || root.id;
         source.current = { entry, parentId, button: event.currentTarget, pointerId: event.pointerId,
                            x: event.clientX, y: event.clientY, active: false };
@@ -160,7 +204,7 @@ export function useExplorerDrop({ enabled, canStart, expand, move }: {
     }
   }
 
-  return { sourceProps, destinationProps, preventExternalFiles };
+  return { sourceProps, destinationProps, preventExternalFiles, feedback, targetId };
 }
 
 export type ExplorerDrop = ReturnType<typeof useExplorerDrop>;

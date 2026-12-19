@@ -1,10 +1,43 @@
 .workspace-roots .tree-item[data-explorer-drag-source] { user-select: none; }
 .workspace-roots .tree-item[data-explorer-dragging="true"] { cursor: grabbing; }
-/* A drop target is distinct from the currently open editor/tree selection. */
-.workspace-roots .tree-item[data-explorer-drop-target="move"] {
+/* The outline, leading bar and explicit label all distinguish a destination
+   from a selection. The workspace root includes its adjacent reorder grip. */
+.workspace-roots :is(.tree-item[data-explorer-drop-target="move"],
+                       .explorer-root-header:has(> .tree-item[data-explorer-drop-target="move"])) {
   background: var(--menu-focus, var(--hover));
   color: var(--menu-focus-text, var(--text));
-  box-shadow: inset 0 0 0 1px var(--theme-focus, var(--accent-bold));
+}
+.workspace-roots :is(.tree-item[data-explorer-drop-target="move"]:not(.explorer-root-header > .tree-item),
+                       .explorer-root-header:has(> .tree-item[data-explorer-drop-target="move"])) {
+  box-shadow: inset 3px 0 var(--theme-focus, var(--accent-bold)),
+              inset 0 0 0 1px var(--theme-focus, var(--accent-bold));
+}
+.tree-item > .explorer-move-target-badge {
+  display: inline-flex;
+  align-items: center;
+  flex: 0 1 auto;
+  min-inline-size: 18px;
+  gap: 4px;
+  margin-inline-start: auto;
+  padding: 1px 4px;
+  border: 1px solid currentColor;
+  border-radius: 3px;
+  font-size: .84em;
+  font-weight: 650;
+  line-height: 1.2;
+  pointer-events: none;
+}
+.explorer-move-target-badge svg { flex: none; }
+.explorer-move-target-badge > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+@media (forced-colors: active) {
+  .workspace-roots :is(.tree-item[data-explorer-drop-target="move"]:not(.explorer-root-header > .tree-item),
+                         .explorer-root-header:has(> .tree-item[data-explorer-drop-target="move"])) {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
+  }
 }
 .explorer-tools {
   display: flex;

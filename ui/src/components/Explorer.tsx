@@ -10,6 +10,7 @@ import {
 } from "../bridge";
 import { FileGlyph, fileStyle } from "./FileIcon";
 import type { ExplorerDrop } from "./explorer-drop";
+import { ExplorerMoveTargetBadge } from "./ExplorerMoveFeedback";
 
 type TreeProps = {
   folder: Folder;
@@ -136,6 +137,7 @@ export function Branch({
               )}
               <FileGlyph name={x.name} kind={x.kind} expanded={openBranch} />
               <span>{x.name}</span>
+              {drag?.targetId === x.id && <ExplorerMoveTargetBadge />}
             </button>
             {openBranch && (
               <Branch

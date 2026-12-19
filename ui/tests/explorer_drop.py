@@ -60,7 +60,8 @@ def run():
     with served() as url, sync_playwright() as p:
         browser = p.chromium.launch(executable_path=os.environ.get("CHROME_PATH", "/usr/bin/chromium"),
                                     headless=True, args=["--no-sandbox", "--disable-dev-shm-usage"])
-        page = browser.new_page(viewport={"width": 1150, "height": 740})
+        page = browser.new_page(viewport={"width": 1150, "height": 740},
+                                device_scale_factor=1.25, reduced_motion="reduce")
         page.set_default_timeout(6500)
         errors = []
         page.on("pageerror", lambda error: errors.append(str(error)))
@@ -69,6 +70,23 @@ def run():
         page.locator("[data-obscure-ready=true]").wait_for()
         page.locator(".side-empty button").click()
         explorer = page.locator(".workspace-roots")
+        ghost = page.locator('[data-drag-preview="explorer"]')
+        target = explorer.locator('[data-explorer-drop-target="move"]')
+
+        def assert_feedback(entry, hint, allowed):
+            expect(ghost).to_be_visible()
+            expect(ghost).to_have_attribute("data-drag-allowed", str(allowed).lower())
+            expect(ghost.locator(".obscure-drag-preview-label")).to_have_text(entry)
+            expect(ghost.locator(".obscure-drag-preview-detail")).to_contain_text(hint)
+            expect(ghost.locator(".file-icon")).to_be_visible()
+            assert ghost.evaluate("(el)=>getComputedStyle(el).pointerEvents") == "none"
+
+        def assert_target(row, folder):
+            expect(target).to_have_count(1)
+            expect(row).to_have_attribute("data-explorer-drop-target", "move")
+            expect(row.locator(".explorer-move-target-badge")).to_have_text("Destino")
+            assert row.evaluate("""el=>getComputedStyle(el.closest('.explorer-root-header')||el).boxShadow
+                                      .match(/inset/g)?.length===2"""), folder
 
         def item(name):
             return explorer.get_by_role("button", name=name, exact=True)
@@ -92,6 +110,7 @@ def run():
         page.keyboard.press("Control+End")
         page.keyboard.type(" unsaved")
         drag_hover(page, alpha, inbox)
+        expect(ghost).to_have_count(0)
         page.mouse.up()
         assert not page.evaluate("calls.some(x=>x[0]==='move')")
         expect(editor).to_contain_text("unsaved")
@@ -104,14 +123,36 @@ def run():
         page.keyboard.press("Control+c")
         page.wait_for_function("calls.some(x=>x[0]==='copy'&&x[1]==='a2')")
         drag_hover(page, alpha, inbox)
-        expect(inbox).to_have_attribute("data-explorer-drop-target", "move")
+        assert_feedback("alpha.txt", "Texto · Mover para Entrada", True)
+        assert_target(inbox, "Entrada")
+        # Feedback remains visible near the pointer over non-folder UI, even
+        # at the viewport corner, without becoming a destination hitbox.
+        page.mouse.move(1148, 738, steps=8)
+        assert_feedback("alpha.txt", "Solte sobre uma pasta", False)
+        expect(target).to_have_count(0)
+        page.wait_for_function("""()=> {
+          const el=document.querySelector('[data-drag-preview="explorer"]');
+          const box=el?.getBoundingClientRect();
+          return box && box.right < innerWidth && box.bottom < innerHeight &&
+                 box.left > 600 && box.top > 450 &&
+                 !el.contains(document.elementFromPoint(box.x+1,box.y+1));
+        }""")
+        page.keyboard.press("Escape")
+        expect(ghost).to_have_count(0)
+        page.mouse.up()
+        assert not page.evaluate("calls.some(x=>x[0]==='move')")
+
+        drag_hover(page, alpha, inbox)
         expect(inbox).to_have_attribute("aria-expanded", "true")
         expect(nested).to_be_visible()
         x, y = mid(nested)
         page.mouse.move(x,y, steps=4)
         page.mouse.move(x+1,y)
-        expect(nested).to_have_attribute("data-explorer-drop-target", "move")
+        assert_feedback("alpha.txt", "Mover para Arquivados", True)
+        assert_target(nested, "Arquivados")
         page.mouse.up()
+        expect(ghost).to_have_count(0)
+        expect(target).to_have_count(0)
         page.wait_for_function("calls.some(x=>x[0]==='move'&&x[1]==='a1'&&x[2]==='nested')")
         expect(nested).to_have_attribute("aria-expanded", "true")
         expect(alpha).to_be_focused()
@@ -122,7 +163,8 @@ def run():
         expect(editor).to_contain_text("unsaved")
 
         drag_hover(page, alpha, root)
-        expect(root).to_have_attribute("data-explorer-drop-target", "move")
+        assert_feedback("alpha.txt", "Mover para Projeto A", True)
+        assert_target(root, "Projeto A")
         page.mouse.up()
         page.wait_for_function("calls.filter(x=>x[0]==='move').at(-1)?.[2]==='a'")
         expect(alpha).to_be_focused()
@@ -142,13 +184,16 @@ def run():
         calls_before = page.evaluate("calls.filter(x=>x[0]==='move').length")
         drag_hover(page, alpha, root)   # Already here: no same-parent operation.
         expect(root).not_to_have_attribute("data-explorer-drop-target", "move")
+        assert_feedback("alpha.txt", "Já está nesta pasta", False)
         page.mouse.up()
+        expect(ghost).to_have_count(0)
         assert page.evaluate("calls.filter(x=>x[0]==='move').length") == calls_before
 
         # Folder moves use the same pointer gesture and the same guardrail.
         # A descendant is not a valid target, regardless of whether it is expanded.
         drag_hover(page, inbox, nested)
         expect(nested).not_to_have_attribute("data-explorer-drop-target", "move")
+        assert_feedback("Entrada", "Pasta · Não pode mover uma pasta para dentro dela mesma", False)
         page.mouse.up()
         assert page.evaluate("calls.filter(x=>x[0]==='move').length") == calls_before
         drag_hover(page, inbox, conflict)
@@ -174,9 +219,23 @@ def run():
           if (!drop.defaultPrevented) throw Error('The native file drop was not suppressed');
         }""")
         assert page.evaluate("calls.filter(x=>x[0]==='move').length") == calls_before
+
+        # The root label and the reorder grip make up a single destination
+        # row for an already active file move. The grip itself still reorders
+        # roots when used to start a separate gesture.
+        page.get_by_role("button", name="Adicionar pasta ao espaço de trabalho", exact=True).click()
+        root_b, grip_b = item("Projeto B"), item("Reordenar Projeto B")
+        expect(grip_b).to_be_visible()
+        drag_hover(page, beta, grip_b)
+        assert_feedback("beta.txt", "Mover para Projeto B", True)
+        assert_target(root_b, "Projeto B")
+        page.mouse.up()
+        expect(ghost).to_have_count(0)
+        page.wait_for_function("calls.filter(x=>x[0]==='move').at(-1)?.join(',')==='move,a2,b'")
+        assert page.evaluate("calls.filter(x=>x[0]==='move').length") == calls_before + 1
         assert not errors,errors
         browser.close()
-        print("PASS: Pointer Events file and folder drag with nested auto-expand, return to root, tab/breadcrumb/focus, save gate, conflict, clipboard preserved and external drop ignored")
+        print("PASS: Source/destination visuals, no-op, Escape, viewport clamp, root grip, Pointer Events file and folder drag with nested auto-expand, return to root, tab/breadcrumb/focus, save gate, conflict, clipboard preserved and external drop ignored")
 
 
 if __name__ == "__main__":

@@ -62,6 +62,7 @@ import {
 } from "./components/Editor";
 import { Branch } from "./components/Explorer";
 import { useExplorerDrop } from "./components/explorer-drop";
+import { ExplorerMoveFeedback, ExplorerMoveTargetBadge } from "./components/ExplorerMoveFeedback";
 import { Breadcrumb } from "./components/Breadcrumb";
 import {
   MutationDialog,
@@ -2531,6 +2532,7 @@ export function App() {
             {...resizeLayout("secondaryWidth", fitted.secondarySize)} />
         )}
       </div>
+      <ExplorerMoveFeedback store={explorerDrop.feedback} />
       <ToolSurface view="explorer" tools={tools}>
         <div className="tool-navigation-content"
           onDragOverCapture={explorerDrop.preventExternalFiles} onDropCapture={explorerDrop.preventExternalFiles}>
@@ -2654,6 +2656,7 @@ export function App() {
                                   expanded={open}
                                 />
                                 <span>{root.name}</span>
+                                {explorerDrop.targetId === root.id && <ExplorerMoveTargetBadge />}
                               </button>
                               {explorerOrder.grip("root", root.id, root.name)}
                               </div>
