@@ -48,6 +48,7 @@ import {
   PanelLeftOpen,
   PanelRightOpen,
   Plus,
+  Play,
   Puzzle,
   Save,
   Search,
@@ -155,6 +156,10 @@ import { isEditable, formatJson, isJson, occurrences, virtualPath, wordAt, type 
 import { semantic, setSemanticLocale, type SemanticDoc, type SemanticEdits, type SemanticLocation } from "./semantic";
 
 type Panel = "explorer" | "extensions";
+const isExecutableName = (name: string) => /\.exe$/i.test(name);
+const hasExecutablePicker = (name: string) => /\.(?:vcxproj|slnx?)$/i.test(name);
+const executableActionLabel = (kind: "file" | "picker") => kind === "file"
+  ? "Executar este .exe" : "Escolher e executar .exe…";
 type CodeMenu = {target:EditorActionTarget; x:number; y:number};
 type CodeNavigation = "definition"|"references"|"typeDefinition"|"implementations";
 type Cmd = {
@@ -1535,10 +1540,20 @@ export function App() {
     const action=(group:string,label:string,fn:()=>unknown,opts:Pick<MenuAction,"disabled"|"key"|"danger"|"title">={}):MenuAction=>
       ({group,label,run:run(async()=>{await fn()}),...opts});
     const opening="Abrir", location="Localização", edit="Edição", tools="Ferramentas", change="Modificar";
+    const launchExe = file && executableLaunchAvailable()
+      ? isExecutableName(entry.name) ? "file" : hasExecutablePicker(entry.name) ? "picker" : undefined
+      : undefined;
     return [
       ...(file?[
         action(opening,"Abrir",open),
         action(opening,"Abrir ao lado",()=>openEntryBeside(entry,root)),
+        ...(launchExe ? [{
+          icon:Play, ...action(opening,executableActionLabel(launchExe),
+            ()=>launchExistingExecutable(launchExe==="file"?entry.id:null),{
+              disabled:terminalBusy,
+              title:terminalBusy ? "Aguarde a operação atual do terminal." : "Executa um .exe existente, sem compilar.",
+            }),
+        }] : []),
         ...(/\.png$/i.test(entry.name)?[action(opening,"Prévia PNG",open)]:[]),
         action(opening,"Abrir com…",()=>result(bridge().open_with(entry.id))),
       ]:dir?[action(opening,"Prévia de imagens…",()=>showGallery(entry,root))]:[]),
@@ -1671,6 +1686,14 @@ export function App() {
     const launched = await fileRunRef.current?.runGame(file, choice, error);
     if (launched) revealRunOutput.current("terminal");
     return launched === true;
+  }
+  function executableLaunchAvailable() {
+    return ready && typeof window.pywebview?.api.session_launch_executable === "function";
+  }
+  async function launchExistingExecutable(fileId: string | null) {
+    if (!executableLaunchAvailable() || terminalBusy) return;
+    // null is the native file picker; never derive an exe or a path from a project.
+    if (await fileRunRef.current?.launchExecutable(fileId, notify)) revealRunOutput.current("terminal");
   }
   function dockTerminalBelowEditor() {
     if (!prefs.ready) return;
@@ -2424,6 +2447,11 @@ export function App() {
     const folder=groups.focus===seat ? folderLocation : null;
     const mode=doc?.hexView ? "hex" : doc?.readonlyMode;
     const capability = doc && !mode ? runCapability(runCaps, doc) : undefined;
+    const launchExe = doc?.id && executableLaunchAvailable()
+      ? isExecutableName(doc.name) ? "file" : hasExecutablePicker(doc.name) ? "picker" : undefined
+      : undefined;
+    const exeLabel = launchExe && t(executableActionLabel(launchExe));
+    const exeHint = t(terminalBusy ? "Aguarde a operação atual do terminal." : "Executa um .exe existente, sem compilar.");
     const canPreview=!!doc && isMd(doc.name) && !mode;
     const showing=canPreview && !previewHidden.has(doc.uid);
     const trail=folder ? trailFor(folder.entry,folder.workspace) : doc?.id
@@ -2471,6 +2499,12 @@ export function App() {
           {canPreview && button("Prévia Markdown",()=>setMarkdownPreview(doc.uid,!showing),<PanelRightOpen size={15}/>,showing)}
           {doc.id && doc.readonlyMode!=="hex" && button(doc.hexView ? "Voltar à visualização normal" : "Visualizar bytes em hexadecimal",
             ()=>toggleHex(doc),<Hash size={15}/>,mode==="hex")}
+          {launchExe && <button type="button" className="editor-launch-exe" data-launch-executable={launchExe}
+            aria-label={exeLabel} aria-description={exeHint} aria-disabled={terminalBusy}
+            title={terminalBusy ? exeHint : exeLabel}
+            onClick={run(()=>launchExistingExecutable(launchExe==="file"?doc.id:null))}>
+            <Play size={14} fill="currentColor" aria-hidden="true"/>
+          </button>}
           {capability?.supported && <EditorRunControl key={JSON.stringify([doc.uid,doc.id,doc.name])} capability={capability} busy={saving || terminalBusy}
             dirty={doc.text !== doc.saved} run={action=>void runEditorFile(doc.uid, action)}
             game={doc.id && /\.vcxproj$/i.test(doc.name) && capability.gameBuildAndRun

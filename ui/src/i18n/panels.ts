@@ -577,6 +577,18 @@ export const panelLabels: Record<string, readonly [string,string,string,string]>
     "Esegui file attivo",
     "Запустить активный файл"
   ],
+  "Escolher e executar .exe…": [
+    "Choose and run .exe…", "Choisir et exécuter un .exe…", "Scegli ed esegui un .exe…", "Выбрать и запустить .exe…"
+  ],
+  "Executar este .exe": ["Run this .exe", "Exécuter ce .exe", "Esegui questo .exe", "Запустить этот .exe"],
+  "Executa um .exe existente, sem compilar.": [
+    "Runs an existing .exe without building.", "Exécute un .exe existant sans compilation.",
+    "Esegue un .exe esistente senza compilare.", "Запускает существующий .exe без сборки."
+  ],
+  "Executar .exe não está disponível.": [
+    "Running an .exe is not available.", "L’exécution de .exe est indisponible.",
+    "L’esecuzione di .exe non è disponibile.", "Запуск .exe недоступен."
+  ],
   "Compilar e executar": ["Build and run", "Compiler et exécuter", "Compila ed esegui", "Собрать и запустить"],
   "Iniciar após compilar, sem depurador": [
     "Launch after building, without a debugger", "Lancer après la compilation, sans débogueur",

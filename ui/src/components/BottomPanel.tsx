@@ -23,6 +23,7 @@ import "./bottom-panel.css";
 export type FileRunHandle = {
   run: (id: string, onError: (message: string) => void, action?: RunAction) => Promise<"terminal" | "debug" | null>;
   runGame: (id: string, choice: GameConfiguration, onError: (message: string) => void) => Promise<boolean>;
+  launchExecutable: (id: string | null, onError: (message: string) => void) => Promise<boolean>;
 };
 
 export type WorkbenchDiagnostic = {
@@ -319,7 +320,7 @@ export function BottomPanel({
   const [terminalSelected, setTerminalSelected] = useState("");
   const [debugSelected, setDebugSelected] = useState("");
   const shell = useWorkbenchSessions(open || !!sideToolVisible, ready);
-  const { runFile, runGame } = shell;
+  const { runFile, runGame, launchExecutable } = shell;
   useImperativeHandle(fileRunRef, () => ({
     async run(id, onError, action) {
       const session = await runFile(id, onError, action);
@@ -337,7 +338,13 @@ export function BottomPanel({
       setTerminalSelected(session.id);
       return true;
     },
-  }), [runFile, runGame]);
+    async launchExecutable(id, onError) {
+      const session = await launchExecutable(id, onError);
+      if (!session) return false;
+      setTerminalSelected(session.id);
+      return true;
+    },
+  }), [runFile, runGame, launchExecutable]);
   const busy = !!shell.pending;
   useEffect(() => { onSessionBusy(busy); }, [busy, onSessionBusy]);
   const [memory] = useState(terminalMemory);

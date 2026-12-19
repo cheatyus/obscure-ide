@@ -683,6 +683,13 @@ kbd {
 .crumb > button {
   flex: 0 0 24px;
 }
+.crumb > .editor-launch-exe { color:var(--text); }
+.crumb > .editor-launch-exe[aria-disabled="true"] {
+  color:var(--muted); opacity:.65; cursor:default;
+}
+.crumb > .editor-launch-exe:focus-visible {
+  outline:1px solid var(--theme-focus,var(--accent)); outline-offset:-2px;
+}
 .crumb strong {
   font-weight: 500;
   color: var(--text);

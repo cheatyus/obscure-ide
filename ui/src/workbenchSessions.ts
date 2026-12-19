@@ -259,6 +259,14 @@ export function useWorkbenchSessions(open: boolean, ready: boolean) {
       const session = await result(request);
       return session ? add(session, file) : null;
     }, onError), [perform, add, t]);
+  const launchExecutable = useCallback((file: string | null, onError: (text: string) => void) =>
+    perform("launch-exe", "terminal", async () => {
+      const request = bridge().session_launch_executable?.(file);
+      if (!request) throw Error(t("Executar .exe não está disponível."));
+      const session = await result(request);
+      // Executable output is plain terminal output, not source-file diagnostics.
+      return session ? add(session) : null;
+    }, onError), [perform, add, t]);
   const runSelected = (id: string, text: string) => perform("run-selected", "terminal", async () => {
     const api = bridge();
     if (!api.session_run_selected) throw Error(t("Execução de seleção indisponível."));
@@ -403,7 +411,7 @@ export function useWorkbenchSessions(open: boolean, ready: boolean) {
 
   return {
     profiles, profilesStatus, sessions, events, error, pending, refresh,
-    start, startDebug, send, stop, remove, resize, debugAction, runFile, runGame, runSelected, listTasks, runTask,
+    start, startDebug, send, stop, remove, resize, debugAction, runFile, runGame, launchExecutable, runSelected, listTasks, runTask,
     dismissError: () => setError(""),
     clearEvents: () => setEvents([]),
     clearLog: (id: string) => update((xs) => xs.map((item) => item.id === id ? { ...item, logs: [], clipped: false } : item)),

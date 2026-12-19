@@ -112,6 +112,7 @@ export interface Api {
     folder_id: string | null,
   ): Promise<Reply<LocalSession>>;
   session_run_capability?(file_id: string): Promise<Reply<RunCapability>>;
+  session_launch_executable?(file_id: string | null): Promise<Reply<LocalSession | null>>;
   session_game_configurations?(file_id: string): Promise<Reply<GameConfiguration[]>>;
   session_game_build_and_run?(file_id: string, configuration: string, platform: string): Promise<Reply<LocalSession | null>>;
   session_file_action?(action: RunAction, file_id: string): Promise<Reply<LocalSession | null>>;
