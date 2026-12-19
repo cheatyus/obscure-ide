@@ -186,7 +186,7 @@ function rid() {
     Math.random().toString(36).slice(2) + Date.now()
   );
 }
-const DISPLAY_VERSION = "0.5.8";
+const DISPLAY_VERSION = "0.5.9";
 export function App() {
   const project = useWorkspaceState();
   const { workspace, setWorkspace, roots } = project;
