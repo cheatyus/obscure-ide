@@ -38,7 +38,9 @@ Arraste um arquivo ou pasta até outra pasta ou a raiz aberta do workspace e sol
 
 Abra **Visualizar → Organizar áreas** ou procure o comando desejado na paleta. O painel pode ficar acima, abaixo ou ao lado do editor. Arraste a alça do painel para uma das áreas destacadas, ou escolha a posição pelo menu. As barras laterais e a de atividades têm posição própria; os divisores aceitam mouse e teclado. Posições, visibilidade e tamanhos são salvos no perfil, e **Restaurar layout padrão** não altera temas, atalhos ou arquivos.
 
-O editor permite dois grupos de abas, lado a lado ou empilhados. Mover uma aba não descarta a edição; fechar um grupo reúne as abas no outro. A posição dos grupos vale para a sessão.
+Para montar a grade do editor, arraste uma aba ou a alça do grupo. Solte **no centro** para juntar, ou **numa borda** para criar outra divisão. Você pode fazer novas divisões dentro das existentes e ajustar cada separador. Para reordenar as abas da mesma faixa, arraste até a marca de inserção, ou use **Alt+Shift+←/→** com a aba em foco.
+
+Os grupos das ferramentas funcionam de forma semelhante entre painel e barras laterais: você pode reunir, por exemplo, Terminal e Explorador como abas do mesmo grupo, ou dividi-los de novo. Arraste pelo título da ferramenta ou use o menu de encaixe. Mover a ferramenta não encerra a sessão do Terminal. O perfil guarda a geometria e a posição das ferramentas, sem gravar abas abertas, rascunhos ou caminhos como parte do layout.
 
 ### Ler código pelo minimapa
 
