@@ -51,6 +51,12 @@ O Terminal mostra a saída de cada ação, o início do aplicativo e o código d
 
 A saída da execução ou compilação aparece no **Terminal** integrado. Use o botão quadrado **Encerrar sessão** para pedir a parada. Depois que a sessão terminar e a saída for coletada, **Remover sessão encerrada** fecha a sessão sem apagar arquivos ou resultados. Para o inspetor de JavaScript, use os controles do painel **Debug**.
 
+### Terminal interativo
+
+Abra **Terminal → Nova sessão** para escolher um perfil como CMD ou PowerShell. Quando a sessão estiver em modo interativo, clique no próprio terminal para digitar. Use as setas para editar a linha e recuperar comandos conforme o shell, **Ctrl+C** para interromper um comando e **Ctrl+Shift+C / Ctrl+Shift+V** para copiar e colar. A sessão continua no mesmo diretório quando você troca de aba ou esconde o painel. Se o Windows não oferecer o modo interativo para o perfil, o campo de comando por linha continua disponível.
+
+As sessões que o Obscure abre ao executar ou compilar não são prompts de shell: elas mostram o log daquela ação. Você ainda pode abrir sessões manuais adicionais quando quiser.
+
 Cargo, .NET e MSBuild usam a pasta de saída configurada pelo projeto, como `target` ou `bin`. Um novo build do projeto pode atualizar artefatos nessas pastas. O Obscure não procura executáveis por nome nem pela data da última build.
 
 Para compilação avulsa de Rust e Java, a saída bem-sucedida fica em uma pasta nova em `%LOCALAPPDATA%\ObscureProject\Builds`. Procure **Resultado da compilação** no Terminal para ver o caminho. Rust gera um executável; Java gera classes, não um JAR. O programa temporário de **Executar** não é um artefato de build para distribuição.
