@@ -20,7 +20,7 @@ import type { ToolGroup, ToolViewId } from "../tool-layout";
 import "./bottom-panel.css";
 
 export type FileRunHandle = {
-  run: (id: string, onError: (message: string) => void) => Promise<boolean>;
+  run: (id: string, onError: (message: string) => void, action?: RunAction) => Promise<"terminal" | "debug" | null>;
 };
 
 export type WorkbenchDiagnostic = {
@@ -306,11 +306,15 @@ export function BottomPanel({
   const shell = useWorkbenchSessions(open || !!sideToolVisible, ready);
   const runFile = shell.runFile;
   useImperativeHandle(fileRunRef, () => ({
-    async run(id, onError) {
-      const session = await runFile(id, onError);
-      if (!session) return false;
+    async run(id, onError, action) {
+      const session = await runFile(id, onError, action);
+      if (!session) return null;
+      if (session.kind === "debug") {
+        setDebugSelected(session.id);
+        return "debug";
+      }
       setTerminalSelected(session.id);
-      return true;
+      return "terminal";
     },
   }), [runFile]);
   const busy = !!shell.pending;

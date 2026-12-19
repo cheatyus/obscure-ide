@@ -570,6 +570,28 @@ export const panelLabels: Record<string, readonly [string,string,string,string]>
     "Esegui file attivo",
     "Запустить активный файл"
   ],
+  "Opções de execução": [
+    "Run options", "Options d’exécution", "Opzioni di esecuzione", "Параметры запуска"
+  ],
+  "Compilar": [
+    "Build", "Compiler", "Compila", "Собрать"
+  ],
+  "Compilar em Release": [
+    "Build Release", "Compiler en mode Release", "Compila in modalità Release", "Собрать Release"
+  ],
+  "Depurar": [
+    "Debug", "Déboguer", "Esegui il debug", "Отладить"
+  ],
+  "Depurar arquivo ativo": [
+    "Debug active file", "Déboguer le fichier actif", "Esegui il debug del file attivo", "Отладить активный файл"
+  ],
+  "Compilar em Release com {tool}": [
+    "Build Release with {tool}", "Compiler en mode Release avec {tool}",
+    "Compila in modalità Release con {tool}", "Собрать Release с помощью {tool}"
+  ],
+  "Depurar com {tool}": [
+    "Debug with {tool}", "Déboguer avec {tool}", "Esegui il debug con {tool}", "Отладить с помощью {tool}"
+  ],
   "Compilar projeto ativo": [
     "Build active project",
     "Compiler le projet actif",

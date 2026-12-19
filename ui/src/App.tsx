@@ -34,7 +34,6 @@ import {
   FolderOpen,
   FolderPlus,
   Hash,
-  Hammer,
   Keyboard,
   LayoutPanelLeft,
   List,
@@ -49,7 +48,6 @@ import {
   PanelLeftOpen,
   PanelRightOpen,
   Plus,
-  Play,
   Puzzle,
   Save,
   Search,
@@ -108,7 +106,8 @@ import { useExplorerOrder } from "./components/ExplorerOrder";
 import { isTerminalProfile, matchCommand, usePreferences } from "./prefs";
 import { PreferencesPanel } from "./PreferencesPanel";
 import { BottomPanel, type FileRunHandle } from "./components/BottomPanel";
-import { runCapability, useRunCapabilities } from "./run-active-file";
+import { defaultFileAction, fileActions, runCapability, useRunCapabilities } from "./run-active-file";
+import { EditorRunControl } from "./components/EditorRunControl";
 import { HiddenToolTargets, TerminalBelowPreview, TerminalBelowTarget, ToolDestinationMenu, ToolDragPreview, ToolSurface, ToolTitleGrip, ToolTree, toolGroups, useToolWorkspace } from "./components/ToolWorkspace";
 import { locateToolView, moveToolView, type ToolRegion, type ToolViewId } from "./tool-layout";
 import { CommandPicker, PaletteTrigger } from "./components/CommandPicker";
@@ -140,6 +139,7 @@ import {
   type Entry,
   type Page,
   type RecentWorkspace,
+  type RunAction,
   type TimelineEvent,
   type WorkspaceSettings,
   type Folder as Workspace,
@@ -237,7 +237,7 @@ export function App() {
   const [startupPanelOpen, setStartupPanelOpen] = useState(false);
   const [terminalBusy, setTerminalBusy] = useState(false);
   const fileRunRef = useRef<FileRunHandle>(null);
-  const revealRunOutput = useRef<() => void>(() => {});
+  const revealRunOutput = useRef<(view: "terminal" | "debug") => void>(() => {});
   const [launchRequest, setLaunchRequest] = useState<{profile:string;folderId:string|null;seq:number}|null>(null);
   const terminalSlots = {
     dock: useRef<HTMLDivElement>(null), wide: useRef<HTMLDivElement>(null), editor: useRef<HTMLDivElement>(null),
@@ -1622,16 +1622,25 @@ export function App() {
     }
     tools.activate(tab, { revealRegion:true });
   }
-  revealRunOutput.current = () => chooseBottom("terminal");
-  function runnable(tab: Tab | undefined) {
-    return !!tab?.id && !tab.readonlyMode && !tab.hexView && tab.saved === tab.text
-      && runCapability(runCaps, tab)?.available === true;
-  }
-  async function runEditorFile(uid: string) {
+  revealRunOutput.current = view => {
+    if (view === "terminal") chooseBottom(view);
+    else {
+      setTerminalSolo(false);
+      tools.activate(view, { revealRegion: true });
+    }
+  };
+  const focusedAction = defaultFileAction(focused ? runCapability(runCaps, focused) : undefined);
+  async function runEditorFile(uid: string, actionId?: RunAction) {
     const tab = docs.current.find(item => item.uid === uid);
-    if (!ready || saving || terminalBusy || !tab?.id || !runnable(tab)) return;
-    // The native host revalidates the opaque file ID and asks permission to run the saved copy.
-    if (await fileRunRef.current?.run(tab.id, notify)) revealRunOutput.current();
+    if (!ready || saving || terminalBusy || !tab?.id || tab.readonlyMode || tab.hexView || tab.saved !== tab.text) return;
+    const capability = runCapability(runCaps, tab);
+    const action = actionId ? fileActions(capability).find(value => value.id === actionId) : defaultFileAction(capability);
+    if (!action?.available) return;
+    // This host resolves the exact mode, revalidates the opaque file and confirms it.
+    // A legacy host only receives its original implicit single action, never another mode.
+    if (!capability?.actions && action.id !== defaultFileAction(capability)?.id) return;
+    const view = await fileRunRef.current?.run(tab.id, notify, capability?.actions ? action.id : undefined);
+    if (view) revealRunOutput.current(view);
   }
   function dockTerminalBelowEditor() {
     if (!prefs.ready) return;
@@ -2385,15 +2394,6 @@ export function App() {
     const folder=groups.focus===seat ? folderLocation : null;
     const mode=doc?.hexView ? "hex" : doc?.readonlyMode;
     const capability = doc && !mode ? runCapability(runCaps, doc) : undefined;
-    const build = capability?.action === "build";
-    const runLabel = t(build ? "Compilar projeto ativo" : "Executar arquivo ativo");
-    const runHint = capability?.tool
-      ? t(build ? "Compilar com {tool}" : "Executar com {tool}", { tool: capability.tool })
-        + (capability.target ? " · " + capability.target : "")
-      : undefined;
-    const runReason = doc?.text !== doc?.saved ? t(build ? "Salve o projeto antes de compilar." : "Salve o arquivo antes de executar.")
-      : !capability?.available ? capability?.reason || t(build ? "A ferramenta para compilar este projeto não está disponível." : "A ferramenta para executar este arquivo não está disponível.")
-      : (saving || terminalBusy) ? t("Aguarde a operação atual do terminal.") : undefined;
     const canPreview=!!doc && isMd(doc.name) && !mode;
     const showing=canPreview && !previewHidden.has(doc.uid);
     const trail=folder ? trailFor(folder.entry,folder.workspace) : doc?.id
@@ -2441,11 +2441,8 @@ export function App() {
           {canPreview && button("Prévia Markdown",()=>setMarkdownPreview(doc.uid,!showing),<PanelRightOpen size={15}/>,showing)}
           {doc.id && doc.readonlyMode!=="hex" && button(doc.hexView ? "Voltar à visualização normal" : "Visualizar bytes em hexadecimal",
             ()=>toggleHex(doc),<Hash size={15}/>,mode==="hex")}
-          {capability?.supported && <button type="button" className="editor-run-file" data-run-active-file
-            aria-label={runLabel} aria-description={runReason || runHint} aria-disabled={!!runReason}
-            title={runReason || runHint || runLabel} onClick={()=>{if(!runReason)void runEditorFile(doc.uid);}}>
-            {build ? <Hammer size={14} aria-hidden="true"/> : <Play size={14} fill="currentColor" aria-hidden="true"/>}
-          </button>}
+          {capability?.supported && <EditorRunControl key={doc.uid} capability={capability} busy={saving || terminalBusy}
+            dirty={doc.text !== doc.saved} run={action=>void runEditorFile(doc.uid, action)}/>}
           {!mode && <button type="button" title={t(side ? "Salvar editor lateral" : "Salvar")}
             aria-label={t(side ? "Salvar editor lateral" : "Salvar arquivo")}
             disabled={saving} onClick={run(async()=>{await save(doc.uid);})}><Save size={14}/></button>}
@@ -2685,8 +2682,8 @@ export function App() {
               onOpenNewWindow={window.pywebview?.api.new_terminal_window
                 ? (profile: string, folderId: string | null) => run(async () => { await result(bridge().new_terminal_window!(profile, folderId)); })()
                 : undefined}
-              onRunActiveFile={focused && !saving && runnable(focused) ? ()=>void runEditorFile(focused.uid) : undefined}
-              activeFileAction={focused ? runCapability(runCaps, focused)?.action : undefined}
+              onRunActiveFile={focused && !saving && !focused.hexView && !focused.readonlyMode && focused.saved===focused.text && focusedAction?.available ? ()=>void runEditorFile(focused.uid) : undefined}
+              activeFileAction={focusedAction?.id}
               getSelectedText={() => focused && !focused.hexView && !focused.readonlyMode
                 ? codeEditor(focused.uid)?.selectedText() || ""
                 : ""}

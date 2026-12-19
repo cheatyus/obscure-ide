@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { result, type RunCapability, type Tab } from "./bridge";
+import { result, type FileActionCapability, type RunAction, type RunCapability, type Tab } from "./bridge";
 
 type Targets = Array<[id: string, name: string, workspace: string | null]>;
 type Capabilities = Map<string, RunCapability>;
@@ -10,6 +10,24 @@ const fileKey = (id: string, name: string, workspace: string | null) =>
 
 export function runCapability(caps: Capabilities, file: FileTarget) {
   return file.id ? caps.get(fileKey(file.id, file.name, file.workspace?.id ?? null)) : undefined;
+}
+
+const actionsInOrder: readonly RunAction[] = ["run", "build", "release", "debug"];
+
+export function fileActions(capability?: RunCapability): readonly FileActionCapability[] {
+  if (!capability?.supported) return [];
+  const explicit = capability.actions;
+  if (explicit) return actionsInOrder.flatMap(id => {
+    const action = explicit.find(item => item.id === id);
+    return action ? [action] : [];
+  });
+  const { available, reason, tool, target } = capability;
+  return [{ id: capability.action ?? "run", available, reason, tool, target }];
+}
+
+export function defaultFileAction(capability?: RunCapability) {
+  const actions = fileActions(capability);
+  return actions.find(action => action.id === (capability?.action ?? "run")) ?? actions[0];
 }
 
 /** Only request capabilities for the visible text documents. Never send editor text, paths, or settings. */
@@ -27,7 +45,7 @@ export function useRunCapabilities(ready: boolean, files: readonly (Tab | undefi
   useEffect(() => {
     const api = window.pywebview?.api;
     const query = api?.session_run_capability;
-    if (!ready || !api?.session_run_file) return;
+    if (!ready || (!api?.session_run_file && !api?.session_file_action)) return;
     let live = true;
     const requested: Targets = JSON.parse(key);
     if (!requested.length) {

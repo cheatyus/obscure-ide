@@ -1,6 +1,6 @@
 import { useI18n } from "./i18n";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { bridge, result } from "./bridge";
+import { bridge, result, type RunAction } from "./bridge";
 
 export type LocalProfile = {
   id: string;
@@ -223,12 +223,14 @@ export function useWorkbenchSessions(open: boolean, ready: boolean) {
     const session = await result(api.session_debug_start(id));
     return session ? add(session) : null;
   });
-  const runFile = useCallback((file: string, onError?: (message: string) => void) => perform("run-file", "terminal", async () => {
-    const api = bridge();
-    if (!api.session_run_file) throw Error(t("Execução de arquivo indisponível."));
-    const session = await result(api.session_run_file(null, file));
-    return session ? add(session) : null;
-  }, onError), [perform, add, t]);
+  const runFile = useCallback((file: string, onError?: (message: string) => void, action?: RunAction) =>
+    perform("run-file", action === "debug" ? "debug" : "terminal", async () => {
+      const api = bridge();
+      const request = action ? api.session_file_action?.(action, file) : api.session_run_file?.(null, file);
+      if (!request) throw Error(t("Execução de arquivo indisponível."));
+      const session = await result(request);
+      return session ? add(session) : null;
+    }, onError), [perform, add, t]);
   const runSelected = (id: string, text: string) => perform("run-selected", "terminal", async () => {
     const api = bridge();
     if (!api.session_run_selected) throw Error(t("Execução de seleção indisponível."));

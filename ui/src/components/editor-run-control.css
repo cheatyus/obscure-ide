@@ -1,0 +1,19 @@
+.editor-run-control { display:inline-flex; flex:none; align-items:center; }
+.crumb .editor-run-control .editor-run-file { color:var(--text); }
+.crumb .editor-run-control .editor-run-file[aria-disabled="true"] {
+  color:var(--muted); opacity:.65; cursor:default;
+}
+.crumb .editor-run-control .editor-run-options { inline-size:20px; }
+.crumb .editor-run-control:has(.editor-run-options) .editor-run-file {
+  border-start-end-radius:0; border-end-end-radius:0;
+}
+.crumb .editor-run-control .editor-run-options {
+  border-start-start-radius:0; border-end-start-radius:0;
+}
+.crumb .editor-run-control .editor-run-options[aria-expanded="true"] {
+  color:var(--menu-focus-text,var(--text));
+  background:var(--menu-focus,var(--hover));
+}
+.crumb .editor-run-control > button:focus-visible {
+  outline:1px solid var(--theme-focus,var(--accent)); outline-offset:-2px;
+}

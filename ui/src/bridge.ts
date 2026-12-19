@@ -87,8 +87,9 @@ export interface TimelineEvent {
   detail?: string;
   at: string;
 }
-export type RunAction = "run" | "build";
-export type RunCapability = { supported: boolean; available: boolean; reason?: string; action?: RunAction; tool?: string; target?: string };
+export type RunAction = "run" | "build" | "release" | "debug";
+export type FileActionCapability = { id: RunAction; available: boolean; reason?: string; tool?: string; target?: string };
+export type RunCapability = { supported: boolean; available: boolean; reason?: string; action?: RunAction; tool?: string; target?: string; actions?: readonly FileActionCapability[] };
 export type Reply<T> = { ok: boolean; data?: T; error?: string };
 export interface Api {
   choose_folder(): Promise<Reply<Folder | null>>;
@@ -106,6 +107,7 @@ export interface Api {
     folder_id: string | null,
   ): Promise<Reply<LocalSession>>;
   session_run_capability?(file_id: string): Promise<Reply<RunCapability>>;
+  session_file_action?(action: RunAction, file_id: string): Promise<Reply<LocalSession | null>>;
   session_run_file?(profile: string | null, file_id: string): Promise<Reply<LocalSession | null>>;
   session_run_selected?(id: string, text: string): Promise<Reply<{ written: number } | null>>;
   session_list_tasks?(folder_id: string): Promise<Reply<Array<{ id: string; label: string }>>>;
