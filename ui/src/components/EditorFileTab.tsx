@@ -14,13 +14,14 @@ type Props = {
   close: (id: string) => void;
   drag?: EditorTabDrag;
   insert?: "before"|"after";
+  carrying?:boolean;
 };
 
 /** Keep tab repainting independent of cursor, terminal output and sibling tabs. */
-export const EditorFileTab = memo(function EditorFileTab({ id, name, selected, dirty, activate, close, drag, insert }: Props) {
+export const EditorFileTab = memo(function EditorFileTab({ id, name, selected, dirty, activate, close, drag, insert, carrying }: Props) {
   const { t: tr } = useI18n();
   const type = tr(fileStyle(name).type);
-  return <div data-editor-tab={id} data-tab-insert={insert} className={"tab" + (selected ? " selected" : "") + (dirty ? " tab-dirty" : "")}>
+  return <div data-editor-tab={id} data-tab-insert={insert} data-tab-carrying={carrying || undefined} className={"tab" + (selected ? " selected" : "") + (dirty ? " tab-dirty" : "")}>
     <button type="button" role="tab" aria-selected={selected} draggable={false}
       data-group-tab-draggable={drag ? true : undefined} {...drag?.(id)}
       aria-keyshortcuts={drag ? "Alt+Shift+ArrowLeft Alt+Shift+ArrowRight" : undefined}

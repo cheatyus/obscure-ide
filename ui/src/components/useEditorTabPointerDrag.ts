@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type ComponentProps } from "react";
-import type { DropEdge, GroupId } from "../editor-layout-tree";
+import { MAX_EDITOR_GROUPS, type DropEdge, type GroupId } from "../editor-layout-tree";
 import { editorTabAutoScroll, editorTabInsertion } from "./editor-tab-reorder";
+import { createEditorDragTrace } from "./EditorDragCue";
 
 type Handle = Pick<ComponentProps<"button">, "onPointerDown" | "onPointerMove" | "onPointerUp" |
   "onPointerCancel" | "onLostPointerCapture" | "onKeyDown" | "onClickCapture">;
@@ -23,22 +24,26 @@ export function useEditorTabPointerDrag(enabled:boolean, move:(source:EditorDrag
   const onMove = useRef(move);
   onMove.current = move;
   const [drop,setDrop] = useState<EditorDrop|null>(null);
+  const [carried,setCarried]=useState<EditorDragSource|null>(null);
+  const [trace]=useState(createEditorDragTrace);
   const edgeFrame=useRef<number|null>(null);
   const updatePreview=useCallback((drag:Gesture)=>{
     const next=destination(drag,drag.lastX,drag.lastY);
     setDrop(prev=>prev?.target===next?.target && prev?.zone===next?.zone &&
       prev?.insert?.index===next?.insert?.index && prev?.insert?.markerUid===next?.insert?.markerUid &&
+      prev?.insert?.unchanged===next?.insert?.unchanged &&
       prev?.insert?.after===next?.insert?.after ? prev : next);
-  },[]);
-  const checkEdge=useCallback(function tick(){
+    trace.move({x:drag.lastX,y:drag.lastY});
+  },[trace]);
+  const drawFrame=useCallback(function tick(){
     edgeFrame.current=null;
     const drag=pending.current;
-    if(!drag?.active || drag.source.kind!=="tab")return;
-    const group=locateGroup(drag,drag.lastX,drag.lastY);
-    const next=group && editorTabAutoScroll(group,drag.lastX,drag.lastY);
-    if(next){
-      next.strip.scrollLeft+=next.delta;
-      updatePreview(drag);
+    if(!drag?.active)return;
+    const group=drag.source.kind==="tab" ? locateGroup(drag,drag.lastX,drag.lastY) : null;
+    const scroll=group && editorTabAutoScroll(group,drag.lastX,drag.lastY);
+    updatePreview(drag);
+    if(scroll){
+      scroll.strip.scrollLeft+=scroll.delta;
       edgeFrame.current=requestAnimationFrame(tick);
     }
   },[updatePreview]);
@@ -50,8 +55,10 @@ export function useEditorTabPointerDrag(enabled:boolean, move:(source:EditorDrag
     if(edgeFrame.current!==null)cancelAnimationFrame(edgeFrame.current);
     edgeFrame.current=null;
     setDrop(null);
+    setCarried(null);
+    trace.move(null);
     if (drag.button.hasPointerCapture(drag.pointerId)) drag.button.releasePointerCapture(drag.pointerId);
-  },[]);
+  },[trace]);
   useEffect(()=>{if(!enabled)clear();},[enabled,clear]);
   useEffect(()=>()=>{if(edgeFrame.current!==null)cancelAnimationFrame(edgeFrame.current);},[]);
 
@@ -77,14 +84,15 @@ export function useEditorTabPointerDrag(enabled:boolean, move:(source:EditorDrag
       const drag=pending.current;
       if(!drag || drag.pointerId!==event.pointerId || drag.button!==event.currentTarget) return;
       if(event.pointerType==="mouse" && !(event.buttons&1)) {clear(event.pointerId);return;}
-      if(!drag.active && Math.hypot(event.clientX-drag.x,event.clientY-drag.y)<threshold) return;
-      drag.active=true;
+      if(!drag.active) {
+        if(Math.hypot(event.clientX-drag.x,event.clientY-drag.y)<threshold)return;
+        drag.active=true;
+        setCarried(drag.source);
+      }
       suppressClick.current=drag.button;
       event.preventDefault();
       drag.lastX=event.clientX;drag.lastY=event.clientY;
-      updatePreview(drag);
-      if(drag.source.kind==="tab" && edgeFrame.current===null)
-        edgeFrame.current=requestAnimationFrame(checkEdge);
+      if(edgeFrame.current===null)edgeFrame.current=requestAnimationFrame(drawFrame);
     },
     onPointerUp(event) {
       const drag=pending.current;
@@ -122,9 +130,9 @@ export function useEditorTabPointerDrag(enabled:boolean, move:(source:EditorDrag
         event.preventDefault();event.stopPropagation();
       }
     },
-  }),[clear,checkEdge,updatePreview]);
+  }),[clear,drawFrame]);
   const dragTab=useCallback<EditorTabDrag>(id=>bind({kind:"tab",id}),[bind]);
-  return {drop,dragTab:enabled?dragTab:undefined,dragGroup:(id:GroupId)=>bind({kind:"group",id})};
+  return {drop,carried,trace,dragTab:enabled?dragTab:undefined,dragGroup:(id:GroupId)=>bind({kind:"group",id})};
 }
 function locateGroup(drag:Gesture,x:number,y:number){
   if(!drag.button.isConnected || !drag.layout.isConnected)return null;
@@ -143,8 +151,15 @@ function destination(drag:Gesture,x:number,y:number):EditorDrop|null {
     const insert=editorTabInsertion(group,x,y,drag.source.id);
     if(insert)return {target:id,zone:"center",insert};
   }
-  const d=Math.min(fx,1-fx,fy,1-fy);
-  const zone=d>.22 ? "center" : d===fx ? "left" : d===1-fx ? "right" : d===fy ? "top" : "bottom";
+  // Match Code OSS distinction between insertion and docking: tabs split
+  // within the outer tenth; whole groups have a wider side band (default
+  // split-to-the-right orientation), while the middle joins the destination.
+  // Within the edge area choose a horizontal neighbor first in the outer
+  // thirds, so the corner preview is stable when crossing diagonally.
+  const lateralBand=drag.source.kind==="group" ? .3 : .1;
+  const inMiddle=fx>lateralBand && fx<1-lateralBand && fy>.1 && fy<.9;
+  const zone:EditorDropZone=inMiddle?"center":fx<1/3?"left":fx>2/3?"right":fy<.5?"top":"bottom";
   if(group===drag.sourceGroup && (zone==="center" || drag.source.kind==="group"))return null;
+  if(drag.source.kind==="tab" && zone!=="center" && drag.targets.size>=MAX_EDITOR_GROUPS)return null;
   return {target:id,zone};
 }

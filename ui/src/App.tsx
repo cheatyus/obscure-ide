@@ -85,6 +85,7 @@ import {
 } from "./navigation";
 import { FileGlyph } from "./components/FileIcon";
 import { EditorGroupTabStrip } from "./components/EditorGroupTabStrip";
+import { EditorDragCue } from "./components/EditorDragCue";
 import { useEditorTabPointerDrag, type EditorDragSource, type EditorDrop } from "./components/useEditorTabPointerDrag";
 import { EditorGrid } from "./components/EditorGrid";
 import { addGroupTab, closeGroup as closeGridGroup, createEditorGrid, focusGroup, joinGroups,
@@ -402,7 +403,7 @@ export function App() {
       },
     };
   }
-  const {drop,dragTab,dragGroup}=useEditorTabPointerDrag(!comparison && !terminalExpanded,applyEditorDrop);
+  const {drop,carried,trace,dragTab,dragGroup}=useEditorTabPointerDrag(!comparison && !terminalExpanded,applyEditorDrop);
   const panelDrag = usePanelDockDrop(panelOpen && !terminalInEditor && prefs.ready, (position) => {
     if (!prefs.ready) return;
     if (position !== layout.panelPosition)
@@ -2216,6 +2217,20 @@ export function App() {
     return <button type="button" title={name} aria-label={name} className="add-tab"
       onClick={()=>addGroupFile(seat)}><Plus size={15} aria-hidden="true"/></button>;
   }
+  function groupDragName(seat:GroupId) {
+    return t("Grupo de editores {number}",{number:groupIds.indexOf(seat)+1});
+  }
+  const carriedDocument=carried?.kind==="tab" ? documents.get(carried.id) : undefined;
+  const carriedEditorLabel=carriedDocument?.name || (carried?.kind==="group"
+    ? [groupDragName(carried.id),currentIn(carried.id)?.name].filter(Boolean).join(" · ") : "");
+  const groupDropDirection=drop?.zone==="left"?"Dividir à esquerda":drop?.zone==="right"?"Dividir à direita":
+    drop?.zone==="top"?"Dividir acima":"Dividir abaixo";
+  const dropDestination=drop ? groupDragName(drop.target) : "";
+  const insertionName=drop?.insert?.markerUid ? documents.get(drop.insert.markerUid)?.name : undefined;
+  const dropCaption=!drop ? t("Solte em uma aba ou grupo") : drop.insert?.unchanged ? t("Sem mudar a ordem") :
+    drop.insert && insertionName ? t(drop.insert.after?"Depois de {name}":"Antes de {name}",{name:insertionName}) :
+    drop.zone==="center" ? t(carried?.kind==="group"?"Mesclar com {group}":"Mover para {group}",{group:dropDestination}) :
+    t(groupDropDirection)+" · "+dropDestination;
   function renderEditorGroup(seat:GroupId) {
     const side=seat!==primarySeat, doc=currentIn(seat), index=groupIds.indexOf(seat);
     const folder=groups.focus===seat ? folderLocation : null;
@@ -2242,12 +2257,14 @@ export function App() {
       data-editor-group={seat} data-active-group={groups.focus===seat || undefined}
       data-group-drop={drop?.target===seat || undefined}
       data-group-drop-zone={drop?.target===seat ? (drop.insert ? "insert" : drop.zone) : undefined}
+      data-group-carrying={carried?.kind==="group" && carried.id===seat || undefined}
+      data-tab-insert-empty={drop?.target===seat && !!drop.insert && !drop.insert.markerUid && !drop.insert.unchanged || undefined}
       onFocusCapture={()=>changeGrid(state=>focusGroup(state,seat))}>
       {(tabs.length>0 || groupIds.length>1 || terminalInEditor) &&
         <EditorGroupTabStrip tabs={listedIn(seat)} active={doc?.uid || ""}
           label={t(side ? "Abas do grupo lateral" : terminalInEditor ? "Editores abertos" : "Arquivos abertos")}
           activate={activateFileTab} close={closeFileTab} trailing={side ? undefined : terminalTab()}
-          tools={groupTools} drag={dragTab}
+          tools={groupTools} drag={dragTab} carrying={carried?.kind==="tab" ? carried.id : undefined}
           insertion={drop?.target===seat && drop.insert?.markerUid && !drop.insert.unchanged
             ? {uid:drop.insert.markerUid,side:drop.insert.after?"after":"before"} : undefined}/>}
       {(doc || folder) && <div className="crumb">
@@ -2277,6 +2294,12 @@ export function App() {
       </div> : groupIds.length>1 ? <div className="editor-group-empty"><span>{t("Grupo vazio")}</span>
         <button type="button" className="secondary sm" onClick={()=>addGroupFile(seat)}>{t("Novo arquivo")}</button>
       </div> : <Welcome folder={run(openFolder)} file={run(openFiles)} newFile={newFile} commands={showPalette}/>}
+      {drop?.target===seat && !drop.insert && <div className="editor-dock-cue" key={drop.zone}
+        data-editor-dock-cue={drop.zone} aria-hidden="true">
+        <span>{drop.zone==="center" ? <ArrowLeftRight size={14}/> : drop.zone==="top" || drop.zone==="bottom"
+          ? <Rows2 size={14}/> : <Columns2 size={14}/>}
+          {t(drop.zone==="center" ? (carried?.kind==="group" ? "Mesclar grupos" : "Mover aba") : groupDropDirection)}</span>
+      </div>}
     </section>;
   }
   const confirmTab = tabs.find((t) => t.uid === confirm),
@@ -2893,6 +2916,9 @@ export function App() {
         ...(!panelOpen || terminalInEditor ? ["panel" as const] : []),
       ]}/>
       <ToolDestinationMenu tools={tools}/>
+      <EditorDragCue trace={trace} label={carriedEditorLabel} detail={dropCaption}
+        icon={carriedDocument ? <FileGlyph name={carriedDocument.name} size={16}/> : <Columns2 size={16}/>}
+        allowed={!!drop && !drop.insert?.unchanged}/>
       <footer className="statusbar" hidden={!layout.statusBarVisible}>
         <span className="status-logo">
           <SquareTerminal size={13} />

@@ -1,22 +1,46 @@
-/* The active underline and dirty dot keep their own tab styles. */
+/* Standstill geometry: all feedback is painted inside existing tab boxes. */
+.tabs > [data-tab-carrying] {
+  box-shadow:inset 0 0 0 1px var(--theme-focus,var(--accent));
+}
+.tabs > [data-tab-carrying] > button {
+  opacity:.54;
+  transition:opacity 90ms ease-out;
+}
 .tabs > [data-editor-tab][data-tab-insert] {
-  position: relative;
+  position:relative;
+  background:color-mix(in srgb,var(--theme-focus,var(--accent)) 18%,var(--tab));
+  box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--theme-focus,var(--accent)) 64%,transparent);
+}
+.tabs > [data-editor-tab][data-tab-insert]::after,
+.tabs > [data-editor-tab][data-tab-insert]::before {
+  content:"";
+  position:absolute;
+  z-index:4;
+  background:var(--theme-focus,var(--accent,Highlight));
+  pointer-events:none;
 }
 .tabs > [data-editor-tab][data-tab-insert]::after {
-  content: "";
-  position: absolute;
-  z-index: 4;
-  inset-block: 3px;
-  inline-size: 2px;
-  border-radius: 1px;
-  background: var(--theme-focus, var(--accent, Highlight));
-  pointer-events: none;
+  inset-block:3px;
+  inline-size:3px;
+  border-radius:1px;
 }
-.tabs > [data-tab-insert="before"]::after { inset-inline-start: 1px; }
-.tabs > [data-tab-insert="after"]::after { inset-inline-end: 1px; }
-@media (forced-colors: active) {
-  .tabs > [data-editor-tab][data-tab-insert]::after {
-    background: Highlight;
-    forced-color-adjust: none;
+.tabs > [data-editor-tab][data-tab-insert]::before {
+  inset-block-start:3px;
+  inline-size:8px; block-size:7px;
+  clip-path:polygon(0 0,100% 0,50% 100%);
+}
+.tabs > [data-tab-insert="before"]::after { inset-inline-start:3px; }
+.tabs > [data-tab-insert="after"]::after { inset-inline-end:3px; }
+.tabs > [data-tab-insert="before"]::before { inset-inline-start:1px; }
+.tabs > [data-tab-insert="after"]::before { inset-inline-end:1px; }
+@media (prefers-reduced-motion:reduce) {
+  .tabs > [data-tab-carrying] > button { transition:none; }
+}
+@media (forced-colors:active) {
+  .tabs > [data-editor-tab][data-tab-insert] { outline:1px solid Highlight; outline-offset:-2px; }
+  .tabs > [data-editor-tab][data-tab-insert]::after,
+  .tabs > [data-editor-tab][data-tab-insert]::before {
+    background:Highlight;
+    forced-color-adjust:none;
   }
 }

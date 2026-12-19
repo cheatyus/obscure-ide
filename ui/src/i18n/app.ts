@@ -1,5 +1,13 @@
 // Product-owned editor/workbench text; EN, FR, IT, RU.
 export const appLabels = {
+  "Mesclar grupos":["Merge groups","Fusionner les groupes","Unisci i gruppi","Объединить группы"],
+  "Mover aba":["Move tab","Déplacer l’onglet","Sposta scheda","Переместить вкладку"],
+  "Solte em uma aba ou grupo":["Drop on a tab or group","Déposer sur un onglet ou un groupe","Rilascia su una scheda o un gruppo","Перетащите на вкладку или группу"],
+  "Sem mudar a ordem":["Order unchanged","Ordre inchangé","Ordine invariato","Порядок не меняется"],
+  "Antes de {name}":["Before {name}","Avant {name}","Prima di {name}","Перед {name}"],
+  "Depois de {name}":["After {name}","Après {name}","Dopo {name}","После {name}"],
+  "Mesclar com {group}":["Merge with {group}","Fusionner avec {group}","Unisci con {group}","Объединить с {group}"],
+  "Mover para {group}":["Move to {group}","Déplacer vers {group}","Sposta in {group}","Переместить в {group}"],
   "Dividir à esquerda":["Split left","Diviser à gauche","Dividi a sinistra","Разделить влево"],
   "Dividir acima":["Split up","Diviser vers le haut","Dividi in alto","Разделить вверх"],
   "Grupo de editores {number}":["Editor group {number}","Groupe d’éditeurs {number}","Gruppo editor {number}","Группа редакторов {number}"],
