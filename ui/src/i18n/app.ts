@@ -84,6 +84,8 @@ export const appLabels = {
   "Exportar": ["Export", "Exporter", "Esporta", "Экспортировать"],
   "Extensão exportada.": ["Extension exported.", "Extension exportée.", "Estensione esportata.", "Расширение экспортировано."],
   "Extensão importada: {name}": ["Extension imported: {name}", "Extension importée : {name}", "Estensione importata: {name}", "Расширение импортировано: {name}"],
+  "Saída da execução": ["Run Output", "Sortie de l’exécution", "Output dell’esecuzione", "Вывод выполнения"],
+  "Fechar aba da execução": ["Close Run Output Tab", "Fermer la sortie de l’exécution", "Chiudi output dell’esecuzione", "Закрыть вкладку вывода выполнения"],
   "Fechar aba Terminal": ["Close Terminal Tab", "Fermer l’onglet Terminal", "Chiudi scheda Terminale", "Закрыть вкладку терминала"],
   "Fechar aba sem encerrar a sessão": ["Close tab without stopping the session", "Fermer l’onglet sans arrêter la session", "Chiudi la scheda senza interrompere la sessione", "Закрыть вкладку, не завершая сеанс"],
   "Fechar aviso": ["Dismiss notification", "Fermer la notification", "Chiudi notifica", "Закрыть уведомление"],

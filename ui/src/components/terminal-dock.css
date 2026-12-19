@@ -14,3 +14,26 @@
 }
 .editor-workspace > [data-terminal-slot="editor"]:not([hidden]) { flex: 1 1 0; }
 .stage .terminal-filetab .lucide { flex: none; color: var(--accent); }
+
+
+.editor-workspace[data-run-editor-output] > :is(.editor-split,.compare-panel) { display: none; }
+.editor-workspace > [data-terminal-slot="editor-output"]:not([hidden]) { flex: 1 1 0; }
+.editor-run-console {
+  --wb-error: var(--theme-error);
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  background: var(--editor);
+}
+.editor-run-console-head {
+  padding-inline: 12px;
+  gap: 7px;
+  border-bottom: 1px solid var(--line);
+}
+.editor-run-console-head strong {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

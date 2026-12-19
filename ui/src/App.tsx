@@ -76,6 +76,7 @@ import {
 import { LayoutDivider, type LayoutResize } from "./components/LayoutDivider";
 import { fitWorkbenchShell, previewWorkbenchPanel, type LayoutDimension } from "./components/workbench-fit";
 import { panelAdjacentEditor, projectedMinimapLane, useEditorMinimapLane, type HorizontalPanelPosition } from "./components/editor-minimap-lane";
+import type { PanelPosition } from "./workbench-layout";
 import { PanelDockDrop, usePanelDockDrop } from "./components/PanelDockDrop";
 import { WindowControls } from "./components/WindowControls";
 import {
@@ -243,6 +244,12 @@ export function App() {
   const [terminalSolo,setTerminalSolo] = useState(false);
   const [terminalInEditor, setTerminalInEditor] = useState(false);
   const [terminalEditorActive, setTerminalEditorActive] = useState(false);
+  const [editorRunOutput, setEditorRunOutput] = useState<{id:string; active:boolean; inset:number; position:PanelPosition} | null>(null);
+  const editorOutputHost = useRef<HTMLDivElement>(null);
+  const dismissEditorRunOutput = useCallback((id:string) => {
+    setEditorRunOutput(current=>current?.id===id ? null : current);
+  }, []);
+  const editorRunVisible = editorRunOutput?.active === true;
   const [startupPanelOpen, setStartupPanelOpen] = useState(false);
   const [terminalBusy, setTerminalBusy] = useState(false);
   const fileRunRef = useRef<FileRunHandle>(null);
@@ -261,7 +268,7 @@ export function App() {
   const layout = prefs.settings.layout;
   const horizontalPreferred = layout.panelPosition === "bottom" || layout.panelPosition === "top";
   const panelCanMaximize = !horizontalPreferred || layout.panelAlignment === "center";
-  const terminalExpanded = terminalInEditor ? terminalEditorVisible : panelOpen && panelCanMaximize && dockMaximized;
+  const terminalExpanded = !editorRunVisible && (terminalInEditor ? terminalEditorVisible : panelOpen && panelCanMaximize && dockMaximized);
   useEffect(()=>{ if (!panelCanMaximize) setDockMaximized(false); },[panelCanMaximize]);
   useEffect(()=>setTerminalSolo(false),[prefs.activeProfile]);
   useEffect(() => {
@@ -483,13 +490,15 @@ export function App() {
   const adjacentBottom = panelAdjacentEditor(groups.root, "bottom", 0);
   const topPanel = fitted.panelPosition === "top";
   const adjacentTop = topPanel ? panelAdjacentEditor(groups.root, "top", 0) : adjacentBottom;
-  const codeVisible = !terminalExpanded;
+  const codeVisible = !terminalExpanded && !editorRunVisible;
   const liveBottomLane = useEditorMinimapLane(editorWorkspace, adjacentBottom.group,
     codeVisible ? minimapIdentity(adjacentBottom.group, adjacentBottom.treePath) : undefined);
   const liveTopLane = useEditorMinimapLane(editorWorkspace, adjacentTop.group,
     codeVisible && topPanel ? minimapIdentity(adjacentTop.group, adjacentTop.treePath) : undefined);
-  const dockInset = !widePanel && codeVisible && layout.panelAlignment==="center" &&
-    (fitted.panelPosition==="bottom" || topPanel) ? (topPanel ? liveTopLane : liveBottomLane) : 0;
+  const dockInset = !widePanel && layout.panelAlignment==="center" && (fitted.panelPosition==="bottom" || topPanel)
+    ? (editorRunVisible && editorRunOutput.position===fitted.panelPosition ? editorRunOutput.inset
+      : codeVisible ? (topPanel ? liveTopLane : liveBottomLane) : 0)
+    : 0;
   function projectedLane(width: number, position: HorizontalPanelPosition) {
     const edge = panelAdjacentEditor(groups.root, position, width);
     return minimapIdentity(edge.group) ? projectedMinimapLane(edge.width) : 0;
@@ -1632,11 +1641,13 @@ export function App() {
   function returnToEditor() {
     setTerminalEditorActive(false);
     setDockMaximized(false);
+    setEditorRunOutput(current=>current?.active ? {...current,active:false} : current);
   }
   function setLowerOpen(open: boolean) {
     if (!open) {
       setStartupPanelOpen(false);
-      returnToEditor();
+      setTerminalEditorActive(false);
+      setDockMaximized(false);
     }
     if (prefs.settings.panel !== open && prefs.ready) {
       try { void prefs.update({ panel: open }); } catch (error) { message(error); }
@@ -1653,6 +1664,7 @@ export function App() {
   function chooseBottom(tab: ToolViewId) {
     if (tab !== "terminal") setTerminalSolo(false);
     if (tab === "terminal" && terminalInEditor) {
+      setEditorRunOutput(current=>current?.active ? {...current,active:false} : current);
       setTerminalEditorActive(true);
       if (!panelOpen) setLowerOpen(true);
       return;
@@ -1671,7 +1683,7 @@ export function App() {
     }
   };
   const focusedAction = defaultFileAction(focused ? runCapability(runCaps, focused) : undefined);
-  async function runEditorFile(uid: string, actionId?: RunAction) {
+  async function runEditorFile(uid: string, actionId?: RunAction, fromTerminal = false) {
     const tab = docs.current.find(item => item.uid === uid);
     if (!ready || saving || terminalBusy || !tab?.id || tab.readonlyMode || tab.hexView || tab.saved !== tab.text) return;
     const capability = runCapability(runCaps, tab);
@@ -1680,8 +1692,12 @@ export function App() {
     // This host resolves the exact mode, revalidates the opaque file and confirms it.
     // A legacy host only receives its original implicit single action, never another mode.
     if (!capability?.actions && action.id !== defaultFileAction(capability)?.id) return;
-    const view = await fileRunRef.current?.run(tab.id, notify, capability?.actions ? action.id : undefined);
-    if (view) revealRunOutput.current(view);
+    const output = await fileRunRef.current?.run(tab.id, notify, capability?.actions ? action.id : undefined,
+      action.id==="run" && !fromTerminal ? "editor" : undefined);
+    if (output?.view==="editor") {
+      setTerminalEditorActive(false);
+      setEditorRunOutput({id:output.id,active:true,inset:dockInset,position:fitted.panelPosition});
+    } else if (output) revealRunOutput.current(output.view);
   }
   async function runGameProject(target: Tab, choice: GameConfiguration, error: (message: string) => void) {
     const tab = docs.current.find(item => item.uid === target.uid);
@@ -1779,6 +1795,7 @@ export function App() {
   function toggleTerminalPlacement() {
     if (terminalInEditor) { dockTerminalBelowEditor(); return; }
     const inEditor = true;
+    setEditorRunOutput(current=>current?.active ? {...current,active:false} : current);
     setTerminalInEditor(inEditor);
     setTerminalEditorActive(inEditor);
     setDockMaximized(false);
@@ -2322,7 +2339,7 @@ export function App() {
         gallery
       )
         return;
-      if (element?.closest(".workbench-bottom,[data-tool-content=terminal],[data-menu-kind=terminal]")) {
+      if (element?.closest(".workbench-bottom,[data-tool-content=terminal],[data-editor-run-console],[data-menu-kind=terminal]")) {
         if (matchCommand(e, prefs.bindings) === "panel") {
           e.preventDefault();
           e.stopPropagation();
@@ -2460,8 +2477,8 @@ export function App() {
   }, []);
   const closeFileTab = useCallback((uid: string) => tabHandlers.current.requestClose(uid), []);
   function terminalTab() {
-    if(!terminalInEditor) return undefined;
-    return <div className={"tab terminal-filetab" + (terminalEditorVisible ? " selected" : "")}>
+    if(!terminalInEditor && !editorRunOutput) return undefined;
+    return <>{terminalInEditor && <div className={"tab terminal-filetab" + (terminalEditorVisible ? " selected" : "")}>
       <button type="button" role="tab" aria-label={t("Terminal no editor")} title={t("Terminal no editor")}
         aria-selected={terminalEditorVisible} data-tool-drag="terminal"
         {...tools.grip({view:"terminal"},()=>chooseBottom("terminal"))}>
@@ -2471,7 +2488,20 @@ export function App() {
         title={t("Fechar aba sem encerrar a sessão")} onClick={() => { setTerminalInEditor(false); setLowerOpen(false); }}>
         <X size={14} strokeWidth={2.4} aria-hidden="true"/>
       </button>
-    </div>;
+    </div>}
+    {editorRunOutput && <div className={"tab terminal-filetab" + (editorRunVisible ? " selected" : "")}>
+      <button type="button" role="tab" aria-label={t("Saída da execução")} title={t("Saída da execução")}
+        aria-selected={editorRunVisible} data-run-output-tab="" onClick={() => {
+          setTerminalEditorActive(false);
+          setEditorRunOutput(current=>current ? {...current,active:true} : current);
+        }}>
+        <SquareTerminal size={14} aria-hidden="true" /><span className="tab-label">{t("Saída da execução")}</span>
+      </button>
+      <button type="button" className="tab-x" aria-label={t("Fechar aba da execução")}
+        title={t("Fechar aba sem encerrar a sessão")} onClick={() => dismissEditorRunOutput(editorRunOutput.id)}>
+        <X size={14} strokeWidth={2.4} aria-hidden="true"/>
+      </button>
+    </div>}</>;
   }
   function groupDragName(seat:GroupId) {
     return t("Grupo de editores {number}",{number:groupIds.indexOf(seat)+1});
@@ -2584,10 +2614,10 @@ export function App() {
       data-tab-insert-empty={drop?.target===seat && !!drop.insert && !drop.insert.markerUid && !drop.insert.unchanged || undefined}
       tabIndex={!doc && split ? -1 : undefined}
       onFocusCapture={()=>changeGrid(state=>focusGroup(state,seat))}>
-      {(tabs.length>0 || groupIds.length>1 || terminalInEditor) &&
+      {(tabs.length>0 || groupIds.length>1 || terminalInEditor || editorRunOutput) &&
         <EditorGroupTabStrip tabs={listedIn(seat)} active={doc?.uid || ""}
           label={t(side ? "Abas do grupo lateral" : terminalInEditor ? "Editores abertos" : "Arquivos abertos")}
-          activate={activateFileTab} close={closeFileTab} trailing={side ? undefined : terminalTab()}
+          activate={activateFileTab} close={closeFileTab} trailing={side || editorRunVisible ? undefined : terminalTab()}
           tools={groupGrip} drag={dragTab} carrying={carried?.kind==="tab" ? carried.id : undefined}
           insertion={drop?.target===seat && drop.insert?.markerUid && !drop.insert.unchanged
             ? {uid:drop.insert.markerUid,side:drop.insert.after?"after":"before"} : undefined}/>}
@@ -2805,7 +2835,7 @@ export function App() {
           data-terminal-editor={terminalEditorVisible || undefined}
           data-panel-position={fitted.panelPosition}
           data-panel-visible={(panelOpen && !terminalInEditor && !widePanel) || undefined}>
-          <div className="editor-workspace" ref={editorWorkspace}>
+          <div className="editor-workspace" ref={editorWorkspace} data-run-editor-output={editorRunVisible || undefined}>
           {activeProject && !terminalExpanded && <ProjectToolbar options={projectOptions} busy={projectBusy}
             canPlay={canPlayProject} canBuild={canBuildProject} solution={/\.slnx?$/i.test(activeProject.name)}
             playKey={projectPlayKey} buildKey={solutionBuildKey} playRef={projectPlayButton}
@@ -2824,8 +2854,8 @@ export function App() {
                   : undefined}/>;
             })()}
           </ProjectToolbar>}
-          {(comparison || terminalExpanded) && (tabs.length > 0 || terminalInEditor) && (
-            <EditorGroupTabStrip tabs={orderedTabs} active={terminalEditorVisible ? "" : focused?.uid || ""}
+          {(comparison || terminalExpanded || editorRunVisible) && (tabs.length > 0 || terminalInEditor || editorRunOutput) && (
+            <EditorGroupTabStrip tabs={orderedTabs} active={terminalEditorVisible || editorRunVisible ? "" : focused?.uid || ""}
               label={terminalInEditor ? t("Editores abertos") : t("Arquivos abertos")}
               activate={activateFileTab} close={closeFileTab} trailing={terminalTab()}/>
           )}
@@ -2837,6 +2867,7 @@ export function App() {
             </div>
           )}
           <div className="terminal-slot" data-terminal-slot="editor" ref={terminalSlots.editor} hidden={!terminalEditorVisible} />
+          <div className="terminal-slot" data-terminal-slot="editor-output" ref={editorOutputHost} hidden={!editorRunVisible} />
           {(!terminalExpanded || terminalInEditor) &&
             <TerminalBelowTarget tools={tools} inset={codeVisible ? liveBottomLane : futureBelowLane}/>}
           </div>
@@ -2855,6 +2886,9 @@ export function App() {
               fileRunRef={fileRunRef}
               onSessionBusy={setTerminalBusy}
               onPlayStatus={setPlayStatus}
+              editorOutputId={editorRunOutput?.id}
+              editorOutputHost={editorOutputHost}
+              onMissingEditorOutput={dismissEditorRunOutput}
               onTab={chooseBottom}
               open={terminalInEditor ? terminalEditorVisible : panelOpen}
               onToggle={() => setLowerOpen(false)}
@@ -2873,7 +2907,7 @@ export function App() {
                 : undefined}
               onRunActiveFile={activeProject ? (canBuildProject ? ()=>void buildSelectedProject() : undefined) :
                 focused && !saving && !focused.hexView && !focused.readonlyMode && focused.saved===focused.text
-                && focusedAction?.available && !(focusedAction.id==="run" && playStatus) ? ()=>void runEditorFile(focused.uid) : undefined}
+                && focusedAction?.available && !(focusedAction.id==="run" && playStatus) ? ()=>void runEditorFile(focused.uid,undefined,true) : undefined}
               activeFileAction={focusedAction?.id}
               getSelectedText={() => focused && !focused.hexView && !focused.readonlyMode
                 ? codeEditor(focused.uid)?.selectedText() || ""

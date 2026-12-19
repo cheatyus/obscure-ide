@@ -52,6 +52,7 @@ type TerminalSession = LocalSession & {
   clipped: boolean;
   screen?: TerminalScreen;
   ports: LocalPort[];
+  surface?: "editor";
   runSourceId?: string;
   runSourcePath?: {absolute: string; relative: string | null};
   runProblems?: readonly RunProblem[];
@@ -213,7 +214,7 @@ export function useWorkbenchSessions(open: boolean, ready: boolean) {
     }
   }, [emit]);
 
-  const add = useCallback((session: LocalSession, fileId?: string) => {
+  const add = useCallback((session: LocalSession, fileId?: string, surface?: "editor") => {
     const channel = isDebug(session.kind) ? "debug" : "terminal";
     update((xs) => {
       if (xs.some((entry) => entry.id === session.id)) return xs;
@@ -222,7 +223,7 @@ export function useWorkbenchSessions(open: boolean, ready: boolean) {
         problemMatchers.current.delete(row.id);
         return {...row,runProblems:undefined};
       }) : xs;
-      const row = { ...session, runSourceId: fileId, cursor: 0, running: true, draining: false, exitCode: null, logs: [], clipped: false, ports: [] };
+      const row = { ...session, surface, runSourceId: fileId, cursor: 0, running: true, draining: false, exitCode: null, logs: [], clipped: false, ports: [] };
       // Only the matching automatic slot is reused. Never discard a manual
       // shell or another slot, and retain a unique ID for each invocation.
       const next: TerminalSession[] = [];
@@ -268,13 +269,13 @@ export function useWorkbenchSessions(open: boolean, ready: boolean) {
     const session = await result(api.session_debug_start(id));
     return session ? add(session) : null;
   });
-  const runFile = useCallback((file: string, onError?: (message: string) => void, action?: RunAction) =>
+  const runFile = useCallback((file: string, onError?: (message: string) => void, action?: RunAction, surface?: "editor") =>
     perform("run-file", action === "debug" ? "debug" : "terminal", async () => {
       const api = bridge();
       const request = action ? api.session_file_action?.(action, file) : api.session_run_file?.(null, file);
       if (!request) throw Error(t("Execução de arquivo indisponível."));
       const session = await result(request);
-      return session ? add(session, file) : null;
+      return session ? add(session, file, session.kind === "run" ? surface : undefined) : null;
     }, onError), [perform, add, t]);
   const runGame = useCallback((file: string, choice: GameConfiguration, onError: (text: string) => void) =>
     perform("run-game", "terminal", async () => {

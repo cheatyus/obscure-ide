@@ -3,7 +3,8 @@ import type { PanelDockDrag } from "./PanelDockDrop";
 import type { PanelPosition } from "../workbench-layout";
 import { useI18n } from "../i18n";
 import { useEffect, useImperativeHandle, useMemo, useRef, useState } from "react";
-import type { ReactNode, Ref } from "react";
+import type { ReactNode, Ref, RefObject } from "react";
+import { createPortal } from "react-dom";
 import type { GameConfiguration, ProjectRunChoice, RunAction } from "../bridge";
 import {
   Activity, AlertCircle, ArrowDownToLine, ArrowRight, ArrowUpFromLine, Bug,
@@ -23,7 +24,8 @@ import "./bottom-panel.css";
 export type PlayStatus = { id:string; label:string; state:"running" | "draining" };
 export type FileRunHandle = {
   stopPlay: (id:string, onError:(message:string)=>void) => Promise<boolean>;
-  run: (id: string, onError: (message: string) => void, action?: RunAction) => Promise<"terminal" | "debug" | null>;
+  run: (id: string, onError: (message: string) => void, action?: RunAction, surface?: "editor") =>
+    Promise<{ view: "terminal" | "debug" | "editor"; id: string } | null>;
   runGame: (id: string, choice: GameConfiguration, onError: (message: string) => void) => Promise<boolean>;
   launchExecutable: (id: string | null, onError: (message: string) => void) => Promise<boolean>;
   launchProject: (id: string, choice: ProjectRunChoice, onError: (message: string) => void) => Promise<boolean>;
@@ -58,6 +60,9 @@ type Props = {
   sideToolVisible?: boolean;
   fileRunRef: Ref<FileRunHandle>;
   onSessionBusy: (busy: boolean) => void;
+  editorOutputId?: string;
+  editorOutputHost: RefObject<HTMLDivElement | null>;
+  onMissingEditorOutput: (id: string) => void;
   onPlayStatus: (status: PlayStatus | null) => void;
   onToggle: () => void;
   ready?: boolean;
@@ -316,7 +321,7 @@ export function BottomPanel({
   diagnostics, diagnosticsBusy, fileLabel, fileId, onJump, debugFile, position, resize, drag,
   maximized, onToggleMaximized, onOpenTerminalSettings, onRunActiveFile, activeFileAction, getSelectedText,
   workingFolders = [], defaultProfile, onSetDefaultProfile, onOpenInEditor,
-  dockedInEditor, onOpenNewWindow, launchRequest,
+  dockedInEditor, onOpenNewWindow, launchRequest, editorOutputId, editorOutputHost, onMissingEditorOutput,
 }: Props) {
   const { t } = useI18n();
   const fill = maximized || dockedInEditor;
@@ -328,15 +333,16 @@ export function BottomPanel({
   const { runFile, runGame, launchExecutable, launchProject, buildProject, stopRun } = shell;
   useImperativeHandle(fileRunRef, () => ({
     stopPlay: stopRun,
-    async run(id, onError, action) {
-      const session = await runFile(id, onError, action);
+    async run(id, onError, action, surface) {
+      const session = await runFile(id, onError, action, surface);
       if (!session) return null;
       if (session.kind === "debug") {
         setDebugSelected(session.id);
-        return "debug";
+        return { view: "debug", id: session.id };
       }
+      if (surface === "editor" && session.kind === "run") return { view: "editor", id: session.id };
       setTerminalSelected(session.id);
-      return "terminal";
+      return { view: "terminal", id: session.id };
     },
     async runGame(id, choice, onError) {
       const session = await runGame(id, choice, onError);
@@ -363,6 +369,13 @@ export function BottomPanel({
       return true;
     },
   }), [runFile, runGame, launchExecutable, launchProject, buildProject, stopRun]);
+  const editorSession = editorOutputId && shell.sessions.find(row=>row.id===editorOutputId && row.surface==="editor");
+  // A new invocation can replace an older automatic slot. Drop only the
+  // detached tab, not its process or any manual terminal state.
+  useEffect(() => {
+    if (editorOutputId && !editorSession) onMissingEditorOutput(editorOutputId);
+  }, [editorOutputId, editorSession, onMissingEditorOutput]);
+  const terminalSessions = useMemo(() => shell.sessions.filter(session=>session.surface!=="editor"), [shell.sessions]);
   const busy = !!shell.pending;
   useEffect(() => { onSessionBusy(busy); }, [busy, onSessionBusy]);
   const play = shell.sessions.find(row=>row.slot==="run" && (row.running || row.draining));
@@ -406,7 +419,7 @@ export function BottomPanel({
   }, [diagnostics, fileId, shell.sessions]);
   const counters = { problems: problems?.filter(entry=>entry.severity!=="info").length,
     ports:shell.sessions.reduce((n,s)=>n+s.ports.length,0),
-    terminal:shell.sessions.filter(s=>s.kind!=="debug"&&s.running).length };
+    terminal:terminalSessions.filter(s=>s.kind!=="debug"&&s.running).length };
   return <><section aria-label={t(position === "bottom" || dockedInEditor ? "Painel inferior" : "Painel")} className="workbench-bottom" hidden={!open} data-dock={effectiveDock}
     style={fill ? undefined : vertical ? { width: resize.value } : { height: resize.value }}>
     {open && <>
@@ -444,8 +457,18 @@ export function BottomPanel({
       </div>
     </>}
   </section>
+  {editorSession && editorOutputHost.current && createPortal(
+    <section className="editor-run-console" data-editor-run-console="" role="tabpanel" aria-label={t("Saída da execução")}>
+      <header className="wb-toolbar editor-run-console-head">
+        <TerminalIcon size={14} aria-hidden="true" />
+        <strong title={editorSession.label}>{editorSession.label}</strong>
+        <span className="wb-spacer" />
+        <SessionStatus session={editorSession} />
+      </header>
+      <TerminalLog key={editorSession.id} session={editorSession} />
+    </section>, editorOutputHost.current)}
   <ToolSurface view="terminal" tools={tools}>
-    <TerminalPane shell={shell} folderId={folderId} ready={ready}
+    <TerminalPane shell={{...shell,sessions:terminalSessions}} folderId={folderId} ready={ready}
           selected={terminalSelected} select={setTerminalSelected} memory={memory}
           defaultProfile={defaultProfile} onSetDefaultProfile={onSetDefaultProfile} onOpenInEditor={onOpenInEditor}
           onDockBelowEditor={onDockBelowEditor}
