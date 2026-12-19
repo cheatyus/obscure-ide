@@ -9,10 +9,10 @@ from context_menu import served
 
 MOCK = FIXTURE + r"""
 entries.push({id:'script',name:'broken.py',kind:'file'},
-  {id:'native',name:'fixture.cpp',kind:'file'});
+  {id:'native',name:'fixture.vcxproj',kind:'file'});
 docs.script={text:'a = 1\nb = 2\nc = 3\nprint(a+b+c)\n',language:'Python'};
-docs.native={text:'int main() {\n\n\n int unused;\n return 0;\n}',language:'C++'};
-runtime.cpp={label:'C++',available:true,kind:'run'};
+docs.native={text:'<Project>\n\n\n  <ItemGroup />\n</Project>\n',language:'XML'};
+runtime.msbuild={label:'MSBuild',available:true,kind:'run'};
 const run=window.fixtureProblems={launches:[],identified:[],sourceVersions:{}};
 const api=window.pywebview.api;
 api.diagnose_text=()=>ok([]);
@@ -23,11 +23,11 @@ api.entry_paths=id=>{
   return ok({absolute:'C:\\Owned\\'+file.name,relative:file.name});
 };
 api.session_run_capability=id=>ok(['script','native'].includes(id)
-  ? {supported:true,available:true,action:'run'} : {supported:false,available:false});
+  ? {supported:true,available:true,action:id==='script'?'run':'build'} : {supported:false,available:false});
 const runFile=(_,id)=>{
   run.launches.push(id);
   const version=run.sourceVersions[id]=(run.sourceVersions[id]??0)+1;
-  const profile=id==='script'?'python':'cpp';
+  const profile=id==='script'?'python':'msbuild';
   const session=begin(profile,'run','Owned','pipes');
   const task=sessions.get(session.id);
   session.label=entries.find(row=>row.id===id).name;
@@ -37,15 +37,15 @@ const runFile=(_,id)=>{
     task.append('  File "C:\\Owned\\broken.py", line 4\r\n    print(a+b+c)\n         ^\nSyn','stderr');
     task.append('taxError: expected terminal marker','stderr');
   } else if(id==='native') {
-    const m="C:\\Owned\\fixture.cpp(4): warning C4101: 'unused': unreferenced local variable";
+    const m="C:\\Owned\\fixture.vcxproj(4): warning MSB8005: manifest warning";
     task.append(m+'\r\n\u001b[33m');
     task.append(m+'\u001b[0m\n');
   } else task.append('Clean run\n');
   task.running=false;
-  return ok({...session,sourceId:id,action:'run'});
+  return ok({...session,sourceId:id,action:id==='script'?'run':'build'});
 };
 api.session_run_file=runFile;
-api.session_file_action=(id,action)=>runFile(action,id);
+api.session_file_action=runFile;
 """
 
 
@@ -84,15 +84,15 @@ def test():
         local.click()
         expect(page.locator(".statusbar")).to_contain_text("Ln 4, Col 6")
 
-        open_file("fixture.cpp")
+        open_file("fixture.vcxproj")
         expect(problems.get_by_role("button", name=re.compile("SyntaxError"))).to_have_count(0)
         expect(play).to_be_enabled()
         play.click()
-        expect(terminal.locator(".wb-log")).to_contain_text("warning C4101")
+        expect(terminal.locator(".wb-log")).to_contain_text("warning MSB8005")
         toggle.click()
-        warning = problems.get_by_role("button", name=re.compile("unreferenced local variable"))
+        warning = problems.get_by_role("button", name=re.compile("manifest warning"))
         expect(warning).to_have_count(1)
-        expect(warning).to_contain_text("Linha 4 · C++ C4101")
+        expect(warning).to_contain_text("Linha 4 · MSBuild MSB8005")
         expect(warning.locator('[data-level=warning]')).to_be_visible()
         warning.click()
         expect(page.locator(".statusbar")).to_contain_text("Ln 4, Col 1")
