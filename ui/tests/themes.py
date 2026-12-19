@@ -28,7 +28,7 @@ def run():
         prefs()
         names=['Dark+ (padrão)','Dark Modern','Abyss','Monokai','Solarized Dark','Light Modern','Solarized Light','Alto contraste escuro','Alto contraste claro','Dracula','Imported Light · Theme test']
         schemes=['dark']*5+['light']*2+['dark','light','dark','light']
-        vars=['--editor','--text','--menu-surface','--menu-text','--panel','--panel-text','--syntax-string','--syntax-keyword','--syntax-comment','--status-surface','--status-text']
+        vars=['--editor','--text','--menu-surface','--menu-text','--panel','--panel-text','--syntax-string','--syntax-keyword','--syntax-comment','--syntax-property','--status-surface','--status-text']
         snapshots=[]
         for i,(name,scheme) in enumerate(zip(names,schemes)):
             btn=page.get_by_role('button',name=name,exact=True)
@@ -40,7 +40,7 @@ def run():
             c=result['colors'];high=i in (7,8)
             assert result['theme']==scheme and result['contrast']==('high' if high else 'normal'),(name,result)
             minimum=7 if high else 4.5
-            for fg,bg in [('--text','--editor'),('--menu-text','--menu-surface'),('--panel-text','--panel'),('--syntax-string','--editor'),('--syntax-keyword','--editor'),('--syntax-comment','--editor'),('--status-text','--status-surface')]:
+            for fg,bg in [('--text','--editor'),('--menu-text','--menu-surface'),('--panel-text','--panel'),('--syntax-string','--editor'),('--syntax-keyword','--editor'),('--syntax-comment','--editor'),('--syntax-property','--editor'),('--status-text','--status-surface')]:
                 assert ratio(c[fg],c[bg])>=minimum-.004,(name,fg,bg,ratio(c[fg],c[bg]))
             if scheme=='light': assert 'brightness' in result['seti'],(name,result)
             snapshots.append(c['--editor'])

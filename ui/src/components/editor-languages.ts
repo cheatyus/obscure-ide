@@ -6,6 +6,7 @@ import { javascript } from "@codemirror/lang-javascript";
 import { json } from "@codemirror/lang-json";
 import { python } from "@codemirror/lang-python";
 import { xml } from "@codemirror/lang-xml";
+import { styleTags, Tag, tags } from "@lezer/highlight";
 
 const suffixes = new Map<string, LanguageDescription>();
 const aliases = new Map<string, LanguageDescription>();
@@ -22,8 +23,14 @@ function register(name:string, extensions:string[], fenceAliases:string[], suppo
 }
 const stream = (name:string, parser:StreamParser<unknown>) => new LanguageSupport(StreamLanguage.define({...parser,name}));
 
+export const cppDirectiveTag = Tag.define(tags.processingInstruction);
+const cppDirectiveProps = styleTags({
+  "PreprocDirectiveName #include #ifdef #ifndef #if #define #else #endif #elif": cppDirectiveTag,
+});
+
 register("C++", ["c","cpp","cc","cxx","c++","cp","h","hh","hpp","hxx","h++","inl","ipp","tpp","ixx","cppm"],
-  ["c","cpp","cxx","cc","h","hpp"], () => import("@codemirror/lang-cpp").then(m=>m.cpp()));
+  ["c","cpp","cxx","cc","h","hpp"], () => import("@codemirror/lang-cpp").then(({cppLanguage}) =>
+    new LanguageSupport(cppLanguage.configure({props:[cppDirectiveProps]}))));
 register("C#", ["cs","csx"], ["csharp","cs"], () => import("@codemirror/legacy-modes/mode/clike").then(m=>stream("csharp",m.csharp)));
 register("Visual Basic", ["vb"], ["vb","vbnet","visualbasic"], () => import("@codemirror/legacy-modes/mode/vb").then(m=>stream("vb",m.vb)));
 register("Java", ["java"], [], () => import("@codemirror/legacy-modes/mode/clike").then(m=>stream("java",m.java)));
