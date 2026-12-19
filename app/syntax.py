@@ -67,14 +67,29 @@ def source_kind(path):
     if path is None:
         return "Texto"
     ext = path.suffix.lower()
-    if ext in (".md", ".markdown", ".mdown") or path.name.lower() == "readme":
+    name = path.name.lower()
+    if ext in (".md", ".markdown", ".mdown") or name == "readme":
         return "Markdown"
     if ext in C_FAMILY_SUFFIXES:
         return "C" if ext == ".c" else "C/C++" if ext == ".h" else "C++"
-    return {".xml":"XML", ".xsd":"XML", ".svg":"XML", ".html":"HTML", ".htm":"HTML",
+    exact = {"dockerfile":"Dockerfile", "containerfile":"Dockerfile", "cmakelists.txt":"CMake",
+             "cargo.lock":"TOML", "gemfile":"Ruby", "rakefile":"Ruby",
+             ".bashrc":"Shell", ".bash_profile":"Shell", ".zshrc":"Shell", ".profile":"Shell"}
+    if name in exact:
+        return exact[name]
+    if name.endswith(".vcxproj.filters"):
+        return "XML"
+    return {".xml":"XML", ".xsd":"XML", ".xhtml":"XML", ".svg":"XML", ".xaml":"XML",
+            ".slnx":"XML", ".vcxproj":"XML", ".csproj":"XML", ".vbproj":"XML", ".props":"XML", ".targets":"XML",
+            ".html":"HTML", ".htm":"HTML", ".css":"CSS", ".scss":"SCSS", ".less":"Less",
             ".json":"JSON", ".jsonc":"JSONC", ".js":"JavaScript", ".jsx":"JSX", ".mjs":"JavaScript",
-            ".cjs":"JavaScript", ".ts":"TypeScript", ".py":"Python", ".pyw":"Python",
-            ".rt":"Rattle", ".rs":"Rust", ".cmd":"CMD", ".bat":"CMD",
+            ".cjs":"JavaScript", ".ts":"TypeScript", ".mts":"TypeScript", ".cts":"TypeScript", ".tsx":"TSX",
+            ".py":"Python", ".pyw":"Python", ".cs":"C#", ".csx":"C#", ".vb":"Visual Basic",
+            ".rt":"Rattle", ".rs":"Rust", ".java":"Java", ".lua":"Lua", ".go":"Go",
+            ".rb":"Ruby", ".rake":"Ruby", ".gemspec":"Ruby", ".php":"PHP", ".phtml":"PHP",
+            ".sql":"SQL", ".psql":"PostgreSQL", ".sh":"Shell", ".bash":"Shell", ".zsh":"Shell",
+            ".yaml":"YAML", ".yml":"YAML", ".toml":"TOML", ".properties":"Properties", ".ini":"Properties",
+            ".cmake":"CMake", ".cmd":"CMD", ".bat":"CMD",
             ".ps1":"PowerShell", ".psm1":"PowerShell", ".psd1":"PowerShell",
             ".ps":"PostScript", ".psi":"Texto"}.get(ext, ext[1:].upper() or "Texto")
 

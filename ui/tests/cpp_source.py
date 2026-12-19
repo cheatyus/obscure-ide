@@ -58,6 +58,7 @@ def test():
             page.locator(".tree").get_by_role("button",name=name,exact=True).click()
             expect(page.get_by_role("tab",name=name,exact=True)).to_have_attribute("aria-selected","true")
             expect(editor.locator(".cm-line").filter(has_text="constexpr")).to_be_visible()
+            expect(editor.get_by_text("#include",exact=True)).to_be_visible()
             mismatch=editor.evaluate(CHECK,[expected])
             assert not mismatch,(name,mismatch)
             if name!="notes.md":

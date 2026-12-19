@@ -28,16 +28,10 @@ import {
   indentUnit,
   syntaxHighlighting,
   HighlightStyle,
-  StreamLanguage,
 } from "@codemirror/language";
 import { tags as t } from "@lezer/highlight";
-import { cpp } from "@codemirror/lang-cpp";
-import { javascript } from "@codemirror/lang-javascript";
-import { json } from "@codemirror/lang-json";
-import { xml } from "@codemirror/lang-xml";
 import { markdownSource } from "./markdown-source";
-import { python } from "@codemirror/lang-python";
-import { powerShell } from "@codemirror/legacy-modes/mode/powershell";
+import { languageForFilename } from "./editor-languages";
 import type { Tab } from "../bridge";
 import { isMd } from "../bridge";
 import { floatingFindPanel } from "./FindPanel";
@@ -47,77 +41,6 @@ import { editorSelectionLayer } from "./editorSelection";
 import "./editor-navigation.css";
 import "./editor-settings.css";
 
-function batch() {
-  return StreamLanguage.define({
-    token(s) {
-      if (s.sol() && s.match(/^\s*(?:rem\b|::).*/i)) return "comment";
-      if (s.match(/^%[^%\s]+%|^%[0-9*]/)) return "variableName";
-      if (s.match(/^"(?:[^"]|"")*"/)) return "string";
-      if (
-        s.match(
-          /^(?:@?echo|setlocal|endlocal|set|if|else|for|in|do|call|goto|exit|pushd|popd|pause)\b/i,
-        )
-      )
-        return "keyword";
-      s.next();
-      return null;
-    },
-  });
-}
-const cFamily = cpp();
-function language(name: string): Extension {
-  if (isMd(name)) return markdownSource;
-  const ext = name.toLowerCase().split(".").pop();
-  switch (ext) {
-    case "c":
-    case "cpp":
-    case "cc":
-    case "cxx":
-    case "c++":
-    case "cp":
-    case "h":
-    case "hh":
-    case "hpp":
-    case "hxx":
-    case "h++":
-    case "inl":
-    case "ipp":
-    case "tpp":
-    case "ixx":
-    case "cppm":
-      return cFamily;
-    case "js":
-    case "mjs":
-    case "cjs":
-    case "jsx":
-      return javascript({ jsx: true });
-    case "ts":
-    case "cts":
-    case "mts":
-    case "tsx":
-      return javascript({ jsx: ext === "tsx", typescript: true });
-    case "json":
-    case "jsonc":
-      return json();
-    case "xml":
-    case "html":
-    case "xhtml":
-    case "svg":
-      return xml();
-    case "py":
-    case "pyw":
-      return python();
-    case "ps1":
-    case "psm1":
-    case "psd1":
-      return StreamLanguage.define(powerShell);
-    case "bat":
-    case "cmd":
-      return batch();
-    default:
-      return [];
-  }
-}
 const highlighting = HighlightStyle.define([
   { tag: [t.keyword, t.modifier, t.operatorKeyword], color: "var(--syntax-keyword, #c59bed)" },
   { tag: [t.string, t.character], color: "var(--syntax-string, #a4c99c)" },
@@ -200,6 +123,7 @@ export type ScopedEditorSettings = {
 };
 
 const scopedConfig = new Compartment();
+const sourceLanguage = new Compartment();
 function boundedInteger(value: number | undefined, min: number, max: number) {
   return typeof value === "number" && Number.isFinite(value)
     ? Math.min(max, Math.max(min, Math.round(value))) : undefined;
@@ -344,6 +268,9 @@ export const Editor = forwardRef<EditAPI, Props>(function Editor(
     if (!place.current) return;
     const key = tab.uid + "|" + tab.name;
     const prev = cache.get(key);
+    const markdown = isMd(tab.name);
+    const description = markdown ? undefined : languageForFilename(tab.name);
+    const initialLanguage = markdown ? markdownSource : description?.support ?? [];
     const state =
       prev?.doc.toString() === tab.text
         ? prev
@@ -360,7 +287,7 @@ export const Editor = forwardRef<EditAPI, Props>(function Editor(
               syntaxHighlighting(highlighting),
               editorGuides,
               minimapUpdates,
-              language(tab.name),
+              sourceLanguage.of(initialLanguage),
               search({ top: true }),
               floatingFindPanel,
               findKeymap,
@@ -384,6 +311,14 @@ export const Editor = forwardRef<EditAPI, Props>(function Editor(
     const v = new EditorView({ state, parent: place.current });
     view.current = v;
     setInstance(v);
+    if (description && sourceLanguage.get(v.state) !== description.support) {
+      // Load only local grammar chunks, without recreating the editor or its
+      // history. A tab closed before loading completes must not be updated.
+      void description.load().then(support => {
+        if (view.current === v && sourceLanguage.get(v.state) !== support)
+          v.dispatch({ effects: sourceLanguage.reconfigure(support) });
+      }).catch(() => { /* The document remains editable as text. */ });
+    }
     if(initialFocus.current)v.focus();
     const h = state.selection.main.head,
       l = state.doc.lineAt(h);
