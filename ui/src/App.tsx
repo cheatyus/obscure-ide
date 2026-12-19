@@ -92,6 +92,7 @@ import { PreferencesPanel } from "./PreferencesPanel";
 import { BottomPanel, type BottomPanelTab } from "./components/BottomPanel";
 import { CommandPicker, PaletteTrigger } from "./components/CommandPicker";
 import { TerminalDock } from "./components/TerminalDock";
+import { layoutMenu } from "./layout-menu";
 import "./workbench-layout.css";
 import { readNpmScripts, useLocalDiagnostics } from "./workbench-local";
 import {
@@ -1733,6 +1734,7 @@ export function App() {
     ],
     Visualizar: [
       { label: "Layout", run: () => setPreferenceSection("layout"), group: "Layout", icon: LayoutPanelLeft },
+      layoutMenu(prefs, run),
       menuCommand({ ...commands[8], label: "Barra lateral principal", key: prefs.bindings.primarySidebar }, "Layout", PanelLeftOpen),
       { label: "Painel inferior", key: prefs.bindings.panel, group: "Layout", icon: PanelBottom,
         run: toggleLower },
