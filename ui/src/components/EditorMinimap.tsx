@@ -1,12 +1,14 @@
 import { useEffect, useId, useRef, type KeyboardEvent, type PointerEvent } from "react";
 import { EditorView } from "@codemirror/view";
+import { syntaxTree } from "@codemirror/language";
+import { minimapInk, minimapPalette, type Ink } from "./minimapInk";
 
 type Invalidator = (bitmap: boolean) => void;
 const subscribers = new WeakMap<EditorView, Invalidator>();
 const sampleLimit = 680;
 const columns = 112;
 const mapMargin = 3;
-const maxPixelsPerLine = 1.75;
+const maxPixelsPerLine = 5;
 const minimumHitSize = 22;
 const boundaryInset = .08;
 
@@ -25,15 +27,17 @@ function scrollGeometry(view: EditorView) {
   const rect = scroll.getBoundingClientRect();
   return {
     top: rect.top + scroll.clientTop * scale - view.documentTop,
-    height: scroll.clientHeight * scale,
+    // clientHeight is integral; cap it to the fractional physical clip at zoom.
+    height: Math.min(scroll.clientHeight * scale, Math.max(0, rect.height - scroll.clientTop * scale)),
     scale,
     max: Math.max(0, scroll.scrollHeight - scroll.clientHeight),
   };
 }
 
 export const minimapUpdates = EditorView.updateListener.of(update => {
-  if (update.docChanged || update.geometryChanged || update.heightChanged)
-    subscribers.get(update.view)?.(update.docChanged);
+  const changedTree = update.state.doc.lines <= 1400 && syntaxTree(update.startState) !== syntaxTree(update.state);
+  if (update.docChanged || update.geometryChanged || update.heightChanged || changedTree)
+    subscribers.get(update.view)?.(update.docChanged || changedTree);
 });
 
 function paintCanvas(canvas: HTMLCanvasElement, track: HTMLElement, view: EditorView) {
@@ -47,47 +51,101 @@ function paintCanvas(canvas: HTMLCanvasElement, track: HTMLElement, view: Editor
   if (!ctx) return;
   ctx.setTransform(scale, 0, 0, scale, 0, 0);
   ctx.clearRect(0, 0, width, height);
-  ctx.fillStyle = getComputedStyle(track).color;
   const doc = view.state.doc;
   const map = projectLines(height, doc.lines);
+  const glyphs = map.pitch >= 3.35;
+  track.dataset.mapRendering = glyphs ? "glyphs" : "marks";
+  track.dataset.mapChromatic = "0";
+  track.dataset.mapSamples = "0";
   if (!map.pitch || !doc.length) return;
+  const palette = minimapPalette(track);
+  ctx.fillStyle = palette.text;
   if (doc.lines === 1 && doc.length > 120_000) {
     ctx.fillRect(4, map.top + map.pitch / 4, width - 8, map.pitch / 2);
     return;
   }
   const margin = 5;
-  const xscale = Math.max(.4, (width - margin * 2) / columns);
+  const font = Math.min(4.65, map.pitch * .91);
+  ctx.font = font + "px monospace";
+  ctx.textBaseline = "middle";
+  const glyphAdvance = Math.max(1, ctx.measureText("M").width);
+  const advance = glyphs ? Math.max(1.35, Math.min(glyphAdvance, (width - margin * 2) / 61))
+    : Math.max(.4, (width - margin * 2) / columns);
+  const fit = Math.min(columns, Math.floor((width - margin * 2) / advance));
   const rows = Math.max(1, Math.min(sampleLimit, doc.lines, Math.floor(map.height)));
   const rowStep = map.height / rows;
-  const stroke = Math.max(.24, Math.min(1.12, rowStep * .65));
+  const stroke = Math.max(.24, Math.min(1.22, rowStep * .72));
   const tabWidth = view.state.tabSize;
+  const ink = minimapInk(view.state);
+  const seen = new Set<Ink>();
+  let painted = 0;
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(margin, map.top, width - margin * 2, map.height);
+  ctx.clip();
   for (let index = 0; index < rows; index++) {
     const lo = Math.floor(index * doc.lines / rows);
     const hi = Math.floor((index + 1) * doc.lines / rows);
-    // At most three sampled lines per bucket; no copy or scan of the full file.
-    let line = doc.line(lo + 1).text;
-    if (!line && hi - lo > 1) line = doc.line(Math.min(doc.lines, lo + 2)).text;
-    if (!line && hi - lo > 2) line = doc.line(Math.min(doc.lines, hi)).text;
-    if (!line) continue;
-    const text = line.length > columns ? line.slice(0, columns) : line;
-    const y = map.top + (index + .12) * rowStep;
-    let col = 0;
-    let start = -1;
-    for (const ch of text) {
-      if (col >= columns) break;
-      if (ch === " " || ch === "\t") {
-        if (start >= 0) {
-          ctx.fillRect(margin + start * xscale, y, Math.max(.75, (col - start) * xscale), stroke);
-          start = -1;
-        }
-        col += ch === "\t" ? tabWidth - col % tabWidth : 1;
+    // At most three lines per bucket, each clipped to a bounded prefix.
+    let line = doc.line(lo + 1);
+    if (!line.length && hi - lo > 1) line = doc.line(Math.min(doc.lines, lo + 2));
+    if (!line.length && hi - lo > 2) line = doc.line(Math.min(doc.lines, hi));
+    if (!line.length) continue;
+    const text = line.text.slice(0, columns);
+    const colors = ink(text, line.from);
+    const y = map.top + index * rowStep;
+    let column = 0, part = "", startColumn = 0, kind: Ink = "text";
+    function flush() {
+      if (!part) return;
+      ctx!.fillStyle = palette[kind];
+      if (kind !== "text") seen.add(kind);
+      if (glyphs) {
+        const x = margin + startColumn * advance;
+        ctx!.fillText(part, x, y + rowStep / 2, Math.min(part.length * glyphAdvance, part.length * advance));
       } else {
-        if (start < 0) start = col;
-        col++;
+        ctx!.fillRect(margin + startColumn * advance, y + rowStep * .13,
+          Math.max(.65, part.length * advance), stroke);
       }
+      part = "";
     }
-    if (start >= 0) ctx.fillRect(margin + start * xscale, y, Math.max(.75, (col - start) * xscale), stroke);
+    for (let i = 0; i < text.length && column < fit; i++) {
+      const ch = text[i];
+      if (ch === " " || ch === "\\t") {
+        flush();
+        column += ch === "\\t" ? tabWidth - column % tabWidth : 1;
+        continue;
+      }
+      const next = colors[i];
+      if (part && kind !== next) flush();
+      if (!part) { startColumn = column; kind = next; }
+      part += ch;
+      column++;
+    }
+    flush();
+    painted++;
   }
+  ctx.restore();
+  track.dataset.mapChromatic = String(seen.size);
+  track.dataset.mapSamples = String(painted);
+}
+
+// The height map can round the last fraction of a rendered row differently
+// from the WebView when zoomed. Check the estimated edge and its neighbour
+// against the actual rendered line boxes; never walk the entire document.
+function renderedLine(view: EditorView, number: number) {
+  const doc = view.state.doc;
+  if (number < 1 || number > doc.lines) return null;
+  const line = doc.line(number);
+  if (line.from < view.viewport.from || line.from > view.viewport.to) return null;
+  for (const pos of [Math.min(line.from + 1, line.to), line.from, line.to]) {
+    const { node, offset } = view.domAtPos(pos, 1);
+    const element = node instanceof Element ? node : node.parentElement;
+    const row = (element?.closest(".cm-line") ?? node.childNodes[offset]) as Element | undefined;
+    if (!(row instanceof HTMLElement) || !row.classList.contains("cm-line")) continue;
+    if (doc.lineAt(view.posAtDOM(row, 0)).number !== number) continue;
+    return row.getBoundingClientRect();
+  }
+  return null;
 }
 
 function bounds(track: HTMLElement, view: EditorView) {
@@ -97,8 +155,22 @@ function bounds(track: HTMLElement, view: EditorView) {
   const maxDocY = Math.max(0, view.contentHeight - view.documentPadding.top - view.documentPadding.bottom);
   const fromY = Math.min(maxDocY, Math.max(0, scroll.top + boundaryInset));
   const toY = Math.max(fromY, Math.min(maxDocY, scroll.top + scroll.height - boundaryInset));
-  const first = doc.lineAt(view.lineBlockAtHeight(fromY).from).number;
-  const last = doc.lineAt(view.lineBlockAtHeight(toY).to).number;
+  let first = doc.lineAt(view.lineBlockAtHeight(fromY).from).number;
+  let last = doc.lineAt(view.lineBlockAtHeight(toY).to).number;
+  if (first < last) {
+    const clipTop = view.documentTop + scroll.top + boundaryInset;
+    const clipBottom = view.documentTop + scroll.top + scroll.height - boundaryInset;
+    const firstRect = renderedLine(view, first);
+    const lastRect = renderedLine(view, last);
+    const previous = renderedLine(view, first - 1);
+    const next = renderedLine(view, last + 1);
+    if (firstRect && firstRect.bottom <= clipTop) first++;
+    else if (previous && previous.bottom > clipTop && previous.top < clipBottom) first--;
+    if (last >= first) {
+      if (lastRect && lastRect.top >= clipBottom && last > first) last--;
+      else if (next && next.top < clipBottom && next.bottom > clipTop) last++;
+    } else last = first;
+  }
   const top = map.top + (first - 1) * map.pitch;
   const thumbHeight = (last - first + 1) * map.pitch;
   // The visual range is exact even when only a few pixels high. Make the
@@ -154,7 +226,7 @@ export function EditorMinimap({ view }: { view: EditorView | null }) {
         paintTimer = window.setTimeout(() => {
           paintTimer = 0;
           paintCanvas(image, rail, view);
-        }, view.state.doc.lines > 3000 ? 120 : 28);
+        }, view.state.doc.lines > 3000 ? 150 : 46);
       }
     }
     function scroll() { schedule(false); }

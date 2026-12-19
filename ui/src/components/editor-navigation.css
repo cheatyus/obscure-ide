@@ -80,7 +80,7 @@
 .obscure-editor-layout .cm-editor .obs-scope-stem[data-end]::after { bottom: 0; }
 .obscure-minimap {
   position: relative;
-  flex: 0 0 clamp(62px, 10cqi, 108px);
+  flex: 0 0 clamp(72px, 11.75cqi, 126px);
   align-self: stretch;
   overflow: hidden;
   border-inline-start: 1px solid var(--line);
@@ -109,7 +109,7 @@
 }
 .obscure-minimap canvas {
   block-size: 100%;
-  opacity: .66;
+  opacity: .91;
 }
 .obscure-minimap-viewport {
   inset-block-end: auto;

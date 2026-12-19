@@ -31,7 +31,10 @@ DATA = r"""() => {
   if(!rail || !scroll || !band || !rail.dataset.firstLine) return null;
   const scrollRect=scroll.getBoundingClientRect(), bandRect=band.getBoundingClientRect(), railRect=rail.getBoundingClientRect();
   const scrollScale=scrollRect.height / scroll.offsetHeight;
-  const railScale=railRect.height / rail.offsetHeight;
+  // offsetHeight rounds to a whole CSS px; at 125% this can bias a marker
+  // near the bottom by >0.25px. The rail has no block-axis borders.
+  const cssRailHeight=Number.parseFloat(getComputedStyle(rail).height);
+  const railScale=railRect.height / cssRailHeight;
   const clipTop=scrollRect.top+scroll.clientTop*scrollScale;
   const clipBottom=clipTop+scroll.clientHeight*scrollScale;
   const gutters=[...scroll.querySelectorAll('.cm-lineNumbers .cm-gutterElement')].map(element=>{
@@ -78,23 +81,26 @@ def test():
             expect(minimap).to_be_visible()
         open_file("short.js")
         short=measure(page)
-        assert short["count"]==12 and short["first"]==1 and short["last"]==12 and short["h"]<23,short
+        assert short["count"]==12 and short["first"]==1 and short["last"]==12 and abs(short["h"]-short["mapHeight"])<.25,short
         expect(minimap).to_have_attribute("aria-disabled","true")
         open_file("hundred.js")
         top=measure(page)
-        assert top["count"]==100 and top["first"]==1 and top["mapHeight"]<top["railHeight"]/3,top
+        assert top["count"]==100 and top["first"]==1 and 0<top["mapHeight"]<top["railHeight"],top
         minimap.press("PageDown")
         mid=measure(page)
-        assert 15<mid["first"]<54 and mid["last"]<99 and mid["h"]<90,mid
+        assert 15<mid["first"]<54 and mid["last"]<99 and 0<mid["h"]<mid["mapHeight"],mid
         if shot:=os.environ.get("OBSCURE_MINIMAP_GEOMETRY_SHOT"):
             page.screenshot(path=shot)
+        minimap.press("Home")
+        before_click=measure(page)
+        assert before_click["last"]<76,before_click
         rect=minimap.bounding_box()
         minimap.click(position={"x":rect["width"]/2,"y":mid["mapTop"]+mid["pitch"]*75})
         click=measure(page)
         assert click["first"]<=76<=click["last"],click
         minimap.press("End")
         end=measure(page)
-        assert end["last"]==100 and end["y"]+end["h"]<180,end
+        assert end["last"]==100 and abs(end["y"]+end["h"]-end["mapTop"]-end["mapHeight"])<.25,end
         print("100-line map",[(result["first"],result["last"],round(result["y"],2),round(result["h"],2))
                               for result in (top,mid,end)])
         open_file("wrapped.js")
