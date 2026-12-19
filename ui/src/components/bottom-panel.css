@@ -648,6 +648,15 @@
 .wb-problem-group + ul {
   padding-inline-start: 12px;
 }
+/* Centered docks next to a visible minimap can be this narrow without
+   the rest of the window being small. Keep the icon and its hit target. */
+@container (max-width: 340px) {
+  .wb-output-toolbar .wb-output-clear {
+    flex: 0 0 26px;
+    padding-inline: 0;
+  }
+  .wb-output-toolbar .wb-output-clear > span { display: none; }
+}
 @container (max-width: 430px) {
   .wb-terminal-shelves[data-split] {
     grid-template-columns: minmax(0, 1fr);

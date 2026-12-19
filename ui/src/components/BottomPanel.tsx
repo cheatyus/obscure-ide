@@ -169,6 +169,7 @@ function OutputPane({ shell }: { shell: SessionTools }) {
   const { t, locale } = useI18n();
   const [filter, setFilter] = useState("all");
   const [query, setQuery] = useState("");
+  const clearLabel = t("Limpar registros");
   const values = shell.events.filter(event => (filter === "all" || event.channel === filter)
     && (!query.trim() || event.text.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase())));
   return <>
@@ -184,8 +185,9 @@ function OutputPane({ shell }: { shell: SessionTools }) {
       <input type="search" className="wb-field" aria-label={t("Buscar nos registros")} placeholder={t("Buscar nos registros")}
         value={query} onChange={event=>setQuery(event.target.value)} />
       <span className="wb-spacer" />
-      <button type="button" className="wb-action" disabled={!shell.events.length} onClick={shell.clearEvents}>
-        <Trash2 size={14} /> {t("Limpar registros")}
+      <button type="button" className="wb-action wb-output-clear" disabled={!shell.events.length}
+        onClick={shell.clearEvents} aria-label={clearLabel} title={clearLabel}>
+        <Trash2 size={14} aria-hidden="true" /> <span>{clearLabel}</span>
       </button>
     </div>
     {values.length ? <ul className="wb-items wb-events" aria-label={t("Registros da sessão")}>
