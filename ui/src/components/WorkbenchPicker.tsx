@@ -35,6 +35,7 @@ export function WorkbenchPicker({
   const menuId = useId();
   const trigger = useRef<HTMLButtonElement>(null);
   const popup = useRef<HTMLDivElement>(null);
+  const revealActive = useRef(true);
   const [open, setOpen] = useState(false);
   const [active, setActive] = useState("");
   const [layout, setLayout] = useState<CSSProperties>();
@@ -51,6 +52,7 @@ export function WorkbenchPicker({
 
   function openMenu(last = false) {
     if (disabled) return;
+    revealActive.current = true;
     setActive((!selected?.disabled && selected?.value) || enabled.at(last ? -1 : 0)?.value || "");
     setOpen(true);
   }
@@ -68,6 +70,7 @@ export function WorkbenchPicker({
 
   function move(key: string) {
     if (!enabled.length) return;
+    revealActive.current = true;
     const found = enabled.findIndex(item => item.value === active);
     const index = key === "Home" ? 0 : key === "End" ? enabled.length - 1
       : found < 0 ? (key === "ArrowUp" ? enabled.length - 1 : 0)
@@ -88,7 +91,7 @@ export function WorkbenchPicker({
       const found = enabled.findIndex(item => item.value === active);
       const ordered = [...enabled.slice(found + 1), ...enabled.slice(0, found + 1)];
       const match = ordered.find(item => item.label.toLocaleLowerCase().startsWith(prefix));
-      if (match) setActive(match.value);
+      if (match) { revealActive.current = true; setActive(match.value); }
     } else return;
     event.preventDefault();
     event.stopPropagation();
@@ -113,6 +116,12 @@ export function WorkbenchPicker({
         ...(flipped ? { bottom: viewportHeight - anchor.top + GAP } : { top: anchor.bottom + GAP }),
       });
     };
+    // Scrolling the options does not move the external trigger. Repositioning
+    // there would measure and update React state on every wheel frame.
+    const onAncestorScroll = (event: Event) => {
+      if (event.target instanceof Node && popup.current?.contains(event.target)) return;
+      place();
+    };
     const outside = (event: PointerEvent) => {
       const target = event.target;
       if (target instanceof Node && !trigger.current?.contains(target) && !popup.current?.contains(target)) {
@@ -125,18 +134,18 @@ export function WorkbenchPicker({
     place();
     popup.current?.focus({ preventScroll: true });
     window.addEventListener("resize", place);
-    document.addEventListener("scroll", place, true);
+    document.addEventListener("scroll", onAncestorScroll, true);
     document.addEventListener("pointerdown", outside, true);
     return () => {
       window.removeEventListener("resize", place);
-      document.removeEventListener("scroll", place, true);
+      document.removeEventListener("scroll", onAncestorScroll, true);
       document.removeEventListener("pointerdown", outside, true);
     };
     // Options can refresh as terminal state changes; their number determines popup height.
   }, [open, disabled, options.length, groups.size]);
 
   useLayoutEffect(() => {
-    if (!open || !active) return;
+    if (!open || !active || !revealActive.current) return;
     const index = options.findIndex(item => item.value === active);
     const element = popup.current?.querySelector<HTMLElement>('[data-option-index="' + index + '"]');
     element?.scrollIntoView({ block: "nearest", inline: "nearest" });
@@ -173,7 +182,13 @@ export function WorkbenchPicker({
             aria-disabled={option.disabled || undefined}
             data-active={active === option.value || undefined}
             className="wb-picker-option"
-            onPointerMove={() => !option.disabled && setActive(option.value)}
+            onPointerMove={event => {
+              if (event.pointerType === "touch" || option.disabled || active === option.value) return;
+              // A partly clipped row is already under the pointer. Scrolling
+              // it into view here would shift the list away from that pointer.
+              revealActive.current = false;
+              setActive(option.value);
+            }}
             onPointerDown={event => event.preventDefault()}
             onClick={() => commit(option)}>
             <span className="wb-picker-option-copy">{option.label}

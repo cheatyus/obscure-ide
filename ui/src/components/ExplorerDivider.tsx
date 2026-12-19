@@ -1,3 +1,4 @@
+import { useFrameValue } from "./useFrameValue";
 import { useI18n } from "../i18n";
 import { type KeyboardEvent, type PointerEvent, useRef, useState } from "react";
 
@@ -23,6 +24,8 @@ export function ExplorerDivider({
   const clamp = (value: number) =>
     Math.round(Math.min(ceiling, Math.max(min, value)));
 
+  const size = useFrameValue(setWidth);
+
   function begin(e: PointerEvent<HTMLDivElement>) {
     if (!e.isPrimary || e.button !== 0) return;
     const divider = e.currentTarget;
@@ -36,11 +39,13 @@ export function ExplorerDivider({
   function move(e: PointerEvent<HTMLDivElement>) {
     const drag = active.current;
     if (drag?.id !== e.pointerId) return;
-    setWidth(clamp(drag.startWidth + e.clientX - drag.startX));
+    size.queue(clamp(drag.startWidth + e.clientX - drag.startX));
   }
 
   function end(e: PointerEvent<HTMLDivElement>) {
     if (active.current?.id !== e.pointerId) return;
+    if (e.type === "pointerup") move(e);
+    size.flush();
     active.current = null;
     setDragging(false);
   }

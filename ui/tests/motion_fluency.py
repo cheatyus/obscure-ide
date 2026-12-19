@@ -3,6 +3,7 @@ import os
 from playwright.sync_api import expect, sync_playwright
 from context_menu import served
 from workspace import FIXTURE
+from bottom_panel import FIXTURE as PANEL_FIXTURE
 
 DIFF_EPS = .6
 
@@ -13,6 +14,74 @@ def coordinates(locator):
 
 def same(before, after):
     assert all(abs(a-b)<=DIFF_EPS for a,b in zip(before,after)),(before,after)
+
+def quick_drag(page,separator,dx,dy):
+    """Several hardware samples arriving before paint queue just one update;
+    releasing in that same frame still commits the exact final position."""
+    box=coordinates(separator)
+    x,y=round(box[0]+box[2]/2),round(box[1]+box[3]/2)
+    start=int(separator.get_attribute("aria-valuenow"))
+    page.mouse.move(x,y)
+    separator.evaluate("el=>el.addEventListener('pointerdown',e=>el.dataset.testPointer=e.pointerId,{once:true})")
+    page.mouse.down()
+    pending=separator.evaluate("""(el,[x,y,dx,dy])=>{
+      const pointerId=Number(el.dataset.testPointer);
+      if(!el.hasPointerCapture(pointerId)) throw Error('missing pointer capture');
+      let frames=0; const original=window.requestAnimationFrame;
+      window.requestAnimationFrame=cb=>{frames++;return original.call(window,cb)};
+      const fire=(type,fraction)=>el.dispatchEvent(new PointerEvent(type,{
+        pointerType:'mouse',pointerId,isPrimary:true,bubbles:true,cancelable:true,
+        clientX:x+dx*fraction,clientY:y+dy*fraction,buttons:type==='pointerup'?0:1
+      }));
+      try{
+        for(let i=1;i<=20;i++) fire('pointermove',i/21);
+        fire('pointerup',1);
+      }finally{window.requestAnimationFrame=original}
+      return frames;
+    }""",[x,y,dx,dy])
+    page.mouse.up()
+    assert pending==1,("expected one queued size update",pending)
+    expect(separator).to_have_attribute("aria-valuenow",str(start+dx-dy))
+
+
+def session_list_does_not_jump(browser,url):
+    """A row partly visible at a scroll edge must stay beneath the pointer."""
+    page=browser.new_page(viewport={"width":1100,"height":730},reduced_motion="no-preference")
+    page.set_default_timeout(6500)
+    page.add_init_script(PANEL_FIXTURE);page.goto(url)
+    page.locator("[data-obscure-ready=true]").wait_for()
+    page.get_by_role("button",name="Alternar painel inferior",exact=True).click()
+    panel=page.get_by_role("region",name="Painel inferior")
+    panel.get_by_role("tab",name="Terminal",exact=True).click()
+    spawn=panel.get_by_role("button",name="Nova sessão",exact=True)
+    for _ in range(12): spawn.click()
+    chooser=panel.get_by_role("button",name="Selecionar sessão",exact=True)
+    chooser.click()
+    popup=page.get_by_role("listbox",name="Selecionar sessão",exact=True)
+    options=popup.get_by_role("option")
+    expect(options).to_have_count(12)
+    # Move a real mouse into the visible fragment, without locator.hover()
+    # which would first scroll the whole target into view.
+    clipped=popup.evaluate("""el=>{
+      const first=el.querySelector('[role=option]');
+      const row=first.getBoundingClientRect(), box=el.getBoundingClientRect();
+      el.scrollTop+=row.top-box.top+row.height/2;
+      const now=first.getBoundingClientRect();
+      const x=now.left+12, y=box.top+4;
+      if (!first.contains(document.elementFromPoint(x,y))) throw Error('fixture row not under pointer');
+      return {x,y,top:el.scrollTop};
+    }""")
+    assert clipped["top"]>0
+    page.mouse.move(clipped["x"],clipped["y"])
+    expect(options.first).to_have_attribute("data-active","true")
+    assert popup.evaluate("el=>el.scrollTop")==clipped["top"],"hover scrolled the row out from under the mouse"
+    page.keyboard.press("End")
+    expect(options.last).to_have_attribute("data-active","true")
+    assert popup.evaluate("el=>el.scrollTop")>clipped["top"]
+    page.keyboard.press("Escape")
+    expect(chooser).to_be_focused()
+    page.close()
+
 
 def run():
     with served() as url,sync_playwright() as p:
@@ -49,11 +118,17 @@ def run():
         for control in (beta,close,page.locator(".rail .rail-settings")):
             before=coordinates(control)
             control.hover()
-            expect(control).to_have_css("transition-property","background-color, color")
-            expect(control).to_have_css("transition-delay","0s, 0s")
+            expect(control).to_have_css("transition-property","background-color")
+            expect(control).to_have_css("transition-delay","0s")
             same(before,coordinates(control))
         page.mouse.move(640,550)
-        expect(beta).to_have_css("transition-duration","0s")
+        expect(beta).to_have_css("transition-duration","0.1s")
+        # A normal tab open/hover cannot move text or overlay the workbench.
+        page.locator(".command-button").click()
+        palette=page.get_by_role("dialog",name="Paleta de comandos")
+        expect(palette).to_have_css("animation-name","none")
+        expect(palette.locator(".palette-input")).to_have_css("animation-name","obscure-entry-fade")
+        page.keyboard.press("Escape")
 
         nav=page.locator("nav.menus")
         top=nav.get_by_role("button",name="Visualizar",exact=True)
@@ -97,6 +172,8 @@ def run():
         expect(page.locator(".stage")).to_have_css("animation-name","none")
         panel_box=coordinates(panel)
         page.wait_for_timeout(125);same(panel_box,coordinates(panel))
+        quick_drag(page,page.get_by_role("separator",name="Largura da barra lateral"),35,0)
+        quick_drag(page,panel.get_by_role("separator",name="Altura do painel inferior"),0,-32)
         page.emulate_media(reduced_motion="reduce")
         expect(panel.locator(".wb-head")).to_have_css("animation-name","none")
         top.click()
@@ -110,8 +187,9 @@ def run():
         page.keyboard.press("Escape")
         beta.hover();effectively_instant(beta)
         assert not errors,errors
+        session_list_does_not_jump(browser,url)
         browser.close()
-        print("PASS: opacity-only surfaces, decorative-only translate, unchanged hover and flyout hitboxes, immediate keyboard focus, panel header and reduced motion")
+        print("PASS: reversible hover, no whole-palette animation, stable hover and flyout hitboxes, pointer-stable clipped picker row and keyboard reveal, panel header and reduced motion")
 
 if __name__=="__main__":
     run()

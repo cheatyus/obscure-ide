@@ -1,23 +1,23 @@
 /* The surface and its controls keep their measured boxes. Translate only small
    decorative glyphs; never animate blur, the editor, or terminal output. */
 @keyframes obscure-entry-fade {
-  from { opacity: .88; }
+  from { opacity: .82; }
   to { opacity: 1; }
 }
 @keyframes obscure-detail-entry {
-  from { opacity: .76; transform: translateY(2px); }
+  from { opacity: .80; transform: translateY(2px); }
   to { opacity: 1; transform: translateY(0); }
 }
 @media (prefers-reduced-motion: no-preference) {
   .obscure-context-menu,
   .wb-picker-popup,
   .backdrop > .dialog,
-  .obscure-command-dialog[open],
   .cm-panel.obscure-floating-find {
     animation: obscure-entry-fade 90ms cubic-bezier(.2,.76,.36,1);
   }
   /* Animate small surface headers, not big scrolling workbench layers. */
   dialog.obs-preferences[open] > .pref-header,
+  .obscure-command-dialog[open] .palette-input,
   .workbench-bottom:not([hidden]) > .wb-head {
     animation: obscure-entry-fade 90ms cubic-bezier(.2,.76,.36,1);
   }
@@ -31,26 +31,21 @@
   }
 }
 @media (prefers-reduced-motion: no-preference) and (hover: hover) and (pointer: fine) {
-  /* Only enter transitions. Pointer exit, presses and keyboard focus are immediate.
-     Background/color changes don't move or resize targets. */
-  :is(
-    .menu-slot > button,
-    .history-nav > button,
-    .command-button,
-    .rail > button,
-    .explorer-tools > button,
-    .explorer-section-header > button,
-    .open-editor > button,
-    .tree-item,
-    .obscure-context-menu [data-menu-row],
-    .tab > .tab-x,
-    .add-tab,
-    .statusbar > button,
-    .wb-icon-button
-  ):hover:not(:active,:focus-visible,:disabled) {
-    transition: background-color 88ms ease-out, color 88ms ease-out;
+  /* Keep the transition on the resting target, so leaving or reversing a
+     hover blends from its current value instead of snapping to the base.
+     Only the compact background changes; glyphs, text and focus stay crisp. */
+  :root:not([data-contrast="high"]) :where(
+    .menu-slot > button, .history-nav > button, .command-button,
+    .rail > button, .explorer-tools > button, .explorer-section-header > button,
+    .open-editor > button, .tree-item, .obscure-context-menu [data-menu-row],
+    .tab, .tab-x, .add-tab, .statusbar > button,
+    .wb-icon-button, .wb-action, .wb-picker, .command-item,
+    .welcome .launch, .welcome .shortcut
+  ):not(:active,:focus-visible,:disabled,[aria-disabled="true"]) {
+    transition: background-color 100ms ease-out;
   }
-  .tab:hover:not(:focus-within,:active) {
-    transition: background-color 88ms ease-out;
+  /* The profile chevron alone turns; the picker and its hit target don't move. */
+  .wb-picker-chevron {
+    transition: transform 110ms cubic-bezier(.2,.7,.3,1);
   }
 }

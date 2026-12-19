@@ -1,3 +1,4 @@
+import { useFrameValue } from "./useFrameValue";
 import { useI18n } from "../i18n";
 import { useEffect, useId, useRef, useState } from "react";
 import type { KeyboardEvent, PointerEvent, ReactNode } from "react";
@@ -69,6 +70,8 @@ function PanelDivider({ height, min, max, setHeight }: {
   const [held, setHeld] = useState(false);
   const set = (n: number) => setHeight(Math.max(min, Math.min(max, Math.round(n))));
 
+  const size = useFrameValue(set);
+
   function start(event: PointerEvent<HTMLDivElement>) {
     if (event.button !== 0 || !event.isPrimary) return;
     drag.current = { id: event.pointerId, y: event.clientY, h: height };
@@ -78,10 +81,12 @@ function PanelDivider({ height, min, max, setHeight }: {
   }
   function move(event: PointerEvent<HTMLDivElement>) {
     const value = drag.current;
-    if (value?.id === event.pointerId) set(value.h + value.y - event.clientY);
+    if (value?.id === event.pointerId) size.queue(value.h + value.y - event.clientY);
   }
   function stop(event: PointerEvent<HTMLDivElement>) {
     if (event.pointerId !== drag.current?.id) return;
+    if (event.type === "pointerup") move(event);
+    size.flush();
     drag.current = null;
     setHeld(false);
   }
