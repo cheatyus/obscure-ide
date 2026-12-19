@@ -90,7 +90,7 @@ import {
 } from "./navigation";
 import { FileGlyph } from "./components/FileIcon";
 import { EditorGroupTabStrip } from "./components/EditorGroupTabStrip";
-import { EditorDragCue } from "./components/EditorDragCue";
+import { EditorDragCue, type EditorDragIntent } from "./components/EditorDragCue";
 import { useEditorTabPointerDrag, type EditorDragSource, type EditorDrop } from "./components/useEditorTabPointerDrag";
 import { EditorGrid } from "./components/EditorGrid";
 import { addGroupTab, closeGroup as closeGridGroup, createEditorGrid, focusGroup, joinGroups,
@@ -2534,12 +2534,14 @@ export function App() {
     setEditorGroupMenu(before=>before===anchor?null:anchor);
   }
   const carriedDocument=carried?.kind==="tab" ? documents.get(carried.id) : undefined;
-  const carriedEditorLabel=carriedDocument?.name || (carried?.kind==="group"
-    ? [groupDragName(carried.id),currentIn(carried.id)?.name].filter(Boolean).join(" · ") : "");
+  const carriedEditorLabel=carriedDocument?.name ?? (carried?.kind==="group" ? groupDragName(carried.id) : "");
+  const carriedEditorSubtitle=carried?.kind==="group" ? currentIn(carried.id)?.name : undefined;
   const groupDropDirection=drop?.zone==="left"?"Dividir à esquerda":drop?.zone==="right"?"Dividir à direita":
     drop?.zone==="top"?"Dividir acima":"Dividir abaixo";
   const dropDestination=drop ? groupDragName(drop.target) : "";
   const insertionName=drop?.insert?.markerUid ? documents.get(drop.insert.markerUid)?.name : undefined;
+  const dropIntent:EditorDragIntent=!drop ? "idle" : drop.insert?.unchanged ? "unchanged" :
+    drop.insert && insertionName ? (drop.insert.after ? "after" : "before") : drop.zone;
   const dropCaption=!drop ? t("Solte em uma aba ou grupo") : drop.insert?.unchanged ? t("Sem mudar a ordem") :
     drop.insert && insertionName ? t(drop.insert.after?"Depois de {name}":"Antes de {name}",{name:insertionName}) :
     drop.zone==="center" ? t(carried?.kind==="group"?"Mesclar com {group}":"Mover para {group}",{group:dropDestination}) :
@@ -3356,9 +3358,9 @@ export function App() {
         ...(!panelOpen || terminalInEditor ? ["panel" as const] : []),
       ]}/>
       <ToolDestinationMenu tools={tools}/>
-      <EditorDragCue trace={trace} label={carriedEditorLabel} detail={dropCaption}
+      <EditorDragCue trace={trace} label={carriedEditorLabel} detail={dropCaption} subtitle={carriedEditorSubtitle}
         icon={carriedDocument ? <FileGlyph name={carriedDocument.name} size={16}/> : <Columns2 size={16}/>}
-        allowed={!!drop && !drop.insert?.unchanged}/>
+        dirty={!!carriedDocument && carriedDocument.text!==carriedDocument.saved} intent={dropIntent}/>
       <ToolDragPreview tools={tools}/>
       {validProjectRun && projectRun && <ProjectRunFlow intent={projectRun} busy={terminalBusy}
         launch={(choice,error)=>launchProject(projectRun,choice,error)} notify={notify}

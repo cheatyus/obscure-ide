@@ -1,0 +1,75 @@
+/* Carried editor preview. Explorer and tool ghosts keep their own presentation. */
+.obscure-drag-preview[data-drag-preview="editor"] {
+  min-inline-size: min(180px, calc(100vw - 14px));
+  max-inline-size: min(342px, calc(100vw - 14px));
+}
+.editor-drag-card {
+  background: var(--menu-surface, var(--active-tab));
+  color: var(--menu-text, var(--text));
+  border: 1px solid var(--menu-border, var(--line));
+  border-radius: 6px;
+  box-shadow: 0 2px 5px var(--shadow, #0004), 0 9px 22px -9px var(--shadow, #0007);
+  max-block-size: calc(100vh - 14px);
+  overflow: hidden;
+  font: 12px/1.35 var(--font-sans, system-ui);
+}
+.editor-drag-document {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 6px 9px;
+}
+.editor-drag-file-glyph {
+  display: grid;
+  flex: 0 0 23px;
+  block-size: 22px;
+  place-items: center;
+  color: var(--menu-icon, var(--muted));
+  border-radius: 4px;
+  background: var(--hover);
+}
+.editor-drag-name {
+  align-self: center;
+  flex: 1 1 auto;
+  min-inline-size: 0;
+}
+.editor-drag-name bdi {
+  display: block;
+  overflow-wrap: anywhere;
+}
+.editor-drag-name > [data-editor-drag-label] { font-weight: 620; }
+.editor-drag-subtitle { color: var(--menu-muted, var(--muted)); font-size: 11px; }
+.editor-drag-unsaved {
+  flex: 0 0 5px;
+  block-size: 5px;
+  margin-block-start: 8px;
+  border-radius: 50%;
+  background: var(--theme-focus, var(--accent));
+}
+.editor-drag-destination {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  padding: 4px 9px 5px;
+  min-inline-size: 0;
+  border-block-start: 1px solid var(--menu-separator, var(--line));
+  color: var(--menu-muted, var(--muted));
+  font-size: 11px;
+}
+.editor-drag-destination bdi { overflow-wrap: anywhere; min-inline-size: 0; }
+.editor-drag-destination > svg { margin-block-start: 1px; flex: none; }
+[data-drag-allowed="true"] .editor-drag-destination {
+  color: var(--menu-focus-text, var(--text));
+  background: var(--menu-focus, var(--hover));
+}
+[data-drag-allowed="true"] .editor-drag-destination > svg {
+  color: var(--theme-focus, var(--accent));
+}
+@media (prefers-reduced-motion: no-preference) {
+  .editor-drag-card { transition: opacity 80ms cubic-bezier(.23,1,.32,1); }
+  @starting-style { .editor-drag-card { opacity: .78; } }
+}
+@media (forced-colors: active) {
+  .editor-drag-card { border-color: CanvasText; box-shadow: none; }
+  [data-drag-allowed="true"] .editor-drag-destination { border-color: Highlight; }
+}

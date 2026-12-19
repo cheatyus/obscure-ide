@@ -83,8 +83,8 @@
 .editor-dock-cue {
   position:absolute; inset:0; z-index:15; display:grid; place-items:center;
   box-sizing:border-box; overflow:hidden; pointer-events:none; user-select:none;
-  border:2px solid var(--theme-focus,var(--accent));
-  background:color-mix(in srgb,var(--accent) 16%,transparent);
+  border:1px solid var(--theme-focus,var(--accent));
+  background:color-mix(in srgb,var(--theme-focus,var(--accent)) 10%,transparent);
 }
 .editor-dock-cue[data-editor-dock-cue="left"] { right:50%; }
 .editor-dock-cue[data-editor-dock-cue="right"] { left:50%; }
@@ -94,18 +94,15 @@
   display:flex; align-items:center; gap:6px;
   padding:5px 8px; margin:4px; max-inline-size:calc(100% - 8px);
   min-inline-size:0; max-block-size:calc(100% - 8px); overflow:hidden;
-  border:1px solid var(--theme-focus,var(--accent)); border-radius:5px;
-  line-height:1.15; white-space:normal;
+  border:1px solid var(--menu-border,var(--line)); border-radius:5px;
+  line-height:1.25; white-space:normal;
   color:var(--menu-text,var(--text)); background:var(--menu-surface);
   font-size:var(--obs-ui-font,12px); font-weight:650;
-  animation:editor-dock-cue-in 90ms ease-out both;
 }
 .editor-dock-cue > span > svg { flex:none; }
-@keyframes editor-dock-cue-in {
-  from { opacity:0; transform:translateY(2px); }
-  to   { opacity:1; transform:none; }
+@media (forced-colors:active) {
+  .editor-dock-cue { border:2px solid Highlight; }
 }
-@media (prefers-reduced-motion:reduce) { .editor-dock-cue > span { animation:none; } }
 
 .editor-grid-sash {
   --sash-line:color-mix(in srgb,var(--gutter,var(--muted)) 64%,var(--editor));

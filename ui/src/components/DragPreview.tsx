@@ -11,6 +11,8 @@ export type DragPreviewProps = {
   icon?:ReactNode;
   kind?:"editor"|"explorer"|"tool";
   allowed?:boolean;
+  content?:ReactNode;
+  offsetY?:number;
 };
 const edge=7;
 function place(pointer:number,size:number,viewport:number,offset:number) {
@@ -19,7 +21,7 @@ function place(pointer:number,size:number,viewport:number,offset:number) {
 }
 
 /** Visual feedback only: never the hit target, drag payload or source of truth. */
-export function DragPreview({point,label,detail,icon,kind,allowed}:DragPreviewProps) {
+export function DragPreview({point,label,detail,icon,kind,allowed,content,offsetY=12}:DragPreviewProps) {
   const preview=useRef<HTMLDivElement|null>(null);
   const [size,setSize]=useState({w:0,h:0});
   const visible=point!==null;
@@ -36,14 +38,14 @@ export function DragPreview({point,label,detail,icon,kind,allowed}:DragPreviewPr
     return ()=>resize.disconnect();
   },[visible]);
   if(!point)return null;
-  const x=place(point.x,size.w,window.innerWidth,19),y=place(point.y,size.h,window.innerHeight,12);
+  const x=place(point.x,size.w,window.innerWidth,19),y=place(point.y,size.h,window.innerHeight,offsetY);
   // Preserve the extension when a long filename has to be elided. Generic
   // tool/group names and dotfiles still read as one intact label.
   const extension=(kind==="explorer" || kind==="editor") ? label.match(/[^./]([.][a-z0-9+_-]{1,8})$/i)?.[1] : undefined;
   return createPortal(<div aria-hidden="true" data-drag-preview={kind||"generic"}
     data-drag-allowed={allowed===undefined?undefined:String(allowed)} className="obscure-drag-preview"
     ref={preview} style={{transform:`translate3d(${x}px, ${y}px, 0)`}}>
-    <div className="obscure-drag-preview-card">
+    {content ?? <div className="obscure-drag-preview-card">
       <span className="obscure-drag-preview-icon">{icon||<Move size={15}/>}</span>
       <div className="obscure-drag-preview-copy">
         <strong className="obscure-drag-preview-label">
@@ -54,6 +56,6 @@ export function DragPreview({point,label,detail,icon,kind,allowed}:DragPreviewPr
           <span>{detail}</span>
         </span>}
       </div>
-    </div>
+    </div>}
   </div>,document.body);
 }
