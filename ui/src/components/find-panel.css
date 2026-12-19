@@ -14,7 +14,7 @@
   --find-control-hover: var(--menu-focus);
   --find-secondary: var(--menu-muted);
   position: absolute;
-  width: min(490px, calc(100% - 16px));
+  width: min(456px, calc(100% - 16px));
   max-height: calc(100vh - 128px);
   pointer-events: auto;
   border-radius: 8px;
@@ -22,8 +22,8 @@
   container-type: inline-size;
   display: grid;
   grid-auto-rows: max-content;
-  gap: 7px;
-  padding: 8px;
+  gap: 5px;
+  padding: 7px;
   overflow: auto;
   overscroll-behavior: contain;
   border: 1px solid var(--menu-border);
@@ -42,11 +42,13 @@
 }
 .obscure-find-options {
   flex-wrap: wrap;
-  column-gap: 11px;
+  column-gap: 9px;
   row-gap: 2px;
 }
 .obscure-find-actions {
-  flex: 0 0 202px;
+  /* Translations have different widths. Give unused action space back to the field. */
+  flex: 0 1 auto;
+  max-width: 66%;
   flex-wrap: wrap;
 }
 .cm-editor .cm-panel.cm-search.obscure-floating-find :is(button, input, label) {
@@ -116,7 +118,7 @@
   background: var(--find-control-hover);
 }
 .cm-editor .cm-panel.cm-search.obscure-floating-find .cm-textfield {
-  flex: 1 1 100px;
+  flex: 1 1 116px;
   min-width: 0;
   width: auto;
   height: 30px;
@@ -190,6 +192,7 @@
   .obscure-find-actions,
   .cm-editor .cm-panel.cm-search.obscure-floating-find .cm-textfield {
     flex: none;
+    max-width: none;
   }
 }
 @media (forced-colors: active) {
