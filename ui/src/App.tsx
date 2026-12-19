@@ -1742,10 +1742,22 @@ export function App() {
     const at=groupIds.indexOf(seat);
     return groupIds[at+1] || groupIds[at-1];
   }
-  function closeEditorGroup(seat:GroupId) {
+  function closeEditorGroup(seat:GroupId, restoreFocus=false) {
     returnToEditor();
     const next=neighbor(seat);
-    if(next)changeGrid(state=>closeGridGroup(state,seat,next),true);
+    if(!next)return;
+    changeGrid(state=>closeGridGroup(state,seat,next),true);
+    if (restoreFocus) requestAnimationFrame(() => {
+      const grid=gridNow.current;
+      const editor=codeEditor(grid.groups[grid.focus]?.selected || "");
+      if (editor) editor.focus();
+      else {
+        const group=editorWorkspace.current?.querySelector<HTMLElement>(
+          '[data-editor-group="'+CSS.escape(grid.focus)+'"]');
+        (group?.querySelector<HTMLElement>("[data-editor-group-grip]") || centerStage.current)
+          ?.focus({preventScroll:true});
+      }
+    });
   }
   function editorMoveDestination(seat:GroupId) {return neighbor(seat) || splitGroups("right",seat);}
   function openEntryBeside(entry:Entry,root:Workspace|null) {
@@ -2329,13 +2341,25 @@ export function App() {
     drop.insert && insertionName ? t(drop.insert.after?"Depois de {name}":"Antes de {name}",{name:insertionName}) :
     drop.zone==="center" ? t(carried?.kind==="group"?"Mesclar com {group}":"Mover para {group}",{group:dropDestination}) :
     t(groupDropDirection)+" · "+dropDestination;
-  const editorGroupTrigger=<button type="button" className="editor-group-action-menu" aria-haspopup="menu"
+  const editorGroupControls=<div className="editor-group-controls" role="group" aria-label={t("Controles dos editores")}>
+          <button type="button" className="editor-group-action-menu" data-editor-group-new-file
+            aria-label={t("Novo arquivo")} title={t("Novo arquivo")+" · "+groupDragName(groups.focus)+" ("+prefs.bindings.newFile+")"}
+            onClick={()=>addGroupFile(gridNow.current.focus)}>
+            <Plus size={16} aria-hidden="true"/>
+          </button>
+          <button type="button" className="editor-group-action-menu" data-editor-group-new
+            aria-label={t("Novo grupo de editores")} title={t("Novo grupo de editores")}
+            disabled={groupIds.length>=MAX_EDITOR_GROUPS} onClick={()=>splitGroups("right",gridNow.current.focus)}>
+            <Columns2 size={15} aria-hidden="true"/>
+          </button>
+          <button type="button" className="editor-group-action-menu" aria-haspopup="menu"
           aria-label={t("Ações do grupo ativo")} aria-expanded={!!editorGroupMenu}
           title={t("Ações do grupo ativo")+" · "+groupDragName(groups.focus)}
           onClick={event=>openEditorGroupMenu(event.currentTarget)}
           onKeyDown={event=>{if(event.key==="ArrowDown"){event.preventDefault();openEditorGroupMenu(event.currentTarget);}}}>
-          <MoreHorizontal size={17} aria-hidden="true"/>
-        </button>;
+            <MoreHorizontal size={17} aria-hidden="true"/>
+          </button>
+        </div>;
   function renderEditorGroup(seat:GroupId) {
     const side=seat!==primarySeat, doc=currentIn(seat), index=groupIds.indexOf(seat);
     const split=groupIds.length>1, active=groups.focus===seat;
@@ -2349,14 +2373,20 @@ export function App() {
       : trailFor(null,null);
     const button=(text:string, action:()=>void, icon:React.ReactNode, on=false, disabled=false) =>
       <button type="button" title={t(text)} aria-label={t(text)} className={on ? "on" : undefined} disabled={disabled} onClick={action}>{icon}</button>;
-    const groupGrip=split && <button type="button" data-editor-group-grip
+    const closeLabel=t("Fechar grupo de editores {number}",{number:index+1});
+    const groupGrip=split && <><button type="button" data-editor-group-grip
       aria-label={t("Arrastar grupo de editores")} aria-description={groupDragName(seat)+(active?" · "+t("Grupo ativo"):"")}
       title={gripTitle} {...dragGroup(seat)}>
       <GripVertical size={10} aria-hidden="true"/>
       <span className="editor-group-number" aria-hidden="true">{index+1}
         <span className="editor-group-state">{active && <Check className="editor-group-check" size={9} strokeWidth={3}/>}</span>
       </span>
-    </button>;
+    </button>
+    <button type="button" data-editor-group-close aria-label={closeLabel}
+      title={closeLabel+" · "+t("As abas são mantidas no grupo vizinho.")}
+      onClick={()=>closeEditorGroup(seat,true)}>
+      <X size={14} aria-hidden="true"/>
+    </button></>;
     return <section className={"editor-group " + (side ? "split-side" : "editor-primary")}
       aria-label={side && groupIds.length>2 ? t("Grupo de editores {number}", {number:index+1}) : t(side ? "Editor lateral" : "Grupo principal de editores")}
       data-editor-group={seat} data-active-group={active || undefined}
@@ -2365,6 +2395,7 @@ export function App() {
       data-group-drop-zone={drop?.target===seat ? (drop.insert ? "insert" : drop.zone) : undefined}
       data-group-carrying={carried?.kind==="group" && carried.id===seat || undefined}
       data-tab-insert-empty={drop?.target===seat && !!drop.insert && !drop.insert.markerUid && !drop.insert.unchanged || undefined}
+      tabIndex={!doc && split ? -1 : undefined}
       onFocusCapture={()=>changeGrid(state=>focusGroup(state,seat))}>
       {(tabs.length>0 || groupIds.length>1 || terminalInEditor) &&
         <EditorGroupTabStrip tabs={listedIn(seat)} active={doc?.uid || ""}
@@ -2397,7 +2428,10 @@ export function App() {
             onEdit={editGroupDocument}/>
           {showing && <Preview key={doc.uid} text={doc.text} close={()=>setMarkdownPreview(doc.uid,false)}/>}
         </>}
-      </div> : groupIds.length>1 ? <div className="editor-group-empty"><span>{t("Grupo vazio")}</span></div> : <Welcome folder={run(openFolder)} file={run(openFiles)} newFile={newFile} commands={showPalette}/>}
+      </div> : groupIds.length>1 ? <div className="editor-group-empty" onPointerDown={event=>{
+        if (event.button !== 0) return;
+        event.currentTarget.closest<HTMLElement>(".editor-group")?.focus({preventScroll:true});
+      }}><span>{t("Grupo vazio")}</span></div> : <Welcome folder={run(openFolder)} file={run(openFiles)} newFile={newFile} commands={showPalette}/>}
       {drop?.target===seat && !drop.insert && <div className="editor-dock-cue" key={drop.zone}
         data-editor-dock-cue={drop.zone} aria-hidden="true">
         <span>{drop.zone==="center" ? <ArrowLeftRight size={14}/> : drop.zone==="top" || drop.zone==="bottom"
@@ -2493,7 +2527,7 @@ export function App() {
             })();
           }}
         />
-        {!layout.statusBarVisible && editorGroupTrigger}
+        {!layout.statusBarVisible && editorGroupControls}
         <WindowControls
           maximized={maximized}
           minimize={run(async () => {
@@ -3073,7 +3107,7 @@ export function App() {
         >
           <Settings size={15} aria-hidden="true" />
         </button>
-        {layout.statusBarVisible && editorGroupTrigger}
+        {layout.statusBarVisible && editorGroupControls}
         <div className="flex-1" />
         {!!viewMode && (
           <span>{t("Somente leitura ·")} {viewMode === "hex" ? t("Hexadecimal") : "PNG"}

@@ -48,6 +48,11 @@
 }
 .editor-group button[data-group-tab-draggable] { user-select:none; }
 
+.editor-group-controls { display:inline-flex; flex:none; align-items:center; gap:2px; }
+.editor-group-tools > [data-editor-group-close] { flex:0 0 24px; color:var(--text); }
+.editor-group-tools > [data-editor-group-close]:focus-visible {
+  outline:1px solid var(--theme-focus,var(--accent)); outline-offset:-2px;
+}
 .editor-group-action-menu {
   flex:0 0 28px; inline-size:28px; block-size:26px;
   color:var(--top-text,var(--text)); border-radius:4px;
@@ -63,6 +68,7 @@
   outline:1px solid var(--theme-focus,var(--accent)); outline-offset:-2px;
 }
 @media (max-width:650px) {
+  .editor-group-controls { gap:0; }
   .editor-group-action-menu { flex-basis:22px; inline-size:22px; }
 }
 

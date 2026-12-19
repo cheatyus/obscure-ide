@@ -1,5 +1,8 @@
 // Product-owned editor/workbench text; EN, FR, IT, RU.
 export const appLabels = {
+  "Controles dos editores":["Editor controls","Commandes de l’éditeur","Controlli dell’editor","Управление редакторами"],
+  "Novo grupo de editores":["New editor group","Nouveau groupe d’éditeurs","Nuovo gruppo di editor","Новая группа редакторов"],
+  "Fechar grupo de editores {number}":["Close editor group {number}","Fermer le groupe d’éditeurs {number}","Chiudi il gruppo di editor {number}","Закрыть группу редакторов {number}"],
   "Ações do grupo ativo":["Active group actions","Actions du groupe actif","Azioni gruppo attivo","Действия активной группы"],
   "Mover aba para…":["Move tab to…","Déplacer l’onglet vers…","Sposta scheda in…","Переместить вкладку в…"],
   "Mover grupo para…":["Move group to…","Déplacer le groupe vers…","Sposta gruppo in…","Переместить группу в…"],
