@@ -1,6 +1,6 @@
 # Executar, compilar e depurar
 
-Salve o arquivo e procure os controles à direita do caminho, acima do código. Em um arquivo de código com suporte à execução, o **▶** inicia o arquivo ativo. Em um `.vcxproj`, `.sln` ou `.slnx`, o **▶ Iniciar sem depurar** [abre o aplicativo C++ já compilado](#executar-um-projeto-c) sem compilar novamente. O **martelo** só compila. A seta **Opções de execução** abre as outras ações.
+Salve o arquivo e use a barra de ações no topo do editor. Nela ficam os controles de execução, Salvar, Hex, Novo arquivo e os comandos de layout e grupos. Em um arquivo de código com suporte à execução, o **▶** inicia o arquivo ativo. Em um `.vcxproj`, `.sln` ou `.slnx`, o **▶ Iniciar sem depurar** [abre o aplicativo C++ já compilado](#executar-um-projeto-c) sem compilar novamente. O **martelo** só compila. A seta **Opções de execução** abre as outras ações.
 
 - **Executar** inicia o arquivo ou projeto. Pode compilar primeiro, por exemplo num projeto Rust com Cargo.
 - **Compilar** gera a saída sem iniciar o programa.
@@ -49,7 +49,7 @@ O Terminal mostra a saída de cada ação, o início do aplicativo e o código d
 
 ## Sessões e resultados
 
-A saída da execução ou compilação aparece no **Terminal** integrado. Para parar o programa aberto pelo Play, use o quadrado **Parar execução** na barra do editor, mesmo se o painel estiver oculto ou outro terminal estiver selecionado. **Encerrar sessão**, dentro do painel, atua apenas na sessão que você selecionou. Depois que a sessão terminar e a saída for coletada, **Remover sessão encerrada** fecha a sessão sem apagar arquivos ou resultados. Para o inspetor de JavaScript, use os controles do painel **Debug**.
+Ao usar o Play num arquivo de código, a saída abre como uma aba ao lado do arquivo, sem abrir o painel inferior. A execução não termina ao fechar apenas a aba de saída. Use o quadrado **Parar execução** na mesma barra do Play para encerrar o programa. O Terminal integrado continua disponível para sessões manuais e ações que usam o painel. **Encerrar sessão**, dentro do painel, atua apenas na sessão que você selecionou. Depois que a sessão terminar e a saída for coletada, **Remover sessão encerrada** fecha a sessão sem apagar arquivos ou resultados. Para o inspetor de JavaScript, use os controles do painel **Debug**.
 
 ### Terminal interativo
 
