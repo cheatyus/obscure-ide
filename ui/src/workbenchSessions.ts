@@ -1,6 +1,7 @@
 import { useI18n } from "./i18n";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { bridge, result, type RunAction } from "./bridge";
+import { RunProblemMatcher, type RunProblem } from "./run-diagnostics";
 
 export type LocalProfile = {
   id: string;
@@ -44,6 +45,9 @@ type TerminalSession = LocalSession & {
   logs: Chunk[];
   clipped: boolean;
   ports: LocalPort[];
+  runSourceId?: string;
+  runSourcePath?: {absolute: string; relative: string | null};
+  runProblems?: readonly RunProblem[];
 };
 export type WorkbenchEvent = {
   id: number;
@@ -136,6 +140,7 @@ export function useWorkbenchSessions(open: boolean, ready: boolean) {
   const actionLock = useRef(false);
   const parsers = useRef(new Map<string, Record<Chunk["stream"], PlainTextState>>());
   const pollFailed = useRef(new Set<string>());
+  const problemMatchers = useRef(new Map<string, RunProblemMatcher>());
   const inFlight = useRef(new Set<string>());
   const eventSequence = useRef(0);
   const refreshToken = useRef(0);
@@ -198,18 +203,34 @@ export function useWorkbenchSessions(open: boolean, ready: boolean) {
     }
   }, [emit]);
 
-  const add = useCallback((session: LocalSession) => {
+  const add = useCallback((session: LocalSession, fileId?: string) => {
     const channel = isDebug(session.kind) ? "debug" : "terminal";
     update((xs) => {
       if (xs.some((entry) => entry.id === session.id)) return xs;
-      const next = [...xs, { ...session, cursor: 0, running: true, draining: false, exitCode: null, logs: [], clipped: false, ports: [] }];
+      const previous = fileId ? xs.map(row => {
+        if (row.runSourceId !== fileId) return row;
+        problemMatchers.current.delete(row.id);
+        return {...row,runProblems:undefined};
+      }) : xs;
+      const next = [...previous, { ...session, runSourceId: fileId, cursor: 0, running: true, draining: false, exitCode: null, logs: [], clipped: false, ports: [] }];
       const removable = next.find((item) => !item.running && !item.draining);
       if (next.length > MAX_SESSIONS && removable) {
         parsers.current.delete(removable.id);
+        problemMatchers.current.delete(removable.id);
         return next.filter((item) => item.id !== removable.id);
       }
       return next;
     });
+    if (fileId) {
+      problemMatchers.current.set(session.id, new RunProblemMatcher(session.profile));
+      const api = bridge();
+      // Resolve only the capability used to run the file, never paths emitted
+      // by a subprocess. Missing metadata leaves the problem informational.
+      if (typeof api.entry_paths === "function")
+        void result(api.entry_paths(fileId)).then(runSourcePath => {
+          update(xs => xs.map(row => row.id === session.id ? {...row,runSourcePath} : row));
+        }, () => {});
+    }
     emit(channel, t("{name} iniciada.", { name: shellDisplayName(session.profile, session.label, t) }));
     return session;
   }, [emit, update, t]);
@@ -229,7 +250,7 @@ export function useWorkbenchSessions(open: boolean, ready: boolean) {
       const request = action ? api.session_file_action?.(action, file) : api.session_run_file?.(null, file);
       if (!request) throw Error(t("Execução de arquivo indisponível."));
       const session = await result(request);
-      return session ? add(session) : null;
+      return session ? add(session, file) : null;
     }, onError), [perform, add, t]);
   const runSelected = (id: string, text: string) => perform("run-selected", "terminal", async () => {
     const api = bridge();
@@ -277,6 +298,7 @@ export function useWorkbenchSessions(open: boolean, ready: boolean) {
     const row = current.current.find((s) => s.id === id);
     if (!row || row.running || row.draining) return;
     parsers.current.delete(id);
+    problemMatchers.current.delete(id);
     pollFailed.current.delete(id);
     update((xs) => xs.filter((x) => x.id !== id));
   };
@@ -296,15 +318,27 @@ export function useWorkbenchSessions(open: boolean, ready: boolean) {
         parser = { stdout: { mode: "text", cr: false }, stderr: { mode: "text", cr: false } };
         parsers.current.set(id, parser);
       }
+      const matcher = problemMatchers.current.get(id);
+      if (data.dropped) matcher?.breakGap();
       const batch: Chunk[] = [];
+      let seen = after;
       for (const chunk of data.chunks) {
-        if (chunk.seq <= after) continue;
+        if (chunk.seq <= seen) continue;
+        seen = chunk.seq;
         const text = plainTerminalText(chunk.text, parser[chunk.stream] ?? parser.stdout);
-        if (text) batch.push({ ...chunk, text: text.slice(-TEXT_LIMIT) });
+        if (text) {
+          batch.push({ ...chunk, text: text.slice(-TEXT_LIMIT) });
+          matcher?.push(text, chunk.stream);
+        }
       }
       const cursor = Math.max(after, data.next_cursor);
       const running = data.running;
       const draining = !running && data.has_more === true;
+      if (matcher && !running && !draining) {
+        matcher.finish();
+        problemMatchers.current.delete(id);
+      }
+      const runProblems = matcher?.problems ?? old.runProblems;
       const debugState = running ? state === undefined ? old.debugState : state : null;
       const sameDebug = debugState === old.debugState || (
         debugState?.connected === old.debugState?.connected && debugState?.paused === old.debugState?.paused
@@ -313,7 +347,7 @@ export function useWorkbenchSessions(open: boolean, ready: boolean) {
       const ports = running ? (data.ports || []) : [];
       const samePorts = old.ports.length === ports.length && old.ports.every((p, i) =>
         p.host === ports[i].host && p.port === ports[i].port && p.kind === ports[i].kind);
-      if (cursor === after && !batch.length && old.running === running && old.draining === draining && old.exitCode === data.exit_code && samePorts && sameDebug && (!data.dropped || old.clipped))
+      if (cursor === after && !batch.length && old.running === running && old.draining === draining && old.exitCode === data.exit_code && samePorts && sameDebug && runProblems === old.runProblems && (!data.dropped || old.clipped))
         return;
       if (!running && old.running)
         emit(
@@ -325,7 +359,7 @@ export function useWorkbenchSessions(open: boolean, ready: boolean) {
         );
       const retained = batch.length ? boundedLogs(old.logs, batch) : { logs: old.logs, clipped: false };
       update((xs) => xs.map((s) => s.id === id ? {
-        ...s, cursor, running, draining, ports, debugState, exitCode: data.exit_code, logs: retained.logs,
+        ...s, cursor, running, draining, ports, debugState, exitCode: data.exit_code, logs: retained.logs, runProblems,
         clipped: old.clipped || retained.clipped || data.dropped,
       } : s));
     };

@@ -186,6 +186,13 @@ export const panelLabels: Record<string, readonly [string,string,string,string]>
     "Elenco dei problemi",
     "Список проблем"
   ],
+  "Linha {line}": ["Line {line}", "Ligne {line}", "Riga {line}", "Строка {line}"],
+  "Os filtros se aplicam aos diagnósticos do editor e da execução.": [
+    "Filters apply to editor and run diagnostics.",
+    "Les filtres s’appliquent aux diagnostics de l’éditeur et de l’exécution.",
+    "I filtri si applicano alla diagnostica dell’editor e dell’esecuzione.",
+    "Фильтры применяются к диагностике редактора и выполнения."
+  ],
   "Linha {line}, coluna {column}": [
     "Line {line}, column {column}",
     "Ligne {line}, colonne {column}",

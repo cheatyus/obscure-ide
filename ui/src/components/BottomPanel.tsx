@@ -2,7 +2,7 @@ import { LayoutDivider, type LayoutResize } from "./LayoutDivider";
 import type { PanelDockDrag } from "./PanelDockDrop";
 import type { PanelPosition } from "../workbench-layout";
 import { useI18n } from "../i18n";
-import { useEffect, useImperativeHandle, useRef, useState } from "react";
+import { useEffect, useImperativeHandle, useMemo, useRef, useState } from "react";
 import type { ReactNode, Ref } from "react";
 import type { RunAction } from "../bridge";
 import {
@@ -12,6 +12,7 @@ import {
 } from "lucide-react";
 import { shellDisplayName, useWorkbenchSessions } from "../workbenchSessions";
 import type { LocalDebugAction, SessionTools, WorkbenchSession } from "../workbenchSessions";
+import { belongsToRunSource, runProblemFile } from "../run-diagnostics";
 import { WorkbenchPicker } from "./WorkbenchPicker";
 import { TerminalLog } from "./TerminalLog";
 import { TerminalPane, terminalMemory } from "./TerminalPane";
@@ -31,6 +32,15 @@ export type WorkbenchDiagnostic = {
   source?: string;
   fileLabel?: string;
 };
+type DisplayProblem = Omit<WorkbenchDiagnostic, "line" | "column"> & {
+  line?: number;
+  column?: number;
+  jumpable?: boolean;
+};
+const runnerLabels: Readonly<Record<string,string>> = {
+  cpp:"C++", rust:"Rust", dotnet:".NET", msbuild:"MSBuild", java:"Java", python:"Python",
+  node:"Node.js", lua:"Lua", powershell:"PowerShell", cmd:"CMD",
+};
 type DebugFile = { id: string; name: string };
 type Props = {
   onTab: (tab: ToolViewId) => void;
@@ -48,6 +58,7 @@ type Props = {
   diagnostics?: readonly WorkbenchDiagnostic[];
   diagnosticsBusy?: boolean;
   fileLabel?: string;
+  fileId?: string;
   onJump?: (line: number, column: number) => void;
   debugFile?: DebugFile | null;
   position: PanelPosition;
@@ -112,7 +123,7 @@ function SessionToolsBar({ session, shell }: { session: WorkbenchSession; shell:
 }
 
 function ProblemsPane({ diagnostics, busy, fileLabel, onJump }: {
-  diagnostics?: readonly WorkbenchDiagnostic[];
+  diagnostics?: readonly DisplayProblem[];
   busy?: boolean;
   fileLabel?: string;
   onJump?: (line: number, column: number) => void;
@@ -124,7 +135,7 @@ function ProblemsPane({ diagnostics, busy, fileLabel, onJump }: {
   const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(new Set());
   const term = query.trim().toLocaleLowerCase();
   const extensions = extension.toLocaleLowerCase().split(/[ ,;]+/).filter(Boolean).map(ext => ext.startsWith(".") ? ext : "." + ext);
-  const groups = new Map<string, WorkbenchDiagnostic[]>();
+  const groups = new Map<string, DisplayProblem[]>();
   for (const item of diagnostics ?? []) {
     const label = item.fileLabel ?? fileLabel ?? "";
     if (!levels[item.severity] || (extensions.length && !extensions.some(ext=>label.toLocaleLowerCase().endsWith(ext)))) continue;
@@ -147,25 +158,28 @@ function ProblemsPane({ diagnostics, busy, fileLabel, onJump }: {
         key={level} title={label} aria-label={label} aria-pressed={levels[level]} data-level={level}
         onClick={()=>setLevels(previous=>({...previous,[level]:!previous[level]}))}><AlertCircle size={14}/></button>)}
     </div>
-    {!fileLabel ? <Empty icon={<CircleHelp size={20} />}><strong>{t("Nenhum arquivo ativo")}</strong><p>{t("Abra um arquivo para ver os diagnósticos disponíveis.")}</p></Empty>
+    {!diagnostics?.length ? (
+      !fileLabel ? <Empty icon={<CircleHelp size={20} />}><strong>{t("Nenhum arquivo ativo")}</strong><p>{t("Abra um arquivo para ver os diagnósticos disponíveis.")}</p></Empty>
       : busy ? <Empty icon={<Activity size={20} />}><strong>{t("Analisando {file}…", { file: fileLabel })}</strong></Empty>
       : !diagnostics ? <Empty icon={<CircleHelp size={20} />}><strong>{t("Sem analisador para este arquivo")}</strong></Empty>
-      : !diagnostics.length ? <Empty icon={<Activity size={21} />}><strong>{t("Nenhum erro de sintaxe encontrado")}</strong><p>{fileLabel}</p></Empty>
-      : !groups.size ? <Empty icon={<Filter size={20} />}><strong>{t("Nenhum problema corresponde aos filtros")}</strong><p>{t("Os filtros se aplicam aos diagnósticos disponíveis do editor.")}</p></Empty>
+      : <Empty icon={<Activity size={21} />}><strong>{t("Nenhum erro de sintaxe encontrado")}</strong><p>{fileLabel}</p></Empty>
+      )
+      : !groups.size ? <Empty icon={<Filter size={20} />}><strong>{t("Nenhum problema corresponde aos filtros")}</strong><p>{t("Os filtros se aplicam aos diagnósticos do editor e da execução.")}</p></Empty>
       : <ul className="wb-items" aria-label={t("Lista de problemas")}>
         {[...groups].map(([label,rows])=><li key={label}>
           <button type="button" className="wb-problem-group" aria-expanded={!collapsed.has(label)} onClick={()=>setCollapsed(old=>{
             const next=new Set(old); if(next.has(label))next.delete(label);else next.add(label);return next;
           })}><ChevronRight size={13}/>{label}<small>{rows.length}</small></button>
           {!collapsed.has(label)&&<ul>{rows.map((diagnostic,index)=>{
+            const {line, column, source} = diagnostic;
+            const location = line && (column ? t("Linha {line}, coluna {column}", {line,column}) : t("Linha {line}", {line}));
+            const detail = [location,source].filter(Boolean).join(" · ");
             const value=<>
               <AlertCircle size={15} data-level={diagnostic.severity}/>
-              <span className="wb-item-body">{diagnostic.message}
-                <small>{t("Linha {line}, coluna {column}", { line: diagnostic.line, column: diagnostic.column })}{diagnostic.source?" · "+diagnostic.source:""}</small>
-              </span>
+              <span className="wb-item-body">{diagnostic.message}{detail && <small>{detail}</small>}</span>
             </>;
-            return <li key={index}>{onJump
-              ? <button type="button" className="wb-row" onClick={()=>onJump(diagnostic.line,diagnostic.column)}>{value}</button>
+            return <li key={index}>{onJump && line && diagnostic.jumpable !== false
+              ? <button type="button" className="wb-row" onClick={()=>onJump(line,column ?? 1)}>{value}</button>
               : <span className="wb-row">{value}</span>}</li>;
           })}</ul>}
         </li>)}
@@ -292,7 +306,7 @@ function PortsPane({ sessions }: {sessions: readonly WorkbenchSession[]}) {
 
 export function BottomPanel({
   onTab, open, tools, terminalSolo, onShowPanelGroups, onDockBelowEditor, sideToolVisible, fileRunRef, onSessionBusy, onToggle, ready = true, folderId = null,
-  diagnostics, diagnosticsBusy, fileLabel, onJump, debugFile, position, resize, drag,
+  diagnostics, diagnosticsBusy, fileLabel, fileId, onJump, debugFile, position, resize, drag,
   maximized, onToggleMaximized, onOpenTerminalSettings, onRunActiveFile, activeFileAction, getSelectedText,
   workingFolders = [], defaultProfile, onSetDefaultProfile, onOpenInEditor,
   dockedInEditor, onOpenNewWindow, launchRequest,
@@ -333,7 +347,26 @@ export function BottomPanel({
   const panelGroup = tools.layout.regions.panel;
   const editorGroup:ToolGroup = {kind:"group",id:"terminal-editor",views:["terminal"]};
   const shownGroup = dockedInEditor || terminalSolo ? editorGroup : panelGroup;
-  const counters = { problems: diagnostics?.filter(entry=>entry.severity!=="info").length,
+  const problems = useMemo(() => {
+    const runRows: DisplayProblem[] = [];
+    const recent = new Set<string>();
+    for (let i=shell.sessions.length-1; i>=0 && runRows.length<360; i--) {
+      const session = shell.sessions[i], sid = session.runSourceId;
+      if (!sid || recent.has(sid)) continue;
+      recent.add(sid);     // A fresh run replaces the prior problems for this source.
+      for (const row of session.runProblems ?? []) {
+        if (runRows.length>=360) break;
+        runRows.push({
+          message: row.message, severity: row.severity, line: row.line, column: row.column,
+          fileLabel: runProblemFile(row.path) ?? session.label,
+          source: [runnerLabels[session.profile] ?? session.profile,row.code].filter(Boolean).join(" "),
+          jumpable: sid === fileId && belongsToRunSource(row.path,session.runSourcePath),
+        });
+      }
+    }
+    return runRows.length ? [...(diagnostics ?? []),...runRows] : diagnostics;
+  }, [diagnostics, fileId, shell.sessions]);
+  const counters = { problems: problems?.filter(entry=>entry.severity!=="info").length,
     ports:shell.sessions.reduce((n,s)=>n+s.ports.length,0),
     terminal:shell.sessions.filter(s=>s.kind!=="debug"&&s.running).length };
   return <><section aria-label={t(position === "bottom" || dockedInEditor ? "Painel inferior" : "Painel")} className="workbench-bottom" hidden={!open} data-dock={effectiveDock}
@@ -385,7 +418,7 @@ export function BottomPanel({
           } : undefined}/>
   </ToolSurface>
   <ToolSurface view="problems" tools={tools}>
-    <ProblemsPane diagnostics={diagnostics} busy={diagnosticsBusy} fileLabel={fileLabel} onJump={onJump}/>
+    <ProblemsPane diagnostics={problems} busy={diagnosticsBusy} fileLabel={fileLabel} onJump={onJump}/>
   </ToolSurface>
   <ToolSurface view="output" tools={tools}><OutputPane shell={shell}/></ToolSurface>
   <ToolSurface view="debug" tools={tools}>

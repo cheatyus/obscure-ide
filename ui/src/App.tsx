@@ -2693,6 +2693,7 @@ export function App() {
               diagnostics={analyzed.diagnostics}
               diagnosticsBusy={analyzed.busy}
               fileLabel={focused?.name}
+              fileId={focused?.id ?? undefined}
               onJump={jumpTo}
               debugFile={
                 focused?.id &&
