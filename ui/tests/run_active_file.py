@@ -84,9 +84,17 @@ def test():
         play = toolbar.locator("[data-run-active-file]")
         stop = toolbar.locator("[data-stop-play]")
         terminal = page.locator('[data-tool-content="terminal"]')
-        panel = page.locator(".workbench-bottom")
-        output = page.locator("[data-editor-run-console]")
-        run_tab = page.locator("[data-run-output-tab]:visible")
+        panel = page.locator('[data-terminal-slot="dock"] .workbench-bottom')
+        editor_dock = page.locator('[data-terminal-slot="editor"] .workbench-bottom')
+        terminal_tab = page.get_by_role("tab", name="Terminal no editor", exact=True).filter(visible=True)
+
+        def pick_session(label):
+            terminal.get_by_role("button", name="Selecionar sessão", exact=True).click()
+            page.get_by_role("listbox", name="Selecionar sessão", exact=True).get_by_role("option", name=label).click()
+
+        def lower_saved():
+            return page.evaluate("()=>!!prefs.profiles[prefs.activeProfile].settings.panel")
+
         expect(panel).to_be_hidden()
         open_file("broken.json")
         page.wait_for_function("()=>runFixture.lookups.includes('json')")
@@ -125,8 +133,8 @@ def test():
         expect(page.get_by_role("status").filter(has_text="Falha de runtime confirmada.")).to_be_visible()
         expect(panel).to_be_hidden()
 
-        # Create a manual lower console first, then close the lower pane.
-        # Python opens only the editor-output tab and keeps the same manual draft.
+        # Create a manual console, then close the lower pane. Play uses the
+        # exact same Terminal tool in the editor, not a shadow output viewer.
         page.keyboard.press("Control+j")
         expect(panel).to_be_visible()
         terminal.get_by_role("button", name="Nova sessão", exact=True).click()
@@ -135,59 +143,76 @@ def test():
         terminal.evaluate("(node)=>window.initialTerminal=node")
         page.keyboard.press("Control+j")
         expect(panel).to_be_hidden()
+        page.wait_for_function("()=>!prefs.profiles[prefs.activeProfile].settings.panel")
         page.evaluate("()=>{runFixture.next='success'}")
         play.click()
-        expect(output.get_by_text("Saída de My report.PY", exact=False)).to_be_visible()
-        expect(run_tab).to_have_attribute("aria-selected","true")
+        expect(editor_dock.locator(".wb-log")).to_contain_text("Saída de My report.PY")
+        expect(terminal_tab).to_have_attribute("aria-selected","true")
         expect(panel).to_be_hidden()
+        assert not lower_saved()
+        assert terminal.evaluate("(node)=>window.initialTerminal===node")
         expect(stop).to_be_enabled()
-        expect(output.locator("[data-stop-play]")).to_have_count(0)
-        # The lower ToolSurface is detached while closed; compare its exact
-        # portal node after reopening below, not via an invisible selector.
+        expect(page.locator("[data-editor-run-console],[data-run-output-tab]")).to_have_count(0)
 
-        # Return to the still-mounted original editor, keep a draft in it,
-        # then come back to the output tab without losing the draft.
+        # Return to code and revisit the real Terminal without touching lower
+        # preferences, the editor draft, or the manual console.
         page.get_by_role("tab", name=re.compile("^My report.PY")).filter(visible=True).click()
-        expect(output).to_be_hidden()
+        expect(editor_dock).to_be_hidden()
         editor.press("Control+End")
         page.keyboard.insert_text(" # local draft after launch")
         expect(editor).to_contain_text("local draft after launch")
-        run_tab.click()
-        expect(output.get_by_text("Saída de My report.PY", exact=False)).to_be_visible()
+        terminal_tab.click()
+        expect(editor_dock.locator(".wb-log")).to_contain_text("Saída de My report.PY")
+        assert not lower_saved()
+        pick_session(re.compile(r"^1\."))
+        expect(command).to_have_value("keep me; never send me")
         stop.click()
-        expect(output.get_by_text("Última parte final", exact=False)).to_be_visible()
+        page.wait_for_function("()=>panelFixture.stopped.length===1")
+        assert page.evaluate("()=>panelFixture.stopped[0]===runFixture.started[0].id")
+        pick_session(re.compile("My report.PY"))
+        expect(editor_dock.locator(".wb-log")).to_contain_text("Última parte final")
         page.get_by_role("tab", name=re.compile("^My report.PY")).filter(visible=True).click()
         expect(editor).to_contain_text("local draft after launch")
         expect(stop).to_have_count(0)
         expect(panel).to_be_hidden()
+        assert not lower_saved()
 
-        # A different focused group supplies the exact Node file. Opening an
-        # editor-run tab does not change an already-open lower Terminal.
+        # Reuse the already-docked Terminal editor tab from a different group.
         editor_group_action(page, main, "Dividir à direita")
         other = page.locator("[data-editor-group]").nth(1)
         open_file("app.js")
         expect(other).to_have_attribute("data-active-group", "true")
-        page.keyboard.press("Control+j")
+        play.click()
+        expect(editor_dock.locator(".wb-log")).to_contain_text("Saída de app.js")
+        expect(panel).to_be_hidden()
+        assert not lower_saved()
+        assert page.evaluate("()=>runFixture.calls.at(-1).id") == "app"
+        stop.click()
+        expect(stop).to_have_count(0)
+
+        # An explicit move into the lower panel remains available. Once open,
+        # Play selects this same lower Terminal instead of relocating it.
+        editor_dock.get_by_role("button",name="Mover para o painel",exact=True).click()
         expect(panel).to_be_visible()
+        expect(terminal_tab).to_have_count(0)
+        pick_session(re.compile(r"^1\."))
         expect(command).to_have_value("keep me; never send me")
         before = panel.bounding_box()
         play.click()
-        expect(output.get_by_text("Saída de app.js", exact=False)).to_be_visible()
-        expect(panel).to_be_visible()
-        expect(command).to_have_value("keep me; never send me")
+        expect(panel.locator(".wb-log")).to_contain_text("Saída de app.js")
+        expect(stop).to_be_enabled()
+        expect(editor_dock).to_have_count(0)
         assert terminal.evaluate("(node)=>window.initialTerminal===node")
         assert page.evaluate("()=>runFixture.calls.at(-1).id") == "app"
         after = panel.bounding_box()
         assert all(abs(before[key] - after[key]) <= 2 for key in ("x","y","width","height")), (before, after)
-        # Closing output does not end the running process or the manual shell.
-        page.get_by_role("button", name="Fechar aba da execução",exact=True).filter(visible=True).click()
-        expect(output).to_have_count(0)
-        expect(panel).to_be_visible()
+        panel.get_by_role("button",name="Ocultar painel inferior",exact=True).click()
+        expect(panel).to_be_hidden()
         expect(stop).to_be_enabled()
-        assert page.evaluate("()=>panelFixture.stopped[0]===runFixture.started[0].id&&panelFixture.stopped.length===1")
+        assert page.evaluate("()=>panelFixture.stopped.length===2")
         stop.click()
         expect(stop).to_have_count(0)
-        assert page.evaluate("()=>panelFixture.started.length===1&&panelFixture.input.length===0&&panelFixture.stopped[1]===runFixture.started[1].id")
+        assert page.evaluate("()=>panelFixture.started.length===1&&panelFixture.input.length===0&&panelFixture.stopped[2]===runFixture.started[2].id")
 
         # MSBuild targets show a distinct build action and native wording, not Play.
         open_file("Sample.csproj")
@@ -205,8 +230,40 @@ def test():
             expect(button).to_have_accessible_name(build_label)
             expect(page.locator("dialog.obs-preferences h2")).to_have_text(settings_label)
         assert not errors, errors
+
+        # A saved sidebar Terminal wins over the editor fallback even when its
+        # sidebar is initially closed; no new lower panel or separate log tab.
+        sidebar = browser.new_page(viewport={"width":1290,"height":815})
+        sidebar.set_default_timeout(6000)
+        sidebar.on("pageerror",lambda error:errors.append(str(error)))
+        sidebar.add_init_script(MOCK + """
+            runFixture.next='success';
+            const group=(id,views)=>({kind:'group',id,views});
+            prefs.profiles[prefs.activeProfile].settings={
+              panel:false,secondarySidebar:false,
+              toolLayout:{version:1,regions:{
+                primary:group('tools-primary',['explorer','extensions']),
+                secondary:group('tools-secondary',['outline','timeline','terminal']),
+                panel:group('tools-main',['problems','output','debug','ports'])
+              }}
+            };
+        """)
+        sidebar.goto(url)
+        sidebar.locator("[data-obscure-ready=true]").wait_for()
+        sidebar.get_by_role("button",name="Abrir pasta",exact=True).first.click()
+        sidebar.locator(".tree").get_by_role("button",name="app.js",exact=True).click()
+        side_terminal = sidebar.locator('.secondary-side [data-tool-content="terminal"]')
+        expect(side_terminal).to_have_count(0)
+        sidebar.locator("[data-active-editor-actions] [data-run-active-file]").click()
+        expect(side_terminal.locator(".wb-log")).to_contain_text("Saída de app.js")
+        expect(sidebar.locator(".workbench-bottom")).to_be_hidden()
+        expect(sidebar.get_by_role("tab",name="Terminal no editor",exact=True)).to_have_count(0)
+        assert sidebar.evaluate("()=>!prefs.profiles[prefs.activeProfile].settings.panel")
+        sidebar.locator("[data-active-editor-actions] [data-stop-play]").click()
+        expect(side_terminal.locator(".wb-log")).to_contain_text("Última parte final")
+        assert not errors, errors
         browser.close()
-    print("PASS: Python/Node Play in editor output, closed and open lower panel unchanged, selected-group routing, preserved drafts, exact top Stop and Build.")
+    print("PASS: Python/Node share the real Terminal in editor, existing lower dock and sidebar, preserve drafts and no lower prefs on fallback; exact top Stop and Build.")
 
 
 if __name__ == "__main__":
