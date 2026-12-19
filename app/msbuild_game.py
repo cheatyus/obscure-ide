@@ -314,8 +314,12 @@ def _snapshot(path: Path, platform: str) -> Artifact:
     before = path.lstat()
     if not stat.S_ISREG(before.st_mode) or linklike(path):
         raise ValueError
+    path_identity = _stat_tuple(before)
     with open_regular_readonly(path) as (file, size):
-        if not 0 < size <= _MAX_EXE or _stat_tuple(os.fstat(file.fileno())) != _stat_tuple(before):
+        handle_identity = _stat_tuple(os.fstat(file.fileno()))
+        # On Windows these interfaces can report different ctime for the
+        # same image. Compare ctime within each interface, never across them.
+        if not 0 < size <= _MAX_EXE or handle_identity[:4] != path_identity[:4]:
             raise ValueError
         _check_pe(file, size, platform)
         file.seek(0)
@@ -327,11 +331,11 @@ def _snapshot(path: Path, platform: str) -> Artifact:
                 raise ValueError
             remaining -= len(data)
             checksum.update(data)
-        if _stat_tuple(os.fstat(file.fileno())) != _stat_tuple(before):
+        if _stat_tuple(os.fstat(file.fileno())) != handle_identity:
             raise ValueError
-    if _stat_tuple(path.lstat()) != _stat_tuple(before) or linklike(path):
+    if _stat_tuple(path.lstat()) != path_identity or linklike(path):
         raise ValueError
-    return Artifact(path, *_stat_tuple(before), checksum.hexdigest())
+    return Artifact(path, *path_identity, checksum.hexdigest())
 
 
 def snapshot_game_target(plan: GameBuildPlan) -> BuildBaseline | None:

@@ -125,11 +125,13 @@ class GameSequence:
         if not self.source_is_current():
             raise LocalizedValueError("O projeto mudou no disco. Reabra antes de executar.")
 
-    def _check_image(self, child, game, held):
+    def _check_image(self, child, game, held, pinned_identity):
         self._check()
+        verified_identity = _image_identity(game)
         if (not _within(game.path, self.plan.workspace)
-                or _identity(os.fstat(held.fileno())) != _image_identity(game)
-                or _identity(game.path.stat()) != _image_identity(game)
+                or _identity(os.fstat(held.fileno())) != pinned_identity
+                or pinned_identity[:4] != verified_identity[:4]
+                or _identity(game.path.lstat()) != verified_identity
                 or (child is not None and _process_image(child) != game.path)):
             raise LocalizedValueError("O executável mudou depois da compilação. Nada foi iniciado.")
         self._check()
@@ -149,6 +151,7 @@ class GameSequence:
         # large executable is still being hashed.
         held = _pin_image(launch_image) if launch_image is not None else nullcontext()
         with held as file:
+            pinned_identity = _identity(os.fstat(file.fileno())) if file is not None else None
             if launch_image is not None and not same_verified_game(self.plan, launch_image):
                 raise LocalizedValueError("O executável mudou depois da compilação. Nada foi iniciado.")
 
@@ -156,7 +159,7 @@ class GameSequence:
                 if launch_image is None:
                     self._check()
                 else:
-                    self._check_image(child, launch_image, file)
+                    self._check_image(child, launch_image, file, pinned_identity)
 
             with self.lock:
                 self._check()
