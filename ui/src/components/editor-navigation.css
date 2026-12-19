@@ -123,3 +123,106 @@
 @container (max-width: 340px) {
   .obscure-minimap { display: none; }
 }
+.obscure-minimap-shell {
+  display: flex;
+  flex: 0 0 clamp(72px, 11.75cqi, 126px);
+  flex-direction: column;
+  align-self: stretch;
+  min-height: 0;
+  min-width: 0;
+  border-inline-start: 1px solid var(--line);
+  background: var(--panel, var(--editor));
+}
+.obscure-minimap-shell .obscure-minimap {
+  flex: 1 1 0;
+  min-height: 0;
+  border-inline-start: 0;
+}
+.obscure-minimap-lens-toggle {
+  justify-content: flex-start;
+  flex: 0 0 21px;
+  min-height: 21px;
+  padding: 0 7px;
+  gap: 4px;
+  border-block-end: 1px solid var(--line);
+  font: 550 10px/1 var(--font-sans);
+  color: var(--muted);
+}
+.obscure-minimap-lens-toggle:is(:hover:not(:disabled),[aria-pressed="true"]) {
+  background: var(--menu-focus, var(--hover));
+  color: var(--menu-focus-text, var(--text));
+}
+.obscure-minimap-lens {
+  position: fixed;
+  z-index: 24;
+  display: flex;
+  flex-direction: column;
+  max-width: calc(100vw - 16px);
+  max-height: min(225px, calc(100vh - 16px));
+  overflow: hidden;
+  box-sizing: border-box;
+  background: var(--menu-surface, var(--editor));
+  color: var(--menu-text, var(--text));
+  border: 1px solid var(--menu-border, var(--line));
+  border-radius: 6px;
+  box-shadow: 0 6px 20px #0005;
+  pointer-events: none;
+}
+.obscure-minimap-lens[data-pinned] {
+  pointer-events: auto;
+}
+.obscure-minimap-lens-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 25px;
+  padding: 0 7px;
+  gap: 5px;
+  border-block-end: 1px solid var(--line);
+  color: var(--menu-muted, var(--muted));
+  font: 550 11px/1.35 var(--font-sans);
+  white-space: nowrap;
+}
+.obscure-minimap-lens-actions {
+  display: flex;
+  flex: none;
+}
+.obscure-minimap-lens-actions button {
+  padding: 0;
+  inline-size: 23px;
+  block-size: 23px;
+  border-radius: 3px;
+}
+.obscure-minimap-lens-lines {
+  min-height: 0;
+  padding-block: 4px;
+  overflow: hidden;
+  font: 11px/1.55 var(--font-mono);
+}
+.obscure-minimap-lens[data-pinned] .obscure-minimap-lens-lines {
+  overflow: auto;
+}
+.obscure-minimap-lens-line {
+  display: grid;
+  grid-template-columns: 42px minmax(0, 1fr);
+  gap: 7px;
+  min-inline-size: max-content;
+  min-height: 17px;
+  box-sizing: border-box;
+  padding-inline: 3px 8px;
+}
+.obscure-minimap-lens-line[aria-current="true"] {
+  background: var(--menu-focus, var(--hover));
+  box-shadow: inset 2px 0 var(--accent);
+}
+.obscure-minimap-lens-number {
+  color: var(--gutter, var(--muted));
+  text-align: end;
+}
+.obscure-minimap-lens-line code {
+  font: inherit;
+  white-space: pre;
+}
+@container (max-width: 340px) {
+  .obscure-minimap-shell { display: none; }
+}

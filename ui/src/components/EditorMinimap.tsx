@@ -1,7 +1,10 @@
-import { useEffect, useId, useRef, type KeyboardEvent, type PointerEvent } from "react";
+import { useEffect, useId, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
 import { EditorView } from "@codemirror/view";
 import { syntaxTree } from "@codemirror/language";
 import { minimapInk, minimapPalette, type Ink } from "./minimapInk";
+import { ZoomIn } from "lucide-react";
+import { useI18n } from "../i18n";
+import { MinimapLens } from "./MinimapLens";
 
 type Invalidator = (bitmap: boolean) => void;
 const subscribers = new WeakMap<EditorView, Invalidator>();
@@ -194,6 +197,16 @@ export function EditorMinimap({ view }: { view: EditorView | null }) {
   const thumb = useRef<HTMLDivElement>(null);
   const drag = useRef<{ pointer: number; offset: number } | null>(null);
   const scrollId = useId();
+  const lensId = scrollId + "-lens";
+  const toggle = useRef<HTMLButtonElement>(null);
+  const hoverTimer = useRef(0);
+  const hoverFrame = useRef(0);
+  const hoverLine = useRef(0);
+  const lastPeek = useRef<{ line: number; time: number } | null>(null);
+  const [lens, setLens] = useState<{line:number; mode:"hover"|"keyboard"|"pinned"} | null>(null);
+  const snapshot = useRef(lens);
+  snapshot.current = lens;
+  const { t } = useI18n();
 
   useEffect(() => {
     const rail = track.current;
@@ -215,8 +228,16 @@ export function EditorMinimap({ view }: { view: EditorView | null }) {
       rail.dataset.mapHeight = String(size.map.height);
       rail.dataset.mapLines = String(size.map.lineCount);
       rail.setAttribute("aria-valuenow", String(size.value));
-      rail.setAttribute("aria-valuetext", "Linhas " + size.first + "–" + size.last + " de " + size.map.lineCount);
+      rail.setAttribute("aria-valuetext", t("Linhas {from}–{to} de {total}", {
+        from: size.first, to: size.last, total: size.map.lineCount,
+      }));
       rail.setAttribute("aria-disabled", String(size.scroll.max <= 0));
+      const current = snapshot.current;
+      if (current && (!rail.clientWidth || !rail.clientHeight)) setLens(null);
+      else if (current?.mode === "keyboard") {
+        const middle = Math.floor((size.first + size.last) / 2);
+        if (middle !== current.line) setLens({ ...current, line: middle });
+      }
     }
     function schedule(bitmap: boolean) {
       if (!rail || !view || !image) return;
@@ -226,6 +247,7 @@ export function EditorMinimap({ view }: { view: EditorView | null }) {
         paintTimer = window.setTimeout(() => {
           paintTimer = 0;
           paintCanvas(image, rail, view);
+          if (snapshot.current) setLens(current => current && { ...current });
         }, view.state.doc.lines > 3000 ? 150 : 46);
       }
     }
@@ -249,7 +271,73 @@ export function EditorMinimap({ view }: { view: EditorView | null }) {
       drag.current = null;
       delete rail.dataset.dragging;
     };
-  }, [scrollId, view]);
+  }, [scrollId, view, t]);
+
+  useEffect(() => {
+    setLens(null);
+    lastPeek.current = null;
+    return () => {
+      window.clearTimeout(hoverTimer.current);
+      window.cancelAnimationFrame(hoverFrame.current);
+      hoverTimer.current = 0;
+      hoverFrame.current = 0;
+    };
+  }, [view]);
+
+  function cancelHover() {
+    window.clearTimeout(hoverTimer.current);
+    window.cancelAnimationFrame(hoverFrame.current);
+    hoverTimer.current = 0;
+    hoverFrame.current = 0;
+    hoverLine.current = 0;
+    setLens(current => current?.mode === "hover" ? null : current);
+  }
+
+  function showKeyboard() {
+    if (!view || !track.current || drag.current || snapshot.current?.mode === "pinned") return;
+    const size = bounds(track.current, view);
+    setLens({ line: Math.floor((size.first + size.last) / 2), mode: "keyboard" });
+  }
+
+  function togglePin() {
+    if (!view || !track.current) return;
+    if (snapshot.current?.mode === "pinned") {
+      setLens(null);
+      return;
+    }
+    const size = bounds(track.current, view);
+    const recent = lastPeek.current;
+    setLens({
+      line: snapshot.current?.line ?? (recent && Date.now() - recent.time < 1600
+        ? recent.line : Math.floor((size.first + size.last) / 2)),
+      mode: "pinned",
+    });
+  }
+
+  function peek(event: PointerEvent<HTMLDivElement>) {
+    if (!view || event.pointerType === "touch" || snapshot.current?.mode === "pinned") return;
+    const position = pointerY(event);
+    const map = projectLines(event.currentTarget.clientHeight, view.state.doc.lines);
+    if (!map.pitch || position < map.top - 2 || position > map.top + map.height + 2) {
+      cancelHover();
+      return;
+    }
+    hoverLine.current = Math.max(1, Math.min(map.lineCount, Math.floor((position - map.top) / map.pitch) + 1));
+    const show = () => {
+      const line = hoverLine.current;
+      if (!line || drag.current) return;
+      lastPeek.current = { line, time: Date.now() };
+      setLens(current => current?.mode === "pinned" || (current?.mode === "hover" && current.line === line)
+        ? current : { line, mode: "hover" });
+    };
+    if (snapshot.current?.mode === "hover") {
+      if (!hoverFrame.current) hoverFrame.current = window.requestAnimationFrame(() => {
+        hoverFrame.current = 0; show();
+      });
+    } else if (!hoverTimer.current) hoverTimer.current = window.setTimeout(() => {
+      hoverTimer.current = 0; show();
+    }, 165);
+  }
 
   function seek(rail: HTMLElement, y: number, center = false) {
     if (!view) return;
@@ -267,6 +355,7 @@ export function EditorMinimap({ view }: { view: EditorView | null }) {
   function down(event: PointerEvent<HTMLDivElement>) {
     if (!view || event.button !== 0 || !event.isPrimary) return;
     const rail = event.currentTarget;
+    cancelHover();
     let size = bounds(rail, view);
     if (!size.scroll.max || !size.map.pitch) return;
     const y = pointerY(event);
@@ -276,14 +365,15 @@ export function EditorMinimap({ view }: { view: EditorView | null }) {
       size = bounds(rail, view);
     }
     drag.current = { pointer: event.pointerId, offset: y - size.top };
+    setLens(current => current?.mode === "pinned" ? current : null);
     rail.setPointerCapture(event.pointerId);
     rail.dataset.dragging = "true";
     rail.focus({ preventScroll: true });
     event.preventDefault();
   }
   function move(event: PointerEvent<HTMLDivElement>) {
-    if (drag.current?.pointer !== event.pointerId) return;
-    seek(event.currentTarget, pointerY(event) - drag.current.offset);
+    if (drag.current?.pointer === event.pointerId) seek(event.currentTarget, pointerY(event) - drag.current.offset);
+    else if (!drag.current) peek(event);
   }
   function end(event: PointerEvent<HTMLDivElement>) {
     if (drag.current?.pointer !== event.pointerId) return;
@@ -292,6 +382,13 @@ export function EditorMinimap({ view }: { view: EditorView | null }) {
   }
   function keys(event: KeyboardEvent<HTMLDivElement>) {
     if (!view || event.altKey || event.ctrlKey || event.metaKey) return;
+    if (event.key === "Enter" || event.key === " " || (event.key === "Escape" && snapshot.current)) {
+      if (event.key === "Escape") setLens(null);
+      else togglePin();
+      event.preventDefault();
+      event.stopPropagation();
+      return;
+    }
     const scroll = view.scrollDOM;
     if (scroll.scrollHeight <= scroll.clientHeight) return;
     const step = Math.max(12, view.defaultLineHeight / (view.scaleY || 1)) * 3;
@@ -302,17 +399,36 @@ export function EditorMinimap({ view }: { view: EditorView | null }) {
     else if (event.key === "Home") scroll.scrollTop = 0;
     else if (event.key === "End") scroll.scrollTop = scroll.scrollHeight;
     else return;
+    showKeyboard();
     event.preventDefault();
     event.stopPropagation();
   }
 
-  return <div ref={track} className="obscure-minimap" role="scrollbar" tabIndex={0}
-    aria-label="Minimapa do editor" aria-orientation="vertical" aria-valuemin={0} aria-valuemax={100}
-    aria-valuenow={0} aria-disabled="true"
-    title="Clique, arraste ou use as setas para navegar no arquivo"
-    onPointerDown={down} onPointerMove={move} onPointerUp={end} onPointerCancel={end}
-    onLostPointerCapture={end} onKeyDown={keys}>
-    <canvas ref={canvas} aria-hidden="true" />
-    <div className="obscure-minimap-viewport" ref={thumb} aria-hidden="true" hidden />
+  return <div className="obscure-minimap-shell">
+    <button type="button" ref={toggle} className="obscure-minimap-lens-toggle" disabled={!view}
+      aria-label={t("Lupa do minimapa")} title={t("Lupa do minimapa")}
+      aria-pressed={lens?.mode === "pinned"} aria-controls={lens ? lensId : undefined} onClick={togglePin}>
+      <ZoomIn size={12} aria-hidden="true" /> {t("Lupa")}
+    </button>
+    <div ref={track} className="obscure-minimap" role="scrollbar" tabIndex={0}
+      aria-label={t("Minimapa do editor")} aria-orientation="vertical" aria-valuemin={0} aria-valuemax={100}
+      aria-valuenow={0} aria-disabled="true"
+      title={t("Clique, arraste ou use as setas para navegar no arquivo")}
+      onPointerDown={down} onPointerMove={move} onPointerUp={end} onPointerCancel={end}
+      onPointerLeave={cancelHover} onLostPointerCapture={end} onKeyDown={keys}
+      onFocus={event => { if (event.currentTarget.matches(":focus-visible")) showKeyboard(); }}
+      onBlur={() => setLens(current => current?.mode === "keyboard" ? null : current)}>
+      <canvas ref={canvas} aria-hidden="true" />
+      <div className="obscure-minimap-viewport" ref={thumb} aria-hidden="true" hidden />
+    </div>
+    {lens && view && track.current && <MinimapLens id={lensId} track={track.current}
+      view={view} line={lens.line} pinned={lens.mode === "pinned"}
+      onStep={step => setLens(current => current ? { ...current,
+        line: Math.max(1, Math.min(view.state.doc.lines, current.line + step)),
+      } : current)}
+      onClose={() => {
+        setLens(null);
+        if (lens.mode === "pinned") toggle.current?.focus({ preventScroll: true });
+      }} />}
   </div>;
 }
