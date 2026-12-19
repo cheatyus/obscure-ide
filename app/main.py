@@ -284,7 +284,7 @@ def launch(opt):
             const image=await api.read_image(%s);
             const files=await api.list_folder(%s);
             const nested=files.ok && files.data.items.find(item=>item.name==='nested');
-            let ancestry=false, rename=false, recovery=false, file_actions=false;
+            let ancestry=false, rename=false, recovery=false, file_actions=false, explorer_move=false;
             const frontend_preferences=document.documentElement.dataset.obscurePreferences==='true'
                 && getComputedStyle(document.documentElement).getPropertyValue('--obs-code-font')==='19px';
             const state=await api.load_preferences();
@@ -309,6 +309,21 @@ def launch(opt):
                     const timeline=pasted.ok && await api.timeline(pasted.data[0]?.id);
                     file_actions=!!(copied.ok && names.ok && names.data.relative.endsWith('new-fixture.txt')
                         && timeline.ok && timeline.data.length>0);
+                }
+                const moving=await api.create_entry(rootId,'move-fixture.txt','file');
+                if (moving.ok) {
+                    const movingId=moving.data.id;
+                    const inward=await api.move_entry(movingId,nested.id);
+                    const there=await api.list_folder(nested.id);
+                    const outward=await api.move_entry(movingId,rootId);
+                    const stillReadable=await api.read_file(movingId);
+                    const away=await api.list_folder(nested.id);
+                    explorer_move=Boolean(inward.ok && inward.data.id===movingId
+                      && inward.data.ancestors?.at(-1)?.id===nested.id
+                      && there.ok && there.data.items.some(item=>item.id===movingId)
+                      && outward.ok && outward.data.id===movingId && !outward.data.ancestors?.length
+                      && away.ok && !away.data.items.some(item=>item.id===movingId)
+                      && stillReadable.ok && stillReadable.data.text==='');
                 }
             }
             const profiles=await api.session_profiles();
@@ -406,7 +421,7 @@ def launch(opt):
               image:decoded && image.data.width===1 && image.data.height===1,
               dotfiles:files.ok && files.data.items.some(file=>file.name==='.env'),
               markdown:Array.from(document.querySelectorAll('h1')).some(h=>h.textContent==='Obscure smoke'),
-              fonts:fonts.every(Boolean), ancestry, rename, recovery, preferences, frontend_preferences, problems, file_actions, terminal, debug,
+              fonts:fonts.every(Boolean), ancestry, rename, recovery, preferences, frontend_preferences, problems, file_actions, explorer_move, terminal, debug,
               dom:document.querySelector('#root')?.childElementCount||0};
           } catch (err) {window.obscureSmoke={bridge:false,input:false,dom:0,error:String(err)}}
         })();""" % (*[json.dumps(e["id"]) for e in (sample, sample, sample, sample_image, sample_folder)], json.dumps(sample))
@@ -441,9 +456,11 @@ def launch(opt):
                         restored = list((testdir / "Recovery").glob("*/files/changed.txt"))
                         result["recovery"] = bool(details.get("recovery") and len(restored) == 1
                                                    and restored[0].read_text("utf-8") == "safe synthetic fixture")
+                        result["explorer_move"] = bool(details.get("explorer_move") and (testdir / "move-fixture.txt").is_file()
+                                                     and not (testdir / "nested" / "move-fixture.txt").exists())
                         result["ok"] = all(result.get(x) for x in ("dom", "bridge", "input", "hex", "hex_search", "image", "dotfiles",
                                                                   "markdown", "fonts", "ancestry", "rename", "recovery", "chrome", "resize",
-                                                                  "workarea", "normal_client", "restore_bounds", "preferences", "frontend_preferences", "problems", "file_actions", "terminal"))
+                                                                  "workarea", "normal_client", "restore_bounds", "preferences", "frontend_preferences", "problems", "file_actions", "explorer_move", "terminal"))
                         if result.get("debug_applicable"):
                             result["ok"] = result["ok"] and result.get("debug") is True
                         if not result["ok"] and "error" not in result:
