@@ -1,12 +1,14 @@
 .workbench-bottom[hidden] {
   display: none;
 }
-.workbench-bottom {
+:is(.workbench-bottom,.tool-view-host) {
   --wb-background: var(--panel, var(--editor));
   --wb-bar: var(--shell, var(--bg));
   --wb-raised: var(--field, var(--editor));
   --wb-edge: var(--menu-border, var(--line));
   --wb-error: var(--theme-error);
+}
+.workbench-bottom {
   display: grid;
   flex: none;
   grid-template: "head" 33px "content" minmax(0,1fr) / minmax(0,1fr);

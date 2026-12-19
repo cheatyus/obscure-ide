@@ -101,7 +101,9 @@ import { useWorkspaceState } from "./workspace-state";
 import { useExplorerOrder } from "./components/ExplorerOrder";
 import { isTerminalProfile, matchCommand, usePreferences } from "./prefs";
 import { PreferencesPanel } from "./PreferencesPanel";
-import { BottomPanel, type BottomPanelTab } from "./components/BottomPanel";
+import { BottomPanel } from "./components/BottomPanel";
+import { HiddenToolTargets, ToolDestinationMenu, ToolSurface, ToolTitleGrip, ToolTree, useToolWorkspace } from "./components/ToolWorkspace";
+import { locateToolView, type ToolRegion, type ToolViewId } from "./tool-layout";
 import { CommandPicker, PaletteTrigger } from "./components/CommandPicker";
 import { TerminalDock } from "./components/TerminalDock";
 import { layoutMenu } from "./layout-menu";
@@ -219,7 +221,8 @@ export function App() {
     | "layout"
     | null
   >(null);
-  const [bottomTab, setBottomTab] = useState<BottomPanelTab>("terminal");
+  const [outlineCollapsed,setOutlineCollapsed] = useState(false);
+  const [timelineCollapsed,setTimelineCollapsed] = useState(false);
   const [dockMaximized, setDockMaximized] = useState(false);
   const [terminalInEditor, setTerminalInEditor] = useState(false);
   const [terminalEditorActive, setTerminalEditorActive] = useState(false);
@@ -239,7 +242,6 @@ export function App() {
     window.obscureOpenTerminal = (request) => {
       if (!isTerminalProfile(request?.profile) || !(request.folderId === null ||
           (typeof request.folderId === "string" && request.folderId.length > 0 && request.folderId.length < 256))) return;
-      setBottomTab("terminal");
       setStartupPanelOpen(true);
       setTerminalInEditor(false);
       setTerminalEditorActive(false);
@@ -313,7 +315,6 @@ export function App() {
   const [movedSelection, setMovedSelection] = useState<string | null>(null);
   const [treeMenuRoot, setTreeMenuRoot] = useState<Workspace | null>(null);
   const [tabs, setTabs] = useState<Tab[]>([]),
-    [panel, setPanel] = useState<Panel>("explorer"),
     [sidebar, showSidebar] = useState(true),
     [previewHidden, setPreviewHidden] = useState<Set<string>>(new Set()),
     [palette, setPalette] = useState(false),
@@ -326,6 +327,19 @@ export function App() {
     [saving, setSaving] = useState(false);
   const [snippetDialog, setSnippetDialog] = useState(false),
     [themeNames, setThemeNames] = useState<Record<string, string>>({});
+  const toolLayout = prefs.settings.toolLayout;
+  const tools = useToolWorkspace(toolLayout, value => run(() => prefs.update({ toolLayout: value }))(),
+    showToolRegion, prefs.activeProfile, prefs.ready);
+  const primaryTools = toolLayout.regions.primary;
+  const compactNavigation = primaryTools?.kind === "group" && primaryTools.views.length === 2 &&
+    primaryTools.views[0] === "explorer" && primaryTools.views[1] === "extensions" &&
+    prefs.settings.layout.activityPosition !== "hidden";
+  const regionVisible = (region: ToolRegion) => region === "primary" ? sidebar :
+    region === "secondary" ? prefs.settings.secondarySidebar : panelOpen && !terminalInEditor;
+  const toolVisible = (view: ToolViewId) => {
+    const at = locateToolView(toolLayout,view);
+    return !!at && regionVisible(at.region) && tools.activeIn(at.group) === view;
+  };
   const [layoutPreview, setLayoutPreview] = useState<{field: LayoutDimension;value: number} | null>(null);
   const [maximized, setMaximized] = useState(false),
     [folderLocation, setFolderLocation] = useState<Visit | null>(null),
@@ -505,8 +519,7 @@ export function App() {
     if (record) history.record(visit);
     setFolderLocation(visit);
     if (root) setWorkspace(root);
-    setPanel("explorer");
-    showPrimary(true);
+    showNavigation("explorer");
     setExpanded(
       (prev) =>
         new Set([
@@ -538,8 +551,7 @@ export function App() {
     if (record && visit) history.record(visit);
     if (reveal && visit?.workspace) {
       setWorkspace(visit.workspace);
-      setPanel("explorer");
-      showPrimary(true);
+      showNavigation("explorer");
       setExpanded(
         (prev) =>
           new Set([...prev, ...(visit.entry.ancestors || []).map((x) => x.id)]),
@@ -850,8 +862,7 @@ export function App() {
     const added = await result(bridge().add_workspace_folder());
     if (added) {
       project.add(added);
-      setPanel("explorer");
-      showPrimary(true);
+      showNavigation("explorer");
       enableSection("folders");
     }
   }
@@ -885,8 +896,7 @@ export function App() {
       resetWorkspaceViews();
       discardClosedRoots(doc.roots);
       project.fromDocument(doc);
-      setPanel("explorer");
-      showPrimary(true);
+      showNavigation("explorer");
       enableSection("folders");
     }
   }
@@ -902,8 +912,7 @@ export function App() {
       discardClosedRoots(doc.roots);
       project.fromDocument(doc);
       setWorkspaceDialog(null);
-      setPanel("explorer");
-      showPrimary(true);
+      showNavigation("explorer");
     }
   }
   async function saveWorkspace(duplicate: boolean) {
@@ -1056,7 +1065,7 @@ export function App() {
   }
 
   const explorerDrop = useExplorerDrop({
-    enabled: ready && sidebar && panel === "explorer" && typeof window.pywebview?.api?.move_entry === "function",
+    enabled: ready && toolVisible("explorer") && typeof window.pywebview?.api?.move_entry === "function",
     canStart: canMoveFromExplorer,
     expand: expandDropDestination,
     move: moveFromExplorer,
@@ -1128,8 +1137,7 @@ export function App() {
   function enableSection(sec: ExplorerSection) {
     setSectionSet((prev) => new Set([...prev, sec]));
     setCollapsedSections((prev) => new Set([...prev].filter((x) => x !== sec)));
-    setPanel("explorer");
-    showPrimary(true);
+    showNavigation("explorer");
   }
   function toggleSection(sec: ExplorerSection) {
     setCollapsedSections((prev) => {
@@ -1533,22 +1541,23 @@ export function App() {
     if (!panelOpen && terminalInEditor) setTerminalEditorActive(true);
     setLowerOpen(!panelOpen);
   }
-  function chooseBottom(tab: BottomPanelTab) {
-    setBottomTab(tab);
-    if (tab !== "terminal") {
+  function chooseBottom(tab: ToolViewId) {
+    if (tab === "terminal" && terminalInEditor) {
+      setTerminalEditorActive(true);
+      if (!panelOpen) setLowerOpen(true);
+      return;
+    }
+    if (terminalInEditor) {
       setTerminalInEditor(false);
       setTerminalEditorActive(false);
-    } else if (terminalInEditor) {
-      setTerminalEditorActive(true);
     }
-    if (!panelOpen) setLowerOpen(true);
+    tools.activate(tab, { revealRegion:true });
   }
   function toggleTerminalPlacement() {
     const inEditor = !terminalInEditor;
     setTerminalInEditor(inEditor);
     setTerminalEditorActive(inEditor);
     setDockMaximized(false);
-    setBottomTab("terminal");
   }
   function jumpTo(line: number, column: number) {
     if (focused) codeEditor(focused.uid)?.jumpTo(line,column);
@@ -1562,8 +1571,7 @@ export function App() {
     const p = await result(bridge().import_plugin());
     if (p) {
       await loadPlugins();
-      setPanel("extensions");
-      showPrimary(true);
+      showNavigation("extensions");
       notify(t("Extensão importada: {name}", {name:p.name}));
     }
   }
@@ -1605,12 +1613,28 @@ export function App() {
     if (prefs.ready && prefs.settings.primarySidebar !== on)
       prefs.update({ primarySidebar: on });
   }
-  function changePanel(p: Panel) {
-    if (sidebar && panel === p) showPrimary(false);
-    else {
-      setPanel(p);
-      showPrimary(true);
+  function showToolRegion(region: ToolRegion) {
+    if (region === "primary") showPrimary(true);
+    else if (region === "secondary") {
+      if (!prefs.settings.secondarySidebar && prefs.ready)
+        run(() => prefs.update({ secondarySidebar: true }))();
+    } else {
+      if (terminalInEditor) {
+        setTerminalInEditor(false);
+        setTerminalEditorActive(false);
+      }
+      if (!panelOpen) setLowerOpen(true);
     }
+  }
+  function showNavigation(view: Panel) {
+    tools.activate(view, { revealRegion:true });
+  }
+  function changePanel(view: Panel) {
+    const at = locateToolView(toolLayout,view);
+    if (!at || !toolVisible(view)) { showNavigation(view); return; }
+    if (at.region === "primary") showPrimary(false);
+    else if (at.region === "secondary") run(() => prefs.update({secondarySidebar:false}))();
+    else setLowerOpen(false);
   }
   function search() {
     if (focused && !focused.readonlyMode && !focused.hexView)
@@ -1820,8 +1844,7 @@ export function App() {
     Extensões: [
       menuCommand(commands[9], "Extensões", Download),
       { label: "Gerenciar extensões", icon: Puzzle, group: "Extensões", run: () => {
-        setPanel("extensions");
-        showPrimary(true);
+        showNavigation("extensions");
       } },
     ],
   };
@@ -2347,7 +2370,7 @@ export function App() {
           <button
             aria-label={t("Explorador")}
             title={t("Explorador")}
-            className={sidebar && panel === "explorer" ? "active" : ""}
+            className={toolVisible("explorer") ? "active" : ""}
             onClick={() => changePanel("explorer")}
           >
             <Files />
@@ -2363,7 +2386,7 @@ export function App() {
           <button
             aria-label={t("Extensões")}
             title={t("Extensões")}
-            className={sidebar && panel === "extensions" ? "active" : ""}
+            className={toolVisible("extensions") ? "active" : ""}
             onClick={() => changePanel("extensions")}
           >
             <Puzzle />
@@ -2383,11 +2406,103 @@ export function App() {
           </button>
         </nav>
         {sidebar && (
-          <aside className="side primary-side" style={{ width: fitted.primarySize.value }} aria-label={t("Barra lateral principal")}
-            onDragOverCapture={explorerDrop.preventExternalFiles} onDropCapture={explorerDrop.preventExternalFiles}>
-            <div className="side-title">
-              {panel === "explorer" ? t("EXPLORADOR") : t("EXTENSÕES")}
-              {panel === "explorer" ? (
+          <aside className="side primary-side" style={{ width: fitted.primarySize.value }} aria-label={t("Barra lateral principal")}>
+            <ToolTree tools={tools} region="primary" node={primaryTools} hideRootTabs={compactNavigation}/>
+          </aside>
+        )}
+        {sidebar && (
+          <LayoutDivider className="explorer-divider primary-divider"
+            direction="vertical" sign={layout.primarySide === "left" ? 1 : -1}
+            label={t("Largura da barra lateral")} title={t("Arraste para redimensionar a barra lateral")}
+            {...resizeLayout("primaryWidth", fitted.primarySize)} />
+        )}
+        <section className="stage" ref={centerStage} aria-label={t("Coluna central")}
+          data-terminal-full={terminalExpanded || undefined}
+          data-terminal-editor={terminalEditorVisible || undefined}
+          data-panel-position={fitted.panelPosition}
+          data-panel-visible={(panelOpen && !terminalInEditor) || undefined}>
+          <div className="editor-workspace">
+          {(comparison || terminalExpanded) && (tabs.length > 0 || terminalInEditor) && (
+            <EditorGroupTabStrip tabs={orderedTabs} active={terminalEditorVisible ? "" : focused?.uid || ""}
+              label={terminalInEditor ? t("Editores abertos") : t("Arquivos abertos")}
+              activate={activateFileTab} close={closeFileTab} trailing={terminalTab()}
+              tools={newTabButton(groups.focus)}/>
+          )}
+          {comparison ? (
+            <ComparePanel diff={comparison} close={() => setComparison(null)} />
+          ) : (
+            <div className="editor-split editor-group-layout" data-split={groups.root.kind==="split" ? groups.root.axis : undefined}>
+              <EditorGrid node={groups.root} renderGroup={renderEditorGroup} resize={resizeEditorGroups} persist={()=>persistEditorGrid()}/>
+            </div>
+          )}
+          <div className="terminal-slot" data-terminal-slot="editor" ref={terminalSlots.editor} hidden={!terminalEditorVisible} />
+          </div>
+          <div className="terminal-slot" data-terminal-slot="dock" ref={terminalSlots.dock} hidden={terminalInEditor || !panelOpen} />
+          <TerminalDock dock={terminalSlots.dock} editor={terminalSlots.editor} inEditor={terminalInEditor}>
+            <BottomPanel
+              position={fitted.panelPosition}
+              resize={resizeLayout(fitted.panelPosition === "left" || fitted.panelPosition === "right" ? "panelWidth" : "panelHeight", fitted.panelSize)}
+              drag={panelDrag}
+              tools={tools}
+              sideToolVisible={toolVisible("terminal") || toolVisible("debug") || toolVisible("output")}
+              onTab={chooseBottom}
+              open={terminalInEditor ? terminalEditorVisible : panelOpen}
+              onToggle={() => setLowerOpen(false)}
+              maximized={terminalExpanded}
+              onToggleMaximized={terminalInEditor ? undefined : () => setDockMaximized(value => !value)}
+              dockedInEditor={terminalInEditor}
+              onOpenInEditor={locateToolView(toolLayout,"terminal")?.region === "panel" ? toggleTerminalPlacement : undefined}
+              launchRequest={launchRequest}
+              defaultProfile={prefs.settings.terminalDefaultProfile}
+              onSetDefaultProfile={(profile: string) => {
+                if (isTerminalProfile(profile)) run(() => prefs.update({ terminalDefaultProfile: profile }))();
+              }}
+              onOpenTerminalSettings={() => setPreferenceSection("terminal")}
+              onOpenNewWindow={window.pywebview?.api.new_terminal_window
+                ? (profile: string, folderId: string | null) => run(async () => { await result(bridge().new_terminal_window!(profile, folderId)); })()
+                : undefined}
+              activeFile={focused?.id && focused.saved === focused.text &&
+                /\.(?:[cm]?js|py|ps1|cmd|bat)$/i.test(focused.name)
+                ? {id: focused.id, name: focused.name} : null}
+              getSelectedText={() => focused && !focused.hexView && !focused.readonlyMode
+                ? codeEditor(focused.uid)?.selectedText() || ""
+                : ""}
+              workingFolders={roots}
+              folderId={focused?.workspace?.id ?? workspace?.id}
+              ready={ready}
+              diagnostics={analyzed.diagnostics}
+              diagnosticsBusy={analyzed.busy}
+              fileLabel={focused?.name}
+              onJump={jumpTo}
+              debugFile={
+                focused?.id &&
+                /\.(js|cjs|mjs)$/i.test(focused.name) &&
+                focused.saved === focused.text
+                  ? { id: focused.id, name: focused.name }
+                  : null
+              }
+            />
+          </TerminalDock>
+          <PanelDockDrop drag={panelDrag} />
+        </section>
+        {prefs.settings.secondarySidebar && (
+          <aside className="side secondary-side" style={{ width: fitted.secondarySize.value }}
+            aria-label={t("Barra lateral secundária")}>
+            <ToolTree tools={tools} region="secondary" node={toolLayout.regions.secondary}/>
+          </aside>
+        )}
+        {prefs.settings.secondarySidebar && (
+          <LayoutDivider className="explorer-divider secondary-divider"
+            direction="vertical" sign={layout.primarySide === "left" ? -1 : 1}
+            label={t("Largura da barra lateral secundária")} title={t("Arraste para redimensionar a barra lateral")}
+            {...resizeLayout("secondaryWidth", fitted.secondarySize)} />
+        )}
+      </div>
+      <ToolSurface view="explorer" tools={tools}>
+        <div className="tool-navigation-content"
+          onDragOverCapture={explorerDrop.preventExternalFiles} onDropCapture={explorerDrop.preventExternalFiles}>
+          <div className="side-title">
+            <ToolTitleGrip view="explorer" tools={tools}>{t("EXPLORADOR")}</ToolTitleGrip>
                 <ExplorerToolbar
                   create={(kind) => startCreate(kind)}
                   refresh={() => advanceTree((n) => n + 1)}
@@ -2404,11 +2519,7 @@ export function App() {
                   sectionsOpen={!!treeDialog}
                   canCreate={roots.length > 0}
                 />
-              ) : (
-                <Puzzle size={13} />
-              )}
-            </div>
-            {panel === "explorer" ? (
+          </div>
               <div className="explorer-content">
                 {explorerOrder.visibleSections.map((section) => {
                   const order = {attrs: explorerOrder.attrs("section", section),
@@ -2688,7 +2799,13 @@ export function App() {
                   }
                 })}
               </div>
-            ) : (
+        </div>
+      </ToolSurface>
+      <ToolSurface view="extensions" tools={tools}>
+        <div className="side-title">
+          <ToolTitleGrip view="extensions" tools={tools}>{t("EXTENSÕES")}</ToolTitleGrip>
+          <Puzzle size={13}/>
+        </div>
               <div className="extensions">
                 <p>{t("Temas e snippets locais.")}</p>
                 <button className="primary sm" onClick={run(importPlugin)}>
@@ -2729,93 +2846,12 @@ export function App() {
                 )}
                 <button className="secondary sm" onClick={resetTheme}>{t("Restaurar tema padrão")} </button>
               </div>
-            )}
-          </aside>
-        )}
-        {sidebar && (
-          <LayoutDivider className="explorer-divider primary-divider"
-            direction="vertical" sign={layout.primarySide === "left" ? 1 : -1}
-            label={t("Largura da barra lateral")} title={t("Arraste para redimensionar a barra lateral")}
-            {...resizeLayout("primaryWidth", fitted.primarySize)} />
-        )}
-        <section className="stage" ref={centerStage} aria-label={t("Coluna central")}
-          data-terminal-full={terminalExpanded || undefined}
-          data-terminal-editor={terminalEditorVisible || undefined}
-          data-panel-position={fitted.panelPosition}
-          data-panel-visible={(panelOpen && !terminalInEditor) || undefined}>
-          <div className="editor-workspace">
-          {(comparison || terminalExpanded) && (tabs.length > 0 || terminalInEditor) && (
-            <EditorGroupTabStrip tabs={orderedTabs} active={terminalEditorVisible ? "" : focused?.uid || ""}
-              label={terminalInEditor ? t("Editores abertos") : t("Arquivos abertos")}
-              activate={activateFileTab} close={closeFileTab} trailing={terminalTab()}
-              tools={newTabButton(groups.focus)}/>
-          )}
-          {comparison ? (
-            <ComparePanel diff={comparison} close={() => setComparison(null)} />
-          ) : (
-            <div className="editor-split editor-group-layout" data-split={groups.root.kind==="split" ? groups.root.axis : undefined}>
-              <EditorGrid node={groups.root} renderGroup={renderEditorGroup} resize={resizeEditorGroups} persist={()=>persistEditorGrid()}/>
-            </div>
-          )}
-          <div className="terminal-slot" data-terminal-slot="editor" ref={terminalSlots.editor} hidden={!terminalEditorVisible} />
-          </div>
-          <div className="terminal-slot" data-terminal-slot="dock" ref={terminalSlots.dock} hidden={terminalInEditor || !panelOpen} />
-          <TerminalDock dock={terminalSlots.dock} editor={terminalSlots.editor} inEditor={terminalInEditor}>
-            <BottomPanel
-              position={fitted.panelPosition}
-              resize={resizeLayout(fitted.panelPosition === "left" || fitted.panelPosition === "right" ? "panelWidth" : "panelHeight", fitted.panelSize)}
-              drag={panelDrag}
-              active={bottomTab}
-              onTab={chooseBottom}
-              open={terminalInEditor ? terminalEditorVisible : panelOpen}
-              onToggle={() => setLowerOpen(false)}
-              maximized={terminalExpanded}
-              onToggleMaximized={terminalInEditor ? undefined : () => setDockMaximized(value => !value)}
-              dockedInEditor={terminalInEditor}
-              onOpenInEditor={toggleTerminalPlacement}
-              launchRequest={launchRequest}
-              defaultProfile={prefs.settings.terminalDefaultProfile}
-              onSetDefaultProfile={(profile: string) => {
-                if (isTerminalProfile(profile)) run(() => prefs.update({ terminalDefaultProfile: profile }))();
-              }}
-              onOpenTerminalSettings={() => setPreferenceSection("terminal")}
-              onOpenNewWindow={window.pywebview?.api.new_terminal_window
-                ? (profile: string, folderId: string | null) => run(async () => { await result(bridge().new_terminal_window!(profile, folderId)); })()
-                : undefined}
-              activeFile={focused?.id && focused.saved === focused.text &&
-                /\.(?:[cm]?js|py|ps1|cmd|bat)$/i.test(focused.name)
-                ? {id: focused.id, name: focused.name} : null}
-              getSelectedText={() => focused && !focused.hexView && !focused.readonlyMode
-                ? codeEditor(focused.uid)?.selectedText() || ""
-                : ""}
-              workingFolders={roots}
-              folderId={focused?.workspace?.id ?? workspace?.id}
-              ready={ready}
-              diagnostics={analyzed.diagnostics}
-              diagnosticsBusy={analyzed.busy}
-              fileLabel={focused?.name}
-              onJump={jumpTo}
-              debugFile={
-                focused?.id &&
-                /\.(js|cjs|mjs)$/i.test(focused.name) &&
-                focused.saved === focused.text
-                  ? { id: focused.id, name: focused.name }
-                  : null
-              }
-            />
-          </TerminalDock>
-          <PanelDockDrop drag={panelDrag} />
-        </section>
-        {prefs.settings.secondarySidebar && (
-          <aside
-            className="side secondary-side"
-            style={{ width: fitted.secondarySize.value }}
-            aria-label={t("Barra lateral secundária")}
-          >
+      </ToolSurface>
+      <ToolSurface view="outline" tools={tools}>
             <ExplorerSectionBox
               section="outline"
-              open={true}
-              toggle={() => void prefs.update({ secondarySidebar: false })}
+              open={!outlineCollapsed}
+              toggle={() => setOutlineCollapsed(value => !value)}
             >
               {focused ? (
                 outlineFor(focused.name, focused.text).map((item) => (
@@ -2831,22 +2867,22 @@ export function App() {
                 <p className="explorer-hint">{t("Abra um editor.")}</p>
               )}
             </ExplorerSectionBox>
+      </ToolSurface>
+      <ToolSurface view="timeline" tools={tools}>
             <ExplorerSectionBox
               section="timeline"
-              open={true}
-              toggle={() => void prefs.update({ secondarySidebar: false })}
+              open={!timelineCollapsed}
+              toggle={() => setTimelineCollapsed(value => !value)}
             >
               <TimelineList events={events} />
             </ExplorerSectionBox>
-          </aside>
-        )}
-        {prefs.settings.secondarySidebar && (
-          <LayoutDivider className="explorer-divider secondary-divider"
-            direction="vertical" sign={layout.primarySide === "left" ? -1 : 1}
-            label={t("Largura da barra lateral secundária")} title={t("Arraste para redimensionar a barra lateral")}
-            {...resizeLayout("secondaryWidth", fitted.secondarySize)} />
-        )}
-      </div>
+      </ToolSurface>
+      <HiddenToolTargets tools={tools} hidden={[
+        ...(!sidebar ? ["primary" as const] : []),
+        ...(!prefs.settings.secondarySidebar ? ["secondary" as const] : []),
+        ...(!panelOpen || terminalInEditor ? ["panel" as const] : []),
+      ]}/>
+      <ToolDestinationMenu tools={tools}/>
       <footer className="statusbar" hidden={!layout.statusBarVisible}>
         <span className="status-logo">
           <SquareTerminal size={13} />

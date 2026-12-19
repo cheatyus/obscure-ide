@@ -2,8 +2,8 @@ import { LayoutDivider, type LayoutResize } from "./LayoutDivider";
 import type { PanelDockDrag } from "./PanelDockDrop";
 import type { PanelPosition } from "../workbench-layout";
 import { useI18n } from "../i18n";
-import { useEffect, useId, useRef, useState } from "react";
-import type { KeyboardEvent, ReactNode } from "react";
+import { useEffect, useRef, useState } from "react";
+import type { ReactNode } from "react";
 import {
   Activity, AlertCircle, ArrowDownToLine, ArrowRight, ArrowUpFromLine, Bug,
   ChevronRight, CircleHelp, Filter, GripVertical, Maximize2, Minimize2, PanelBottom, Pause, Play, Plug2,
@@ -14,14 +14,10 @@ import type { LocalDebugAction, SessionTools, WorkbenchSession } from "../workbe
 import { WorkbenchPicker } from "./WorkbenchPicker";
 import { TerminalLog } from "./TerminalLog";
 import { TerminalPane, terminalMemory } from "./TerminalPane";
+import { ToolSurface, ToolTabs, ToolTree, type ToolWorkbench } from "./ToolWorkspace";
+import type { ToolGroup, ToolViewId } from "../tool-layout";
 import "./bottom-panel.css";
 
-const TABS = [
-  ["problems", "Problemas"], ["output", "Saída"], ["debug", "Console de depuração"],
-  ["terminal", "Terminal"], ["ports", "Portas"],
-] as const;
-
-export type BottomPanelTab = typeof TABS[number][0];
 export type WorkbenchDiagnostic = {
   line: number;
   column: number;
@@ -32,9 +28,10 @@ export type WorkbenchDiagnostic = {
 };
 type DebugFile = { id: string; name: string };
 type Props = {
-  active: BottomPanelTab;
-  onTab: (tab: BottomPanelTab) => void;
+  onTab: (tab: ToolViewId) => void;
   open: boolean;
+  tools: ToolWorkbench;
+  sideToolVisible?: boolean;
   onToggle: () => void;
   ready?: boolean;
   folderId?: string | null;
@@ -281,7 +278,7 @@ function PortsPane({ sessions }: {sessions: readonly WorkbenchSession[]}) {
 }
 
 export function BottomPanel({
-  active, onTab, open, onToggle, ready = true, folderId = null,
+  onTab, open, tools, sideToolVisible, onToggle, ready = true, folderId = null,
   diagnostics, diagnosticsBusy, fileLabel, onJump, debugFile, position, resize, drag,
   maximized, onToggleMaximized, onOpenTerminalSettings, activeFile, getSelectedText,
   workingFolders = [], defaultProfile, onSetDefaultProfile, onOpenInEditor,
@@ -293,7 +290,7 @@ export function BottomPanel({
   const vertical = effectiveDock === "left" || effectiveDock === "right";
   const [terminalSelected, setTerminalSelected] = useState("");
   const [debugSelected, setDebugSelected] = useState("");
-  const shell = useWorkbenchSessions(open, ready);
+  const shell = useWorkbenchSessions(open || !!sideToolVisible, ready);
   const [memory] = useState(terminalMemory);
   const launched = useRef<number|null>(null);
   useEffect(() => {
@@ -305,24 +302,13 @@ export function BottomPanel({
   }, [ready, launchRequest, shell, onTab]);
   const canLaunchDebug = !!debugFile && typeof window.pywebview?.api.session_debug_start === "function"
     && shell.profiles.some(profile=>profile.id==="node"&&profile.available);
-  const tabs = useRef<HTMLDivElement>(null);
-  const id = useId();
-  const diagnosticCount = diagnostics?.filter(entry => entry.severity !== "info").length;
-  const portCount = shell.sessions.reduce((count, session) => count + session.ports.length, 0);
-  const runningCount = shell.sessions.filter(session => session.kind !== "debug" && session.running).length;
-  function navigate(event: KeyboardEvent<HTMLDivElement>) {
-    const i = TABS.findIndex(([key]) => key === active);
-    let next = i;
-    if (event.key === "ArrowLeft") next = (i + TABS.length - 1) % TABS.length;
-    else if (event.key === "ArrowRight") next = (i + 1) % TABS.length;
-    else if (event.key === "Home") next = 0;
-    else if (event.key === "End") next = TABS.length - 1;
-    else return;
-    event.preventDefault();
-    onTab(TABS[next][0]);
-    tabs.current?.querySelectorAll("button")[next]?.focus();
-  }
-  return <section aria-label={t(position === "bottom" || dockedInEditor ? "Painel inferior" : "Painel")} className="workbench-bottom" hidden={!open} data-dock={effectiveDock}
+  const panelGroup = tools.layout.regions.panel;
+  const editorGroup:ToolGroup = {kind:"group",id:"terminal-editor",views:["terminal"]};
+  const shownGroup = dockedInEditor ? editorGroup : panelGroup;
+  const counters = { problems: diagnostics?.filter(entry=>entry.severity!=="info").length,
+    ports:shell.sessions.reduce((n,s)=>n+s.ports.length,0),
+    terminal:shell.sessions.filter(s=>s.kind!=="debug"&&s.running).length };
+  return <><section aria-label={t(position === "bottom" || dockedInEditor ? "Painel inferior" : "Painel")} className="workbench-bottom" hidden={!open} data-dock={effectiveDock}
     style={fill ? undefined : vertical ? { width: resize.value } : { height: resize.value }}>
     {open && <>
       {!fill && <LayoutDivider className="wb-divider" key={position}
@@ -335,17 +321,8 @@ export function BottomPanel({
           {...drag.grip}>
           <GripVertical size={14} aria-hidden="true" />
         </button>}
-        <div className="wb-tabs" role="tablist" ref={tabs} onKeyDown={navigate} aria-label={t("Ferramentas do painel")}>
-          {TABS.map(([key, label]) => {
-            const count = key === "problems" ? diagnosticCount : key === "ports" ? portCount
-              : key === "terminal" ? runningCount : 0;
-            return <button type="button" role="tab" key={key} id={id + "-tab-" + key}
-              tabIndex={key === active ? 0 : -1} aria-selected={key === active}
-              aria-controls={id + "-body"} onClick={() => onTab(key)}>
-              {t(label)}{!!count && <span className="wb-count" aria-label={String(count)}>{count}</span>}
-            </button>;
-          })}
-        </div>
+        {shownGroup?.kind === "group" ? <ToolTabs tools={tools} group={shownGroup}
+          region="panel" onSelect={onTab} counters={counters}/> : <span className="wb-spacer"/>}
         {onToggleMaximized && <button type="button" className="wb-icon-button"
           title={maximized?t("Restaurar painel"):t("Maximizar painel")} aria-label={maximized?t("Restaurar painel"):t("Maximizar painel")}
           onClick={onToggleMaximized}>{maximized?<Minimize2 size={14}/>:<Maximize2 size={14}/>}</button>}
@@ -355,24 +332,33 @@ export function BottomPanel({
           title={t(position === "bottom" ? "Ocultar painel inferior" : "Ocultar painel")}
           aria-label={t(position === "bottom" ? "Ocultar painel inferior" : "Ocultar painel")} onClick={onToggle}><X size={16} /></button>
       </header>
-      <div className="wb-content" id={id + "-body"} role="tabpanel" aria-labelledby={id + "-tab-" + active}>
+      <div className="wb-content">
         {shell.error && <div className="wb-error" role="alert">
           <span>{shell.error}</span>
           <button type="button" className="wb-icon-button" aria-label={t("Dispensar mensagem")} onClick={shell.dismissError}><X size={14} /></button>
         </div>}
-        {active === "terminal" && <TerminalPane shell={shell} folderId={folderId} ready={ready}
+        <ToolTree tools={tools} node={shownGroup} region="panel"
+          hideRootTabs={shownGroup?.kind === "group"} onSelect={onTab} counters={counters}/>
+      </div>
+    </>}
+  </section>
+  <ToolSurface view="terminal" tools={tools}>
+    <TerminalPane shell={shell} folderId={folderId} ready={ready}
           selected={terminalSelected} select={setTerminalSelected} memory={memory}
           defaultProfile={defaultProfile} onSetDefaultProfile={onSetDefaultProfile} onOpenInEditor={onOpenInEditor}
           dockedInEditor={dockedInEditor} onOpenNewWindow={onOpenNewWindow}
           onOpenTerminalSettings={onOpenTerminalSettings} activeFile={activeFile} getSelectedText={getSelectedText}
           workingFolders={workingFolders} launchDebug={canLaunchDebug && debugFile ? () => {
             void shell.startDebug(debugFile.id).then(session=>{if(session){setDebugSelected(session.id);onTab("debug");}});
-          } : undefined}/>}
-        {active === "problems" && <ProblemsPane diagnostics={diagnostics} busy={diagnosticsBusy} fileLabel={fileLabel} onJump={onJump} />}
-        {active === "output" && <OutputPane shell={shell} />}
-        {active === "debug" && <DebugPane shell={shell} file={debugFile} ready={ready} selected={debugSelected} select={setDebugSelected} />}
-        {active === "ports" && <PortsPane sessions={shell.sessions} />}
-      </div>
-    </>}
-  </section>;
+          } : undefined}/>
+  </ToolSurface>
+  <ToolSurface view="problems" tools={tools}>
+    <ProblemsPane diagnostics={diagnostics} busy={diagnosticsBusy} fileLabel={fileLabel} onJump={onJump}/>
+  </ToolSurface>
+  <ToolSurface view="output" tools={tools}><OutputPane shell={shell}/></ToolSurface>
+  <ToolSurface view="debug" tools={tools}>
+    <DebugPane shell={shell} file={debugFile} ready={ready} selected={debugSelected} select={setDebugSelected}/>
+  </ToolSurface>
+  <ToolSurface view="ports" tools={tools}><PortsPane sessions={shell.sessions}/></ToolSurface>
+  </>;
 }
