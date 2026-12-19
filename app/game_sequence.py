@@ -9,8 +9,8 @@ import threading
 
 from compiled_run import _quiet, _start_suspended_windows
 from host_locale import LocalizedValueError, error_text, translate
-from msbuild_game import (PROBE_MANIFEST, _within, plan_game_build, plan_property_probe, same_verified_game,
-                          snapshot_game_target, verify_game_build, verify_property_probe)
+from msbuild_game import (PROBE_MANIFEST, VerifiedGame, _within, plan_game_build, plan_property_probe,
+                          same_verified_game, snapshot_game_target, verify_game_build, verify_property_probe)
 
 
 class _Cancelled(Exception):
@@ -90,13 +90,14 @@ class GameSequence:
     """
     def __init__(self, *, project, workspace, selection, engine, scratch, private_root,
                  source_is_current, approved_existing, record_launch, cleanup,
-                 env, creationflags, spawn, job_factory, locale=None):
+                 env, creationflags, spawn, job_factory, locale=None, evaluation_only=False, solution=None):
         self.project, self.workspace, self.selection, self.engine = project, workspace, selection, engine
         self.scratch, self.private_root = scratch, private_root
         self.source_is_current = source_is_current
         self.approved_existing, self.record_launch = approved_existing, record_launch
         self.cleanup, self.env, self.flags = cleanup, env, creationflags
         self.spawn, self.job_factory, self.locale = spawn, job_factory, locale
+        self.evaluation_only, self.solution = evaluation_only, solution
         self.native = os.name == "nt" and spawn is subprocess.Popen
         self.lock = threading.RLock()
         self.cancel, self.exited = threading.Event(), threading.Event()
@@ -137,7 +138,8 @@ class GameSequence:
                 or pinned_identity[:4] != verified_identity[:4]
                 or _identity(game.path.lstat()) != verified_identity
                 or (child is not None and _process_image(child) != game.path)):
-            raise LocalizedValueError("O executável mudou depois da compilação. Nada foi iniciado.")
+            raise LocalizedValueError("O executável mudou após a confirmação. Nada foi iniciado."
+                if getattr(self, "evaluation_only", False) else "O executável mudou depois da compilação. Nada foi iniciado.")
         self._check()
 
     def _end_stage(self, child):
@@ -148,7 +150,8 @@ class GameSequence:
             _quiet(child.close)
         self.child = None
 
-    def _stage(self, argv, cwd, *, launch_image=None, started=None, timeout=None):
+    def _stage(self, argv, cwd, *, launch_image=None, started=None, timeout=None,
+               timeout_error="O MSBuild não respondeu à verificação de compatibilidade."):
         if launch_image is not None:
             argv = (str(launch_image.path),)
         # Pin and validate outside the lifecycle lock. Stop can cancel while a
@@ -157,12 +160,17 @@ class GameSequence:
         with held as file:
             pinned_identity = _identity(os.fstat(file.fileno())) if file is not None else None
             if launch_image is not None and not same_verified_game(self.plan, launch_image):
-                raise LocalizedValueError("O executável mudou depois da compilação. Nada foi iniciado.")
+                raise LocalizedValueError("O executável mudou após a confirmação. Nada foi iniciado."
+                    if self.evaluation_only else "O executável mudou depois da compilação. Nada foi iniciado.")
 
             def before_resume(child):
                 if launch_image is None:
                     self._check()
                 else:
+                    if self.evaluation_only:
+                        from executable_run import _has_download_origin
+                        if _has_download_origin(launch_image.path):
+                            raise LocalizedValueError("O Windows marcou este arquivo como baixado. O Obscure não vai iniciá-lo.")
                     self._check_image(child, launch_image, file, pinned_identity)
 
             with self.lock:
@@ -199,10 +207,75 @@ class GameSequence:
                     else:
                         _quiet(child.terminate)
                 _quiet(child.wait)
-                raise LocalizedValueError("O MSBuild não respondeu à verificação de compatibilidade.") from None
+                raise LocalizedValueError(timeout_error) from None
         finally:
             with self.lock:
                 self._end_stage(child)
+
+    def _evaluate(self):
+        self._source()
+        probe_root = self.scratch / "probe"
+        probe_root.mkdir()
+        (probe_root / "ObscureProbe.proj").write_bytes(PROBE_MANIFEST)
+        probe = plan_property_probe(self.engine, scratch=probe_root, private_root=self.private_root)
+        probe_exit = self._stage(probe.argv, probe.cwd, timeout=8) if self.native else self._stage(probe.argv, probe.cwd)
+        self._check()
+        capability = verify_property_probe(probe, exit_code=probe_exit)
+        if capability is None:
+            raise LocalizedValueError("Este MSBuild não consegue verificar o executável produzido.")
+        self.plan = plan_game_build(self.project, self.workspace, self.selection, capability=capability,
+                                    scratch=self.scratch, private_root=self.private_root, solution=self.solution,
+                                    evaluation_only=self.evaluation_only)
+        self._source()
+        if self.native and self.evaluation_only:
+            evaluation = self._stage(self.plan.evaluate, self.project.parent, timeout=20,
+                                     timeout_error="O MSBuild não respondeu ao ler a configuração do projeto.")
+        else:
+            evaluation = self._stage(self.plan.evaluate, self.project.parent)
+        self._check()
+        baseline = snapshot_game_target(self.plan) if evaluation == 0 else None
+        if baseline is None:
+            raise LocalizedValueError("O projeto não informou um executável válido na configuração escolhida.")
+        self._source()
+        return baseline
+
+    def _already_built(self, baseline):
+        if baseline.artifact is None:
+            raise LocalizedValueError("Não há executável compilado para {configuration}|{platform}. Compile o projeto primeiro.",
+                                      configuration=self.selection.configuration, platform=self.selection.platform)
+        from executable_run import inspect_executable
+        # Same local, user-mode PE and download-origin restrictions as Open EXE,
+        # in addition to the project-mode architecture and reported target above.
+        approved = inspect_executable(baseline.target, self.workspace)
+        if approved.artifact != baseline.artifact:
+            raise LocalizedValueError("O executável mudou após a confirmação. Nada foi iniciado.")
+        return VerifiedGame(baseline.target, baseline.artifact, False)
+
+    def _run(self):
+        baseline = self._evaluate()
+        if self.evaluation_only:
+            # This mode has no Build command, even for a
+            # missing artifact or when newer source exists in the project.
+            game = self._already_built(baseline)
+        else:
+            self._say(self._output, "Compilando {configuration}|{platform}.",
+                      configuration=self.selection.configuration, platform=self.selection.platform)
+            code = self._stage(self.plan.build, self.project.parent)
+            self._check()
+            if code != 0:
+                self._say(self._errors, "A compilação falhou. O jogo não foi iniciado.")
+                return code
+            self._source()
+            game = verify_game_build(self.plan, baseline, exit_code=code, approved_existing=self.approved_existing)
+            if game is None:
+                raise LocalizedValueError("O executável produzido não pôde ser confirmado. Nada foi iniciado.")
+        self._source()
+
+        def on_start():
+            self._say(self._output, "Jogo iniciado: {name}.", name=game.path.name)
+            self.record_launch(game.artifact)
+
+        return self._stage((str(game.path),), game.path.parent, launch_image=game, started=on_start)
 
     def wait(self):
         with self.lock:
@@ -213,43 +286,7 @@ class GameSequence:
             return self.status
         code = 1
         try:
-            self._source()
-            probe_root = self.scratch / "probe"
-            probe_root.mkdir()
-            (probe_root / "ObscureProbe.proj").write_bytes(PROBE_MANIFEST)
-            probe = plan_property_probe(self.engine, scratch=probe_root, private_root=self.private_root)
-            probe_exit = self._stage(probe.argv, probe.cwd, timeout=8) if self.native else self._stage(probe.argv, probe.cwd)
-            self._check()
-            capability = verify_property_probe(probe, exit_code=probe_exit)
-            if capability is None:
-                raise LocalizedValueError("Este MSBuild não consegue verificar o executável produzido.")
-            self.plan = plan_game_build(self.project, self.workspace, self.selection, capability=capability,
-                                        scratch=self.scratch, private_root=self.private_root)
-            self._source()
-            evaluation = self._stage(self.plan.evaluate, self.project.parent)
-            self._check()
-            baseline = snapshot_game_target(self.plan) if evaluation == 0 else None
-            if baseline is None:
-                raise LocalizedValueError("O projeto não informou um executável válido na configuração escolhida.")
-            self._source()
-            self._say(self._output, "Compilando {configuration}|{platform}.",
-                      configuration=self.selection.configuration, platform=self.selection.platform)
-            code = self._stage(self.plan.build, self.project.parent)
-            self._check()
-            if code != 0:
-                self._say(self._errors, "A compilação falhou. O jogo não foi iniciado.")
-            else:
-                self._source()
-                game = verify_game_build(self.plan, baseline, exit_code=code, approved_existing=self.approved_existing)
-                if game is None:
-                    raise LocalizedValueError("O executável produzido não pôde ser confirmado. Nada foi iniciado.")
-                self._source()
-
-                def on_start():
-                    self._say(self._output, "Jogo iniciado: {name}.", name=game.path.name)
-                    self.record_launch(game.artifact)
-
-                code = self._stage((str(game.path),), game.path.parent, launch_image=game, started=on_start)
+            code = self._run()
         except _Cancelled:
             code = 130
         except Exception as error:

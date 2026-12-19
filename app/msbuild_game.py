@@ -220,9 +220,27 @@ def game_configurations(project: Path, workspace: Path) -> tuple[GameConfigurati
         return ()
 
 
+def _escape_solution_property(value: str) -> str:
+    # Command-line properties also split on comma. Escape before one argv item
+    # is handed to MSBuild, never interpolate a project value into a shell.
+    return "".join(f"%{ord(c):02X}" if c in "%*?@$();',=" else c for c in value)
+
+
+def _solution_properties(path: Path | None, workspace: Path) -> tuple[str, ...]:
+    if path is None:
+        return ()
+    if not _within(path, workspace) or path.suffix.casefold() not in (".sln", ".slnx") or not _plain(path):
+        raise LocalizedValueError("Recurso inválido.")
+    values = {"BuildingSolutionFile": "true", "SolutionDir": str(path.parent) + os.sep,
+              "SolutionExt": path.suffix, "SolutionFileName": path.name,
+              "SolutionName": path.stem, "SolutionPath": str(path)}
+    return tuple(f"-property:{key}={_escape_solution_property(value)}" for key, value in values.items())
+
+
 def plan_game_build(project: Path, workspace: Path, selection: GameConfiguration, *,
-                    capability: PropertyCapability, scratch: Path, private_root: Path) -> GameBuildPlan:
-    """Plan a pre-Build evaluation and a normal Build with separate property evidence."""
+                    capability: PropertyCapability, scratch: Path, private_root: Path,
+                    solution: Path | None = None, evaluation_only: bool = False) -> GameBuildPlan:
+    """Plan property evaluation; only explicitly build-capable callers get Build argv."""
     if type(capability) is not PropertyCapability:
         raise LocalizedValueError("Valor inválido para {key}.", key="MSBuild")
     engine = capability.engine
@@ -241,10 +259,11 @@ def plan_game_build(project: Path, workspace: Path, selection: GameConfiguration
         raise LocalizedValueError("Recurso inválido.")
     common = (str(engine), str(project), "-nologo", "-noAutoResponse", "-nodeReuse:false",
               "-property:Configuration=" + selection.configuration, "-property:Platform=" + selection.platform,
+              *_solution_properties(solution, workspace),
               "-getProperty:" + ",".join(_PROPERTIES))
     return GameBuildPlan(project, workspace, scratch, selection,
                          (*common, "-getResultOutputFile:" + str(before)),
-                         (*common, "-target:Build", "-getResultOutputFile:" + str(after)),
+                         () if evaluation_only else (*common, "-target:Build", "-getResultOutputFile:" + str(after)),
                          before, after)
 
 

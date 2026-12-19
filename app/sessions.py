@@ -668,6 +668,34 @@ class LocalSessions:
                 scratch.cleanup()
                 raise
 
+    def start_project_run(self, project, workspace, selection, engine, *, private_root,
+                          source_is_current, record_startup, solution=None, locale=None):
+        from game_sequence import GameSequence
+
+        project = self._local_file(project)
+        workspace = _local_directory(workspace)
+        if private_root.is_relative_to(workspace):
+            raise LocalizedValueError("A área temporária de compilação precisa ficar fora do projeto.")
+        private_root.mkdir(parents=True, exist_ok=True)
+        private_root = _local_directory(private_root)
+        with self._lock:
+            self._reserve_session()
+            scratch = tempfile.TemporaryDirectory(prefix="obscure-project-run-", dir=private_root)
+            try:
+                process = GameSequence(project=project, workspace=workspace, selection=selection, engine=engine,
+                    scratch=Path(scratch.name), private_root=private_root, source_is_current=source_is_current,
+                    approved_existing=None, record_launch=lambda _artifact: record_startup(), cleanup=scratch.cleanup,
+                    env=_child_environment(), creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+                    spawn=self._spawn, job_factory=_WindowsJob if os.name == "nt" else None, locale=locale,
+                    evaluation_only=True, solution=solution)
+                session = _Session(process, None, "msbuild", project.name, project.parent, "run", "utf-8")
+                self._sessions[session.id] = session
+                session.begin()
+                return session.describe()
+            except BaseException:
+                scratch.cleanup()
+                raise
+
     def start_existing_executable(self, approved, *, still_granted):
         """Start a verified image under a private Windows Job before it can run."""
         from executable_run import start_verified_executable

@@ -1,10 +1,13 @@
 """Local, bundled-UI services for configuration, diagnostics and owned sessions."""
 from __future__ import annotations
 
+from collections import Counter
 from functools import partial
 from hashlib import sha256
+import hmac
 from pathlib import Path
 import os
+import secrets
 import subprocess
 import sys
 import threading
@@ -14,6 +17,7 @@ from diagnostics import diagnose_text as inspect_text
 from local_clipboard import clipboard_text as read_clipboard_text
 from host_locale import LocalizedValueError, confirm, error_text, for_dialog, profile_locale
 from preferences import Preferences, valid_name
+from project_startup_memory import ProjectStartupMemory
 from node_inspector import Controller
 from sessions import LocalSessions
 from msbuild_game import GameConfiguration, game_configurations
@@ -40,6 +44,8 @@ class WorkbenchServices:
 
     def _configure_services(self, native, profile_name=None):
         self._settings = Preferences(native.settings_dir, profile_name)
+        self._project_startups = ProjectStartupMemory(self._settings)
+        self._startup_key = secrets.token_bytes(32)
         self._sessions = LocalSessions()
         self._debuggers = {}
         self._debug_errors = {}
@@ -237,6 +243,112 @@ class WorkbenchServices:
             session = self._sessions.start_existing_executable(approved, still_granted=still_granted)
             return {**session, "action": "run", **({"sourceId": file_id} if file_id is not None else {})}
         return self._reply(launch)
+
+    def _project_run_options(self, entry):
+        from solution_startup import StartupConfiguration, StartupProject, startup_projects
+
+        path, root = entry.path, self._run_root(entry)
+        if path.suffix.casefold() == ".vcxproj":
+            configs = tuple(StartupConfiguration(pair.configuration, pair.platform, pair)
+                            for pair in game_configurations(path, root))
+            return (StartupProject(path, path.stem, configs),) if configs else ()
+        if path.suffix.casefold() in (".sln", ".slnx"):
+            return startup_projects(path, root)
+        return ()
+
+    def _startup_id(self, file_id, project):
+        return hmac.digest(self._startup_key, file_id.encode("utf-8") + b"\0" + os.fsencode(project), "sha256").hex()
+
+    def session_project_run_targets(self, file_id):
+        """List only bounded runnable project configurations; no MSBuild runs here."""
+        def targets():
+            entry = self._native.entry(file_id, "file")
+            rows = []
+            saved = set()
+            candidates = self._project_run_options(entry)
+            names = Counter(candidate.name.casefold() for candidate in candidates)
+            root = self._run_root(entry)
+            for candidate in candidates:
+                configs = [(item.configuration, item.platform) for item in candidate.configurations]
+                choices = [{"configuration": configuration, "platform": platform}
+                           for configuration, platform in configs]
+                previous = self._project_startups.for_target(entry.path, candidate.project)
+                name = candidate.name if names[candidate.name.casefold()] == 1 else candidate.project.relative_to(root).as_posix()
+                row = {"id": self._startup_id(file_id, candidate.project), "name": name,
+                       "configurations": choices}
+                if candidate.preferred:
+                    row["preferred"] = True
+                if previous in configs:
+                    row["preferredConfiguration"] = choices[configs.index(previous)]
+                    saved.add(row["id"])
+                rows.append(row)
+            if saved:
+                for row in rows:
+                    row.pop("preferred", None)
+                    if row["id"] in saved:
+                        row["preferred"] = True
+            return rows
+        return self._reply(targets)
+
+    def session_project_run(self, file_id, target_id, configuration, platform):
+        """Run the startup project's existing exact TargetPath, never build."""
+        from msbuild_game import _within
+
+        def begin():
+            if (not isinstance(target_id, str) or len(target_id) != 64 or not target_id.isascii()
+                    or not all(isinstance(value, str) and 0 < len(value) <= 128
+                               for value in (configuration, platform))):
+                raise LocalizedValueError("Projeto de inicialização ou configuração inválida.")
+            entry = self._native.entry(file_id, "file")
+            origin, root = entry.path, self._run_root(entry)
+            startup = next((candidate for candidate in self._project_run_options(entry)
+                            if hmac.compare_digest(target_id, self._startup_id(file_id, candidate.project))), None)
+            pair = next((choice for choice in startup.configurations
+                         if (choice.configuration, choice.platform) == (configuration, platform)), None) if startup else None
+            if pair is None:
+                raise LocalizedValueError("Projeto de inicialização ou configuração inválida.")
+            engine = find_visual_studio_msbuild()
+            if engine is None:
+                raise LocalizedValueError("O MSBuild do Visual Studio não está disponível.")
+            project, actual = startup.project, pair.project_configuration
+
+            def fingerprint(path):
+                if not _within(path, root):
+                    raise LocalizedValueError("O projeto mudou no disco. Reabra antes de executar.")
+                return sha256(self._native.bytes_of(path)).digest()
+
+            original = fingerprint(origin)
+            project_checksum = original if project == origin else fingerprint(project)
+            if entry.original_hash is not None and original != entry.original_hash:
+                raise LocalizedValueError("O projeto mudou no disco. Reabra antes de executar.")
+            dialogs = self._native.dialogs
+            if not confirm(dialogs, "Executar projeto C++",
+                           "Executar o resultado existente de {name} em {configuration}|{platform}, sem compilar? O MSBuild vai ler a configuração. Prossiga só se confiar neste projeto.",
+                           name=project.name, configuration=actual.configuration, platform=actual.platform,
+                           suffix="\n\n" + str(project)):
+                return None
+
+            def current():
+                try:
+                    latest = self._native.entry(file_id, "file")
+                    return (latest.path == origin and self._run_root(latest) == root
+                            and fingerprint(origin) == original
+                            and (project == origin or fingerprint(project) == project_checksum))
+                except (OSError, ValueError, RuntimeError):
+                    return False
+
+            # Re-read the pair after confirmation. A still-valid project ID is
+            # insufficient if the solution remapped this configuration meanwhile.
+            if not current() or startup not in self._project_run_options(self._native.entry(file_id, "file")):
+                raise LocalizedValueError("O projeto mudou no disco. Reabra antes de executar.")
+
+            session = self._sessions.start_project_run(project, root, actual, engine,
+                private_root=self._native.settings_dir, source_is_current=current,
+                record_startup=lambda: self._project_startups.remember(origin, project, configuration, platform),
+                solution=None if origin == project else origin, locale=getattr(dialogs, "locale", None))
+            return {**session, "sourceId": file_id, "action": "run",
+                    "configuration": configuration, "platform": platform}
+        return self._reply(begin)
 
     def session_game_configurations(self, file_id):
         def choices():
