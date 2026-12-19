@@ -1,13 +1,61 @@
 // Like Code OSS's SelectionsOverlay, paint the selected *text* on each visual
-// line. The browser has already shaped tabs, ligatures, RTL and wrapped text.
+// line. DOM text ranges retain shaped tabs, ligatures and bidi segments;
+// the visual row box supplies the vertical extent (including leading).
 // Measure only CodeMirror's visible ranges during its batched read phase.
 import { StateEffect } from "@codemirror/state";
 import { Direction, EditorView, RectangleMarker, ViewPlugin, layer } from "@codemirror/view";
 
 type Box = {left:number; right:number; top:number; bottom:number};
+type Rows = {top:number; bottom:number; height:number; count:number};
 const fill = "cm-selectionBackground";
 const layers = new WeakMap<EditorView,HTMLElement>();
 const reflow = StateEffect.define<null>();
+
+// Continuous selection joins have square corners. A radius on every shaped
+// rectangle creates apparent holes even when the rectangles meet exactly.
+const continuousSelection = EditorView.theme({
+  ".cm-selectionLayer .cm-selectionBackground": { borderRadius: "0" },
+  ":root[data-theme] &.cm-editor > .cm-scroller > .cm-selectionLayer .cm-selectionBackground": {
+    borderRadius: "0",
+  },
+});
+
+function domLine(node:Node, offset:number):HTMLElement|null {
+  const owner = node instanceof HTMLElement ? node : node.parentElement;
+  const line = owner?.closest<HTMLElement>(".cm-line");
+  if (line) return line;
+  const child = node.childNodes[offset];
+  const childElement = child instanceof HTMLElement ? child : child?.parentElement;
+  return childElement?.closest<HTMLElement>(".cm-line") ?? null;
+}
+
+function readRows(line:HTMLElement, scale:number):Rows|null {
+  const box = line.getBoundingClientRect();
+  const css = getComputedStyle(line);
+  const pixels = (value:string) => (parseFloat(value) || 0) * scale;
+  const top = box.top + pixels(css.paddingTop) + pixels(css.borderTopWidth);
+  const bottom = box.bottom - pixels(css.paddingBottom) - pixels(css.borderBottomWidth);
+  const total = bottom - top;
+  if (total <= 0) return null;
+  const pitch = pixels(css.lineHeight);
+  if (pitch <= 0) return null;
+  const count = Math.max(1, Math.round(total / pitch));
+  // A wrapping run has uniform CSS line-height. Use the measured total so
+  // the first and last edges agree at fractional zoom; do not round boxes
+  // independently. Fall back to the Range geometry for unusual widgets.
+  if (count > 1 && Math.abs(total - count * pitch) > Math.max(.75, pitch * .19)) return null;
+  return {top, bottom, height:total / count, count};
+}
+
+function fillRow(box:Box, row:Rows|null):Box {
+  if (!row) return box;
+  const middle = (box.top + box.bottom) / 2;
+  if (middle < row.top || middle > row.bottom) return box;
+  const index = Math.min(row.count - 1, Math.floor((middle - row.top) / row.height));
+  return {left:box.left, right:box.right, top:row.top + index * row.height,
+    bottom:index + 1 === row.count ? row.bottom : row.top + (index + 1) * row.height};
+}
+
 
 function measuredRanges(view:EditorView):RectangleMarker[] {
   const {ranges, main} = view.state.selection;
@@ -22,6 +70,13 @@ function measuredRanges(view:EditorView):RectangleMarker[] {
     cls,(x-base.left)/base.width,(y-base.top)/base.height,w===null?null:w/base.width,h/base.height);
   const doc = view.state.doc, range = view.dom.ownerDocument.createRange();
   const boxes:Box[] = [];
+  const rowCache = new Map<HTMLElement,Rows|null>();
+  const layoutFor = (node:Node, offset:number) => {
+    const line = domLine(node, offset);
+    if (!line) return null;
+    if (!rowCache.has(line)) rowCache.set(line, readRows(line, view.scaleY || 1));
+    return rowCache.get(line) ?? null;
+  };
   const visible=view.visibleRanges;
   let firstVisible=0;
   for (const selection of ranges) {
@@ -40,12 +95,14 @@ function measuredRanges(view:EditorView):RectangleMarker[] {
       let pos=a;
       for(;;) {
         const line=doc.lineAt(pos), end=Math.min(line.to,b);
+        let layout:Rows|null = null;
         if(pos<end) {
           const startDOM=view.domAtPos(pos), endDOM=view.domAtPos(end);
+          layout=layoutFor(startDOM.node,startDOM.offset);
           range.setStart(startDOM.node,startDOM.offset);
           range.setEnd(endDOM.node,endDOM.offset);
           for(const box of range.getClientRects())
-            if(box.width>.01 && box.height>0) boxes.push(box);
+            if(box.width>.01 && box.height>0) boxes.push(fillRow(box,layout));
         }
         if(selection.to>line.to && line.to<=b && line.number<doc.lines) {
           // A selected line break is one cell, not the remaining panel width.
@@ -63,7 +120,11 @@ function measuredRanges(view:EditorView):RectangleMarker[] {
                 outside=rtl?Math.min(outside,r.left):Math.max(outside,r.right);
             }
             const x=outside-(rtl ? char : 0);
-            boxes.push({left:x,right:x+char,top:edge.top,bottom:edge.bottom});
+            if(!layout) {
+              const endDOM=view.domAtPos(line.to);
+              layout=layoutFor(endDOM.node,endDOM.offset);
+            }
+            boxes.push(fillRow({left:x,right:x+char,top:edge.top,bottom:edge.bottom},layout));
           }
         }
         if(line.to>=b) break;
@@ -77,7 +138,8 @@ function measuredRanges(view:EditorView):RectangleMarker[] {
   let current:Box|undefined;
   const emit=()=>{if(current) result.push(rect(fill,current.left,current.top,current.right-current.left,current.bottom-current.top));};
   for(const box of boxes) {
-    if(current && Math.abs(current.top-box.top)<.6 && Math.abs(current.bottom-box.bottom)<.6 && box.left<=current.right+.6)
+    if(current && Math.abs(current.top-box.top)<.05 && Math.abs(current.bottom-box.bottom)<.05
+      && box.left<=current.right+.02*(view.scaleX || 1))
       current.right=Math.max(current.right,box.right);
     else {emit();current={left:box.left,right:box.right,top:box.top,bottom:box.bottom};}
   }
@@ -101,7 +163,7 @@ const reflowObserver=ViewPlugin.fromClass(class {
   }
   destroy(){this.observer.disconnect();}
 });
-export const editorSelectionLayer=[reflowObserver,layer({
+export const editorSelectionLayer=[continuousSelection,reflowObserver,layer({
   above:false, class:"cm-selectionLayer",
   mount:(dom,view)=>{layers.set(view,dom);},
   destroy:(_dom,view)=>{layers.delete(view);},
