@@ -109,7 +109,9 @@ def test():
         page.wait_for_function("id=>panelFixture.stopped.includes(id)",arg=first_run)
         expect(stop).to_have_count(0)
 
-        groups.first.get_by_role("tab",name="Sample Game.VCXPROJ",exact=True).click()
+        # The open project can be reactivated through Explorer even when a
+        # terminal output view is showing the combined tab strip.
+        open_file("Sample Game.VCXPROJ")
         expect(project).to_be_visible()
         page.set_viewport_size({"width":580,"height":520})
         expect(bar).to_be_visible()
