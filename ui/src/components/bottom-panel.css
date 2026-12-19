@@ -101,8 +101,8 @@
   flex: none;
   align-items: center;
   gap: 5px;
-  padding: 5px 9px;
-  min-height: 34px;
+  padding: 3px 8px;
+  min-height: 33px;
   border-bottom: 1px solid var(--line);
   background: var(--panel);
 }
@@ -267,9 +267,9 @@
 .wb-empty {
   display: flex;
   align-items: flex-start;
-  gap: 11px;
+  gap: 8px;
   max-width: 520px;
-  padding: 18px 14px;
+  padding: 11px 10px;
   color: var(--muted);
 }
 .wb-empty > svg {
@@ -441,6 +441,15 @@
   .wb-toolbar {
     gap: 4px;
     padding-inline: 6px;
+  }
+  .wb-output-toolbar .wb-filter-picker {
+    flex-basis: clamp(106px, 34cqi, 140px);
+  }
+  .wb-output-toolbar .wb-field {
+    flex: 1 1 92px;
+  }
+  .wb-output-toolbar .wb-spacer {
+    display: none;
   }
   .wb-tabs > button {
     min-width: auto;

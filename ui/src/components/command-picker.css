@@ -64,7 +64,9 @@ dialog.obscure-command-dialog::backdrop { background: var(--scrim); }
   margin-inline: 6px 0;
 }
 .rail .rail-settings svg { width: 16px; height: 16px; }
-@media (max-width: 650px) {
+/* On intermediate widths the shortcut was consuming the whole button at
+   125%: show the search label first; the tooltip still includes the chord. */
+@media (max-width: 890px) {
   .obscure-command-trigger .obscure-key-hint { display: none; }
 }
 /* Keep Close reachable at the native minimum width, even at 150% UI scale.

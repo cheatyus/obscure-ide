@@ -221,7 +221,7 @@ function OutputPane({ shell }: { shell: SessionTools }) {
   const values = shell.events.filter(event => (filter === "all" || event.channel === filter)
     && (!query.trim() || event.text.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase())));
   return <>
-    <div className="wb-toolbar">
+    <div className="wb-toolbar wb-output-toolbar">
       <WorkbenchPicker label={t("Filtrar saída")} value={filter} onChange={setFilter}
         icon={<Activity size={13} aria-hidden="true" />} className="wb-filter-picker"
         options={[

@@ -19,7 +19,6 @@
   flex: 1;
   min-height: 0;
   overflow: auto;
-  scrollbar-gutter: stable;
 }
 .explorer-section + .explorer-section {
   border-top: 1px solid var(--line);
@@ -93,7 +92,7 @@
   line-height: 1.5;
 }
 .workspace-roots {
-  padding: 4px 0;
+  padding: 2px 0;
 }
 .workspace-root-row {
   font-weight: 620;
