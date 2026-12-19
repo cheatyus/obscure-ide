@@ -29,7 +29,7 @@ O Obscure IDE usa o WebView2 já instalado no Windows para exibir a interface, s
 | **Aparência** | Temas locais claros, escuros e de alto contraste, personalização de layout e suporte à preferência de reduzir movimento. |
 | **Idiomas** | Português (Brasil), inglês, français, italiano e русский, com idioma salvo por perfil. |
 
-Para iniciar um jogo C++ pelo editor, [escolha um `.exe` existente](docs/EXECUCAO.md#abrir-um-exe-existente) ou [compile e execute a partir do `.vcxproj`](docs/EXECUCAO.md#compilar-e-abrir-um-jogo-c-com-msbuild).
+Para iniciar um jogo C++, use [▶ Executar projeto](docs/EXECUCAO.md#executar-um-projeto-c) no `.vcxproj`, `.sln` ou `.slnx`: ele abre a saída já compilada. Para abrir um arquivo específico, [escolha um `.exe` existente](docs/EXECUCAO.md#abrir-um-exe-existente).
 
 Atalhos iniciais: **Ctrl+O** abre arquivos, **Ctrl+Shift+O** abre pasta, **Ctrl+Shift+P** abre a paleta de comandos, **Ctrl+F** busca no arquivo e **Ctrl+Shift+M** alterna a prévia Markdown. Você pode consultar e alterar atalhos nas preferências.
 

@@ -1,6 +1,6 @@
 # Executar, compilar e depurar
 
-Salve o arquivo e procure os controles à direita do caminho, acima do código. Em um arquivo de código executável, o **▶** inicia o arquivo ativo. Em um `.vcxproj`, `.sln` ou `.slnx`, o **▶** permite [escolher um executável existente](#abrir-um-exe-existente), enquanto o **martelo** só compila. A seta **Opções de execução** abre os outros modos disponíveis para o arquivo.
+Salve o arquivo e procure os controles à direita do caminho, acima do código. Em um arquivo de código com suporte à execução, o **▶** inicia o arquivo ativo. Em um `.vcxproj`, `.sln` ou `.slnx`, o **▶ Executar projeto** [abre o aplicativo C++ já compilado](#executar-um-projeto-c) sem compilar novamente. O **martelo** só compila. A seta **Opções de execução** abre as outras ações.
 
 - **Executar** inicia o arquivo ou projeto. Pode compilar primeiro, por exemplo num projeto Rust com Cargo.
 - **Compilar** gera a saída sem iniciar o programa.
@@ -21,13 +21,13 @@ O Obscure pede confirmação antes de iniciar a ação. Use o botão em código 
 | Rust (`.rs`) | Executar, Compilar, Compilar em Release | Cargo de uma toolchain instalada para projetos com `Cargo.toml`, ou `rustc` para um arquivo avulso. O Cargo roda sem baixar dependências. |
 | C# (`.cs`) | Executar, Compilar, Compilar em Release | SDK .NET, não apenas o runtime, e um `.csproj` correspondente na pasta aberta. Restaure as dependências antes. Para executar, o projeto precisa gerar um aplicativo. |
 | Código e cabeçalhos C/C++ (como `.cpp` e `.hpp`) | Edição com realce, sem iniciar ou compilar o arquivo avulso pelo botão. | Para ações de projeto do Visual Studio, abra o `.vcxproj` correspondente. |
-| MSBuild (`.sln`, `.slnx`, `.csproj`, `.fsproj`, `.vbproj`, `.vcxproj`) | Compilar, Compilar em Release. Projetos de aplicativo `.vcxproj` também têm [Compilar e executar](#compilar-e-abrir-um-jogo-c-com-msbuild). | Visual Studio ou Build Tools com os componentes do projeto. O SDK .NET pode servir para projetos e soluções gerenciados compatíveis. O suporte a `.slnx` depende da versão do MSBuild. |
+| MSBuild (`.sln`, `.slnx`, `.csproj`, `.fsproj`, `.vbproj`, `.vcxproj`) | Compilar, Compilar em Release. Projetos C++ de aplicativo e soluções com um aplicativo compatível têm [Executar projeto](#executar-um-projeto-c). | Visual Studio ou Build Tools com os componentes do projeto. O SDK .NET pode servir para projetos e soluções gerenciados compatíveis. O suporte a `.slnx` depende da versão do MSBuild. |
 
 O ZIP portátil não inclui compiladores, SDKs nem interpretadores externos. O Obscure procura instalações locais compatíveis, não instala ferramentas nem restaura dependências automaticamente. Se a ferramenta não for encontrada, passe o mouse sobre a ação indisponível para ver o motivo. Comandos manuais do Terminal continuam disponíveis para configurações não detectadas pelo botão. Abrir um arquivo não o executa.
 
 ## Abrir um EXE existente
 
-1. Abra o `.vcxproj`, `.sln` ou `.slnx` e clique no **▶ Escolher e executar .exe…**. Você também encontra essa opção no menu de contexto do arquivo no Explorador.
+1. Se você quiser abrir um executável específico, em vez de executar o projeto, abra a seta **Opções de execução** e escolha **Escolher e executar .exe…**. Essa opção também fica no menu de contexto do `.vcxproj`, `.sln` ou `.slnx` no Explorador.
 2. Selecione o `.exe` local que você quer abrir. Se o executável já estiver aberto no editor ou listado no Explorador, use **Executar este .exe** para evitar o seletor.
 3. Confira o caminho na confirmação do Windows. Execute apenas programas de origem confiável. Abrir o arquivo para inspecionar seus bytes não o executa.
 
@@ -35,25 +35,23 @@ O atalho **não compila, não salva o projeto e não liga um depurador**. Não p
 
 A sessão fica no **Terminal**. Uma janela gráfica pode abrir sem imprimir texto. **Encerrar sessão** para o programa e os subprocessos que o Obscure iniciou e controla, não outras instâncias. **Remover sessão encerrada** tira a sessão da lista sem apagar o `.exe`.
 
-## Compilar e abrir um jogo C++ com MSBuild
+## Executar um projeto C++
 
-1. Abra a pasta do workspace que contém o projeto e abra o arquivo **`.vcxproj`** do jogo. Salve as alterações.
-2. Na seta **Opções de execução**, acima do código, escolha **Compilar e executar**.
-3. Escolha **Configuração** e **Plataforma**, por exemplo `Debug | x64` ou `Release | x64`. A lista mostra os pares aplicáveis declarados no projeto. Clique em **Compilar e executar** e confirme o projeto e o par na caixa de confirmação do Windows.
+1. Abra o workspace e salve o **`.vcxproj`**, **`.sln`** ou **`.slnx`**.
+2. Clique em **▶ Executar projeto**. O Obscure identifica o aplicativo C++ elegível da solução. Se houver mais de um candidato e não houver uma escolha válida salva no Obscure nem uma indicação de projeto inicial na solução, escolha o **Projeto de inicialização**. O Obscure não lê preferências pessoais do Visual Studio para fazer essa escolha. Quando a configuração não puder ser definida, escolha também **Configuração** e **Plataforma**.
+3. Confirme o projeto e a configuração na caixa de confirmação. Para mudar a escolha, use **Opções de execução → Escolher projeto de inicialização…**.
 
-**Debug aqui é a configuração de compilação:** o jogo abre sem depurador, tanto em Debug quanto em Release. Para somente gerar os arquivos, use **Compilar** ou **Compilar em Release**. Uma solução `.sln` ou `.slnx` não escolhe automaticamente qual aplicativo iniciar: abra o `.vcxproj` correspondente para compilar e abrir, ou use o **▶** da solução para escolher um `.exe` já compilado.
+**Executar projeto nunca compila.** O MSBuild só consulta a configuração para identificar o executável do aplicativo. O Obscure abre o arquivo já compilado para aquela configuração e plataforma, dentro do workspace, sem pedir que você procure o `.exe`. Se ele não existir, nada é iniciado. Compile explicitamente antes de tentar de novo. Salvar alterações no código não muda o executável: para rodar o código novo, compile a mesma configuração antes de executar.
 
-A compilação usa a pasta do `.vcxproj` como diretório de trabalho. O jogo roda na pasta do executável gerado; se ele lê arquivos por caminhos relativos, eles precisam estar acessíveis a partir dali. É necessário o MSBuild do Visual Studio ou Build Tools com os componentes C++ do projeto e suporte à verificação do executável gerado. O Obscure não instala componentes nem restaura dependências.
+**Debug é a configuração de compilação**, não o depurador: o aplicativo abre sem depurador em Debug ou Release. Para gerar arquivos sem iniciar o aplicativo, use **Compilar** ou **Compilar em Release**. Com a solução ativa, **Ctrl+Shift+B** chama **Compilar solução**; com um `.vcxproj` ativo, compila o projeto. Se o atalho já tiver sido atribuído a outro comando, use o martelo ou a paleta de comandos. No `.vcxproj` compatível, **Compilar e executar** é uma ação separada que solicita a compilação antes de abrir. O fluxo de projeto requer MSBuild do Visual Studio ou Build Tools com os componentes C++ necessários. O Obscure não instala componentes nem restaura dependências. Se uma solução não puder ser reconhecida, abra o `.vcxproj` do aplicativo diretamente.
 
-O jogo só abre se a compilação terminar com sucesso e o Obscure confirmar o executável de aplicativo, correspondente à configuração e à plataforma, dentro do workspace. Ele não procura um `.exe` antigo pelo nome. Se o primeiro build reaproveitar um executável já existente sem produzir uma saída nova ou alterada, nada abre. Um build incremental posterior pode reaproveitar a mesma imagem que o Obscure já verificou e iniciou nesta janela, para aquele mesmo projeto e par.
-
-O **Terminal** reúne a compilação, a confirmação de que o jogo iniciou e o código de encerramento. Um jogo com interface gráfica pode abrir numa janela própria sem imprimir texto durante a execução. **Encerrar sessão** para a compilação ou o jogo e os subprocessos que a sessão controla, sem encerrar outra instância do jogo. Depois de coletar a saída, **Remover sessão encerrada** tira o item da lista sem apagar os artefatos.
+O Terminal mostra a saída de cada ação, o início do aplicativo e o código de encerramento. O programa abre com a pasta do executável como diretório de trabalho e pode não imprimir texto se tiver janela própria. **Encerrar sessão** para a compilação ou o aplicativo e os subprocessos controlados por aquela sessão. **Remover sessão encerrada** tira o item da lista sem apagar os artefatos.
 
 ## Sessões e resultados
 
 A saída da execução ou compilação aparece no **Terminal** integrado. Use o botão quadrado **Encerrar sessão** para pedir a parada. Depois que a sessão terminar e a saída for coletada, **Remover sessão encerrada** fecha a sessão sem apagar arquivos ou resultados. Para o inspetor de JavaScript, use os controles do painel **Debug**.
 
-Cargo, .NET e MSBuild usam a pasta de saída configurada pelo projeto, como `target` ou `bin`. Um novo build do projeto pode atualizar artefatos nessas pastas. O Obscure não escolhe um executável de solução para iniciar por conta própria.
+Cargo, .NET e MSBuild usam a pasta de saída configurada pelo projeto, como `target` ou `bin`. Um novo build do projeto pode atualizar artefatos nessas pastas. O Obscure não procura executáveis por nome nem pela data da última build.
 
 Para compilação avulsa de Rust e Java, a saída bem-sucedida fica em uma pasta nova em `%LOCALAPPDATA%\ObscureProject\Builds`. Procure **Resultado da compilação** no Terminal para ver o caminho. Rust gera um executável; Java gera classes, não um JAR. O programa temporário de **Executar** não é um artefato de build para distribuição.
 
