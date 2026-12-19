@@ -18,7 +18,7 @@ from node_inspector import Controller
 from sessions import LocalSessions
 from msbuild_game import GameConfiguration, game_configurations
 from msbuild_run import find_visual_studio_msbuild
-from run_plans import FILE_ACTIONS, RUN_LABELS, file_profile, supported_actions
+from run_plans import CPP_SUFFIXES, FILE_ACTIONS, RUN_LABELS, file_profile, supported_actions
 
 
 SHELL_PROFILES = {"cmd", "powershell", "python", "node"}
@@ -108,7 +108,7 @@ class WorkbenchServices:
     def session_run_capability(self, file_id):
         def capability():
             entry = self._native.entry(file_id, "file")
-            choices = supported_actions(entry.path)
+            choices = () if entry.path.suffix.casefold() in CPP_SUFFIXES else supported_actions(entry.path)
             if not choices:
                 return {"supported": False, "available": False}
             locale = getattr(self._native.dialogs, "locale", None)
@@ -149,6 +149,8 @@ class WorkbenchServices:
     def _launch_file(self, file_id, *, action=None, requested_profile=None):
         entry = self._native.entry(file_id, "file")
         path = entry.path
+        if path.suffix.casefold() in CPP_SUFFIXES:
+            raise LocalizedValueError("Abra o projeto ou a solução para compilar C++.")
         effective = file_profile(path)
         if requested_profile is not None and requested_profile != effective:
             raise ValueError("O perfil escolhido não corresponde à extensão do arquivo.")

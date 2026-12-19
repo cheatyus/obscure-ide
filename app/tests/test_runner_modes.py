@@ -1,5 +1,4 @@
 """Desktop run modes differ in tool, output, confirmation and real session type."""
-from dataclasses import replace
 from pathlib import Path
 import sys
 from tempfile import TemporaryDirectory
@@ -80,8 +79,8 @@ class FileActions(unittest.TestCase):
             self.plan("Demo.java","release")
 
     def test_native_modes_are_opaque_validated_and_confirmed(self):
-        file = self.source("demo.cpp")
-        plan = replace(self.plan("demo.cpp","build"), action="release")
+        file = self.source("demo.rs")
+        plan = self.plan("demo.rs", "release")
         service = Service(self.settings)
         service._native.entry.return_value = type("GrantedFile",(),{
             "path":file,"root":self.src,"workspace":self.src,"original_hash":None,

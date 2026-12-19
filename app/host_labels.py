@@ -8,6 +8,7 @@ LABELS = {
     "Autorizar esta sessão a trabalhar nestas pastas?": ("Allow this session to work in these folders?", "Autoriser cette session à utiliser ces dossiers ?", "Consentire a questa sessione di operare in queste cartelle?", "Разрешить этому сеансу работать в следующих папках?"),
     "Substituir extensão": ("Replace Extension", "Remplacer l’extension", "Sostituisci estensione", "Заменить расширение"),
     "Atualizar {name}?": ("Update {name}?", "Mettre à jour {name} ?", "Aggiornare {name}?", "Обновить {name}?"),
+    "Abra o projeto ou a solução para compilar C++.": ("Open the project or solution to build C++.", "Ouvrez le projet ou la solution pour compiler le C++.", "Apri il progetto o la soluzione per compilare C++.", "Для сборки C++ откройте проект или решение."),
     "Executar arquivo": ("Run File", "Exécuter le fichier", "Esegui file", "Запустить файл"),
     "Executar a versão salva de {name} com {profile}?": ("Run the saved version of {name} with {profile}?", "Exécuter la version enregistrée de {name} avec {profile} ?", "Eseguire la versione salvata di {name} con {profile}?", "Запустить сохранённую версию файла {name} через {profile}?"),
     "Executáveis do Windows": ("Windows executables", "Exécutables Windows", "Eseguibili Windows", "Исполняемые файлы Windows"),

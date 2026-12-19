@@ -213,6 +213,23 @@ class HostBridgeTests(unittest.TestCase):
         self.dialogs.confirm.assert_called_once()
         self.bridge._sessions.start_existing_executable.assert_not_called()
 
+    def test_loose_cpp_has_no_public_file_action_but_manifests_still_do(self):
+        for suffix in (".CPP", ".CC", ".cxx", ".c++", ".cp"):
+            source = self.project / ("fixture" + suffix)
+            source.write_text("int main() { return 0; }")
+            handle = self.native.grant(source, self.project, workspace=self.project)["id"]
+            self.assertEqual(self.bridge.session_run_capability(handle),
+                            {"ok": True, "data": {"supported": False, "available": False}})
+            for action in ("run", "build", "release", "debug"):
+                call = self.bridge.session_file_action(action, handle)
+                self.assertEqual(call, {"ok": False, "error": "Open the project or solution to build C++."})
+            self.assertFalse(self.bridge.session_run_file("cpp", handle)["ok"])
+        self.dialogs.confirm.assert_not_called()
+        self.bridge._sessions.prepare_file.assert_not_called()
+        handle = self.native.grant(self.project_file, self.project, workspace=self.project)["id"]
+        self.bridge._sessions.prepare_file.return_value = SimpleNamespace(tool_label="MSBuild", manifest=self.project_file)
+        self.assertEqual(self.bridge.session_run_capability(handle)["data"]["action"], "build")
+
     def test_actual_dialog_adapter_has_single_exe_filter(self):
         window = Mock()
         window.create_file_dialog.return_value = (str(self.picked),)
