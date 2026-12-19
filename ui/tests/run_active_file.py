@@ -19,7 +19,7 @@ Object.assign(docs,{
   'build-file':{text:'<Project />\n',language:'XML'},
 });
 runtime.python.available=true;
-const run = window.runFixture = {lookups:[],calls:[],saves:[],next:'cancel'};
+const run = window.runFixture = {lookups:[],calls:[],saves:[],started:[],next:'cancel'};
 const api=window.pywebview.api;
 api.session_run_capability=id=>{
   run.lookups.push(id);
@@ -39,6 +39,10 @@ api.session_run_file=(profile,id)=>{
     const label=entries.find(row=>row.id===id).name;
     const row=begin(id==='python-file'?'python':'node', 'run', 'workspace', 'pipes');
     row.label=label;
+    row.slot=id==='build-file'?'build':'run';
+    const old=run.started.findLast(item=>item.slot===row.slot);
+    if(old) row.replacesId=old.id;
+    run.started.push({id:row.id,slot:row.slot,file:id});
     sessions.get(row.id).append('Saída de '+label+'\n');
     resolve({ok:true,data:row});
   },350));
@@ -76,9 +80,13 @@ def test():
         def open_file(name):
             tree.get_by_role("button", name=name, exact=True).click()
         main = page.locator('[data-editor-group="main"]')
-        play = main.locator("[data-run-active-file]")
+        toolbar = page.locator("[data-active-editor-actions]")
+        play = toolbar.locator("[data-run-active-file]")
+        stop = toolbar.locator("[data-stop-play]")
         terminal = page.locator('[data-tool-content="terminal"]')
         panel = page.locator(".workbench-bottom")
+        output = page.locator("[data-editor-run-console]")
+        run_tab = page.locator("[data-run-output-tab]:visible")
         expect(panel).to_be_hidden()
         open_file("broken.json")
         page.wait_for_function("()=>runFixture.lookups.includes('json')")
@@ -89,7 +97,7 @@ def test():
         play.dispatch_event("click")
         open_file("My report.PY")
         expect(play).to_have_accessible_name("Executar arquivo ativo")
-        expect(play.locator("svg.lucide-play")).to_be_visible()
+        expect(play.locator("svg[data-play-glyph]")).to_be_visible()
         expect(play).to_be_enabled()
         assert page.evaluate("()=>runFixture.calls.length") == 0
 
@@ -117,8 +125,8 @@ def test():
         expect(page.get_by_role("status").filter(has_text="Falha de runtime confirmada.")).to_be_visible()
         expect(panel).to_be_hidden()
 
-        # Starting a script creates a distinct run output and leaves the existing
-        # interactive terminal, its draft, and its host intact.
+        # Create a manual lower console first, then close the lower pane.
+        # Python opens only the editor-output tab and keeps the same manual draft.
         page.keyboard.press("Control+j")
         expect(panel).to_be_visible()
         terminal.get_by_role("button", name="Nova sessão", exact=True).click()
@@ -129,35 +137,56 @@ def test():
         expect(panel).to_be_hidden()
         page.evaluate("()=>{runFixture.next='success'}")
         play.click()
-        expect(panel).to_be_visible()
-        expect(terminal.get_by_text("Saída de My report.PY", exact=False)).to_be_visible()
+        expect(output.get_by_text("Saída de My report.PY", exact=False)).to_be_visible()
+        expect(run_tab).to_have_attribute("aria-selected","true")
+        expect(panel).to_be_hidden()
+        expect(stop).to_be_enabled()
+        expect(output.locator("[data-stop-play]")).to_have_count(0)
         assert terminal.evaluate("(node)=>window.initialTerminal===node")
-        expect(command).to_have_count(0)
-        terminal.get_by_role("button", name="Encerrar sessão", exact=True).click()
-        expect(terminal.get_by_text("Última parte final", exact=False)).to_be_visible()
-        terminal.get_by_role("button", name="Remover sessão encerrada", exact=True).click()
-        expect(command).to_have_value("keep me; never send me")
-        assert page.evaluate("()=>panelFixture.started.length===1&&panelFixture.input.length===0&&panelFixture.stopped.length===1")
 
-        # A click in a non-focused split launches that pane's exact file. Reveal
-        # the existing Terminal tab in the editor without changing its placement.
+        # Return to the still-mounted original editor, keep a draft in it,
+        # then come back to the output tab without losing the draft.
+        page.get_by_role("tab", name=re.compile("^My report.PY")).filter(visible=True).click()
+        expect(output).to_be_hidden()
+        editor.press("Control+End")
+        page.keyboard.insert_text(" # local draft after launch")
+        expect(editor).to_contain_text("local draft after launch")
+        run_tab.click()
+        expect(output.get_by_text("Saída de My report.PY", exact=False)).to_be_visible()
+        stop.click()
+        expect(output.get_by_text("Última parte final", exact=False)).to_be_visible()
+        page.get_by_role("tab", name=re.compile("^My report.PY")).filter(visible=True).click()
+        expect(editor).to_contain_text("local draft after launch")
+        expect(stop).to_be_disabled()
+        expect(panel).to_be_hidden()
+
+        # A different focused group supplies the exact Node file. Opening an
+        # editor-run tab does not change an already-open lower Terminal.
         editor_group_action(page, main, "Dividir à direita")
         other = page.locator("[data-editor-group]").nth(1)
         open_file("app.js")
-        expect(other.locator("[data-run-active-file]")).to_have_accessible_name("Executar arquivo ativo")
-        terminal.get_by_role("button", name="Ações do terminal", exact=True).click()
-        page.get_by_role("menuitem", name=re.compile("Mover.*editor")).click()
-        editor_dock = page.locator('[data-terminal-slot="editor"] .workbench-bottom')
-        expect(editor_dock).to_be_visible()
-        page.get_by_role("tab", name="app.js", exact=True).click()
         expect(other).to_have_attribute("data-active-group", "true")
-        expect(editor_dock).to_be_hidden()
+        page.keyboard.press("Control+j")
+        expect(panel).to_be_visible()
+        expect(command).to_have_value("keep me; never send me")
+        before = panel.bounding_box()
         play.click()
-        expect(editor_dock).to_be_visible()
-        expect(terminal.get_by_text("Saída de My report.PY", exact=False)).to_be_visible()
-        assert page.evaluate("()=>runFixture.calls.at(-1).id") == "python-file"
+        expect(output.get_by_text("Saída de app.js", exact=False)).to_be_visible()
+        expect(panel).to_be_visible()
+        expect(command).to_have_value("keep me; never send me")
         assert terminal.evaluate("(node)=>window.initialTerminal===node")
-        page.get_by_role("button", name="Mover para o painel", exact=True).click()
+        assert page.evaluate("()=>runFixture.calls.at(-1).id") == "app"
+        after = panel.bounding_box()
+        assert all(abs(before[key] - after[key]) <= 2 for key in ("x","y","width","height")), (before, after)
+        # Closing output does not end the running process or the manual shell.
+        page.get_by_role("button", name="Fechar aba da execução",exact=True).filter(visible=True).click()
+        expect(output).to_have_count(0)
+        expect(panel).to_be_visible()
+        expect(stop).to_be_enabled()
+        assert page.evaluate("()=>panelFixture.stopped[0]===runFixture.started[0].id&&panelFixture.stopped.length===1")
+        stop.click()
+        expect(stop).to_be_disabled()
+        assert page.evaluate("()=>panelFixture.started.length===1&&panelFixture.input.length===0&&panelFixture.stopped[1]===runFixture.started[1].id")
 
         # MSBuild targets show a distinct build action and native wording, not Play.
         open_file("Sample.csproj")
@@ -176,7 +205,7 @@ def test():
             expect(page.locator("dialog.obs-preferences h2")).to_have_text(settings_label)
         assert not errors, errors
         browser.close()
-    print("PASS: Play/Build, 5 locales, no auto-run/save, denied cancellation/conflict, exact split file, output, Stop/Remove, independent existing terminal and draft.")
+    print("PASS: Python/Node Play in editor output, closed and open lower panel unchanged, selected-group routing, preserved drafts, exact top Stop and Build.")
 
 
 if __name__ == "__main__":

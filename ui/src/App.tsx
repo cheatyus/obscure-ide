@@ -1801,7 +1801,12 @@ export function App() {
     setDockMaximized(false);
   }
   function jumpTo(line: number, column: number) {
-    if (focused) codeEditor(focused.uid)?.jumpTo(line,column);
+    if (!focused) return;
+    const uid=focused.uid;
+    if (editorRunVisible) {
+      returnToEditor();
+      requestAnimationFrame(()=>codeEditor(uid)?.jumpTo(line,column));
+    } else codeEditor(uid)?.jumpTo(line,column);
   }
   async function loadPlugins() {
     const p = await result(bridge().list_plugins());
