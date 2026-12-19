@@ -27,6 +27,6 @@
 .play-stop-button {
   flex:0 0 26px; min-inline-size:26px; min-block-size:24px; border-radius:4px;
 }
-.play-stop-button:not([aria-disabled="true"]) { color:var(--menu-danger,var(--text)); }
+.play-stop-button:not([aria-disabled="true"]) { color:var(--editor-stop-ink,var(--theme-error,var(--text))); }
 .play-stop-button[aria-disabled="true"] { color:var(--muted); opacity:.65; cursor:default; }
 .play-stop-button:focus-visible { outline:1px solid var(--theme-focus,var(--accent)); outline-offset:-2px; }

@@ -31,6 +31,9 @@
   padding-inline-start:5px; border-inline-start:1px solid var(--line);
 }
 .editor-command-bar :is(.editor-document-commands,.editor-group-controls):empty { display:none; }
+.editor-command-bar button:not([disabled]):not([aria-disabled="true"]) [data-play-glyph] {
+  color:var(--editor-play-ink,var(--theme-success));
+}
 .editor-command-bar button { flex:none; min-inline-size:24px; block-size:24px; border-radius:4px; }
 .editor-command-bar button:is(:focus-visible,[aria-pressed="true"]) {
   outline:1px solid var(--theme-focus,var(--accent)); outline-offset:-2px;

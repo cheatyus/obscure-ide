@@ -132,6 +132,10 @@ export function applyTheme(colors:Colors|null){
     "--theme-field-muted":legible(muted,field,target),
     "--gutter":legible(value("editorLineNumber.foreground",muted),editor),
     "--top-surface":top,"--top-text":legible(txt,top,target),
+    // Keep the controls semantic even in themes that pick a non-green diff
+    // tint or non-red error tint. Measure contrast against their actual bar.
+    "--editor-play-ink":legible(lum(top)>.35?"#156d33":"#60d983",top,4.5),
+    "--editor-stop-ink":legible(lum(top)>.35?"#b72636":"#ff626e",top,4.5),
     "--side-text":legible(value("sideBar.foreground",txt),side,target),
     "--rail-text":legible(txt,value("activityBar.background",top),target),
     "--tab-text":legible(txt,value("tab.inactiveBackground",top),target),
