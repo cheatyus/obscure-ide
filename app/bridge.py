@@ -14,10 +14,11 @@ import threading
 
 from file_actions import recoverable_move, rename_no_replace, validate_filename
 from file_io import detected_format, write_text
+from file_preview_mode import DOCUMENT_PEEK, has_binary_prefix
 from hex_search import find_bytes_in_file
 from host_locale import confirm, error_text, for_dialog
 from plugins import export_plugin, load_plugin
-from preview import hex_page, image_preview
+from preview import hex_page, image_preview, open_regular_readonly
 from syntax import source_kind
 from themes import choose_theme
 from workspace import PAGE, folder_page, in_workspace, linklike
@@ -460,7 +461,30 @@ class NativeFiles:
 
     def read_file(self, handle):
         entry = self.entry(handle, "file")
-        data = self.bytes_of(entry.path)
+        return self._read_text(entry, self.bytes_of(entry.path))
+
+    def read_document(self, handle):
+        """Select text or bounded Hex without a full read of binary artifacts."""
+        entry = self.entry(handle, "file")
+        with open_regular_readonly(entry.path) as (file, size):
+            if size > MAX_FILE:
+                return {"mode": "hex"}
+            prefix = file.read(DOCUMENT_PEEK)
+            if has_binary_prefix(prefix):
+                return {"mode": "hex"}
+            data = prefix + file.read(MAX_FILE + 1 - len(prefix))
+        if len(data) > MAX_FILE:
+            return {"mode": "hex"}
+        try:
+            return {"mode": "text", "document": self._read_text(entry, data)}
+        except ValueError:
+            # Decode failures or NUL after the peek still mean byte viewing.
+            return {"mode": "hex"}
+
+    @staticmethod
+    def _read_text(entry, data):
+        if has_binary_prefix(data[:DOCUMENT_PEEK]):
+            raise ValueError("Arquivo binário não suportado.")
         text, enc, eol = detected_format(data, suffix=entry.path.suffix)
         entry.original_hash = hashlib.sha256(data).digest()
         entry.encoding, entry.newline = enc, eol
@@ -637,6 +661,9 @@ class Api:
 
     def read_file(self, id):
         return self._reply(partial(self._native.read_file, id))
+
+    def read_document(self, id):
+        return self._reply(partial(self._native.read_document, id))
 
     def read_hex(self, id, offset=0):
         return self._reply(partial(self._native.read_hex, id, offset))

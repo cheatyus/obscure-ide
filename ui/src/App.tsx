@@ -664,15 +664,22 @@ export function App() {
           newline: "",
         };
       let newTab: Tab;
+      const api = bridge();
       if (/\.png$/i.test(entry.name))
         newTab = { ...stub, language: "PNG", readonlyMode: "image" };
-      else {
+      else if (api.read_document) {
+        const opened = await result(api.read_document(entry.id));
+        newTab = opened.mode === "hex"
+          ? { ...stub, language: "Binário", readonlyMode: "hex" }
+          : { ...stub, ...opened.document, saved: opened.document.text };
+      } else {
+        // Compatibility for an older host or a mock without display-mode lookup.
         try {
-          const obj = await result(bridge().read_file(entry.id));
+          const obj = await result(api.read_file(entry.id));
           newTab = { ...stub, ...obj, saved: obj.text };
         } catch (error) {
           try {
-            await result(bridge().read_hex(entry.id, 0));
+            await result(api.read_hex(entry.id, 0));
           } catch {
             throw error;
           }

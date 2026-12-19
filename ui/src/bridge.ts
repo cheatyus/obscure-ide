@@ -170,6 +170,7 @@ export interface Api {
   list_folder(id: string, offset: number): Promise<Reply<Page>>;
   choose_files(): Promise<Reply<Entry[]>>;
   read_file(id: string): Promise<Reply<Read>>;
+  read_document?(id: string): Promise<Reply<{mode: "text"; document: Read} | {mode: "hex"}>>;
   read_hex(id: string, offset: number): Promise<Reply<HexPage>>;
   find_bytes(
     id: string,
