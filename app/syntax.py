@@ -28,7 +28,10 @@ GENERIC = re.compile(
     r'(?P<keyword>\b(?:async|await|break|case|class|const|continue|default|else|enum|export|false|fn|for|function|if|impl|import|let|match|mod|mut|null|pub|return|struct|switch|trait|true|type|use|var|while)\b)|'
     r'(?P<number>\b(?:0[xX][0-9A-Fa-f]+|\d+(?:\.\d+)?)\b)'
 )
-GENERIC_TYPES = {".js", ".jsx", ".ts", ".tsx", ".json", ".jsonc", ".rs", ".java", ".cs", ".c", ".cpp", ".h", ".go", ".rt"}
+CPP_SOURCE_SUFFIXES = frozenset({".cpp", ".cc", ".cxx", ".c++", ".cp", ".ixx", ".cppm"})
+CPP_HEADER_SUFFIXES = frozenset({".hh", ".hpp", ".hxx", ".h++", ".inl", ".ipp", ".tpp"})
+C_FAMILY_SUFFIXES = CPP_SOURCE_SUFFIXES | CPP_HEADER_SUFFIXES | {".c", ".h"}
+GENERIC_TYPES = {".js", ".jsx", ".ts", ".tsx", ".json", ".jsonc", ".rs", ".java", ".cs", ".go", ".rt"} | C_FAMILY_SUFFIXES
 
 
 MARKDOWN = re.compile(r"(?P<keyword>^ {0,3}#{1,6}(?=[ \t])[^\n]*)|(?P<string>`[^`\n]*`)|(?P<number>^\s*[-*+]\s+)", re.M)
@@ -66,6 +69,8 @@ def source_kind(path):
     ext = path.suffix.lower()
     if ext in (".md", ".markdown", ".mdown") or path.name.lower() == "readme":
         return "Markdown"
+    if ext in C_FAMILY_SUFFIXES:
+        return "C" if ext == ".c" else "C/C++" if ext == ".h" else "C++"
     return {".xml":"XML", ".xsd":"XML", ".svg":"XML", ".html":"HTML", ".htm":"HTML",
             ".json":"JSON", ".jsonc":"JSONC", ".js":"JavaScript", ".jsx":"JSX", ".mjs":"JavaScript",
             ".cjs":"JavaScript", ".ts":"TypeScript", ".py":"Python", ".pyw":"Python",

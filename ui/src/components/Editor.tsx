@@ -31,6 +31,7 @@ import {
   StreamLanguage,
 } from "@codemirror/language";
 import { tags as t } from "@lezer/highlight";
+import { cpp } from "@codemirror/lang-cpp";
 import { javascript } from "@codemirror/lang-javascript";
 import { json } from "@codemirror/lang-json";
 import { xml } from "@codemirror/lang-xml";
@@ -63,10 +64,28 @@ function batch() {
     },
   });
 }
+const cFamily = cpp();
 function language(name: string): Extension {
   if (isMd(name)) return markdownSource;
   const ext = name.toLowerCase().split(".").pop();
   switch (ext) {
+    case "c":
+    case "cpp":
+    case "cc":
+    case "cxx":
+    case "c++":
+    case "cp":
+    case "h":
+    case "hh":
+    case "hpp":
+    case "hxx":
+    case "h++":
+    case "inl":
+    case "ipp":
+    case "tpp":
+    case "ixx":
+    case "cppm":
+      return cFamily;
     case "js":
     case "mjs":
     case "cjs":
@@ -101,7 +120,7 @@ function language(name: string): Extension {
 }
 const highlighting = HighlightStyle.define([
   { tag: [t.keyword, t.modifier, t.operatorKeyword], color: "var(--syntax-keyword, #c59bed)" },
-  { tag: t.string, color: "var(--syntax-string, #a4c99c)" },
+  { tag: [t.string, t.character], color: "var(--syntax-string, #a4c99c)" },
   { tag: [t.number, t.bool, t.null], color: "var(--syntax-number, #deb68e)" },
   { tag: t.comment, color: "var(--syntax-comment, #858998)", fontStyle: "italic" },
   { tag: [t.propertyName, t.attributeName], color: "var(--syntax-property, #9dc7de)" },

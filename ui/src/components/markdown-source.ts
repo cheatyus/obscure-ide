@@ -1,5 +1,6 @@
 /** Syntax for editable Markdown. Preview rendering and remote resources are unrelated. */
 import { markdown, markdownLanguage } from "@codemirror/lang-markdown";
+import { cppLanguage } from "@codemirror/lang-cpp";
 import { cssLanguage } from "@codemirror/lang-css";
 import { htmlLanguage } from "@codemirror/lang-html";
 import { javascriptLanguage, jsxLanguage, typescriptLanguage, tsxLanguage } from "@codemirror/lang-javascript";
@@ -15,6 +16,7 @@ function register(lang: Language, ...names: string[]) {
   for (const name of names) fenced.set(name, lang);
 }
 
+register(cppLanguage, "c", "cpp", "c++", "cxx", "cc", "h", "hpp");
 register(cssLanguage, "css");
 register(htmlLanguage, "html", "htm");
 register(xmlLanguage, "xml", "xhtml", "svg");

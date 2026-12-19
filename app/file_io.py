@@ -3,14 +3,20 @@ from __future__ import annotations
 
 from codecs import BOM_UTF16_BE, BOM_UTF16_LE, BOM_UTF8
 from pathlib import Path
+import re
 import tempfile
+
+from syntax import C_FAMILY_SUFFIXES
 
 
 WINDOWS_SCRIPT_SUFFIXES = {".bat", ".cmd", ".ps1", ".psm1", ".psd1"}
+WINDOWS_ANSI_SUFFIXES = WINDOWS_SCRIPT_SUFFIXES | C_FAMILY_SUFFIXES
+SOURCE_BINARY_CONTROLS = re.compile(rb"[\x00-\x08\x0e-\x1f\x7f]")
 UTF16_BOMS = {"utf-16-le": BOM_UTF16_LE, "utf-16-be": BOM_UTF16_BE}
 
 
 def detected_format(data: bytes, *, suffix: str = "") -> tuple[str, str, str]:
+    extension = suffix.lower()
     for codec, bom in UTF16_BOMS.items():
         if data.startswith(bom):
             encoding = codec
@@ -21,9 +27,13 @@ def detected_format(data: bytes, *, suffix: str = "") -> tuple[str, str, str]:
         try:
             text = data.decode(encoding)
         except UnicodeDecodeError:
-            if encoding != "utf-8" or suffix.lower() not in WINDOWS_SCRIPT_SUFFIXES:
+            if encoding != "utf-8" or extension not in WINDOWS_ANSI_SUFFIXES:
                 raise
-            # Classic scripts may still use the Western Windows code page.
+            # Classic Windows scripts and Visual Studio sources can use
+            # Western Windows ANSI rather than UTF-8. Do not guess for
+            # arbitrary extensions or for data containing binary controls.
+            if extension in C_FAMILY_SUFFIXES and SOURCE_BINARY_CONTROLS.search(data):
+                raise
             encoding = "cp1252"
             text = data.decode(encoding)
     if "\0" in text:
