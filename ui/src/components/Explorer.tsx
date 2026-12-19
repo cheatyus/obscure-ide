@@ -97,17 +97,21 @@ export function Branch({
         const x = { ...raw, ancestors: raw.ancestors || chain };
         const isDir = x.kind === "dir";
         const openBranch = isDir && expanded.has(x.id);
+        const destination = drag?.destinationProps(x, root);
         return (
           <div key={x.id}>
             <button
-              ref={focus?.id === x.id ? marker : undefined}
               className={"tree-item " + (active === x.id ? "selected" : "")}
               style={{ paddingLeft: 12 + depth * 14 }}
               title={x.name + " · " + tr(fileStyle(x.name, x.kind).type)}
               aria-description={tr(fileStyle(x.name, x.kind).type)}
               disabled={x.kind === "link"}
               {...drag?.sourceProps(x, root)}
-              {...drag?.destinationProps(x, root)}
+              {...destination}
+              ref={(node) => {
+                destination?.ref?.(node);
+                if (focus?.id === x.id) marker.current = node;
+              }}
               aria-expanded={isDir ? openBranch : undefined}
               onContextMenu={(e) => {
                 if (x.kind !== "link") context(x, e);

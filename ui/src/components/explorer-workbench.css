@@ -1,3 +1,5 @@
+.workspace-roots .tree-item[data-explorer-drag-source] { user-select: none; }
+.workspace-roots .tree-item[data-explorer-dragging="true"] { cursor: grabbing; }
 /* A drop target is distinct from the currently open editor/tree selection. */
 .workspace-roots .tree-item[data-explorer-drop-target="move"] {
   background: var(--menu-focus, var(--hover));

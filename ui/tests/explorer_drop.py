@@ -14,10 +14,16 @@ entries.inbox = [nested];
 entries.nested = [];
 entries.conflict = [row('a1-block','alpha.txt')];
 function parents(id) {
-  if(id==='inbox') return [inbox];
-  if(id==='nested') return [inbox,nested];
-  if(id==='conflict') return [conflict];
-  return [];
+  const ancestry=[];
+  let next=id;
+  while(next && !roots.some(root=>root.id===next)) {
+    const pair=Object.entries(entries).find(([,items])=>items.some(item=>item.id===next));
+    if(!pair) break;
+    const entry=pair[1].find(item=>item.id===next);
+    ancestry.unshift(entry);
+    next=pair[0];
+  }
+  return ancestry;
 }
 window.pywebview.api.list_folder = id => ok({items:(entries[id] || []).map(entry => ({
   ...entry, ancestors: parents(id)
@@ -26,7 +32,7 @@ window.pywebview.api.move_entry = (sourceId,parentId) => {
   calls.push(['move',sourceId,parentId]);
   const source = Object.entries(entries).find(([,items])=>items.some(x=>x.id===sourceId));
   const entry = source?.[1].find(x=>x.id===sourceId);
-  if (!entry || !entries[parentId] || entry.kind !== 'file' ||
+  if (!entry || !entries[parentId] || (entry.kind !== 'file' && entry.kind !== 'dir') || parents(parentId).some(x=>x.id===sourceId) ||
       entries[parentId].some(x=>x.name===entry.name))
     return Promise.resolve({ok:false,error:'Já existe um item com este nome no destino.'});
   entries[source[0]]=source[1].filter(x=>x.id!==sourceId);
@@ -70,9 +76,9 @@ def run():
         alpha, beta, root, inbox, nested, conflict = map(item, [
             "alpha.txt", "beta.txt", "Projeto A", "Entrada", "Arquivados", "Conflito",
         ])
-        expect(alpha).to_have_attribute("draggable", "true")
-        expect(inbox).not_to_have_attribute("draggable", "true")
-        expect(root).not_to_have_attribute("draggable", "true")
+        expect(alpha).to_have_attribute("data-explorer-drag-source", "a1")
+        expect(inbox).to_have_attribute("data-explorer-drag-source", "inbox")
+        assert root.get_attribute("data-explorer-drag-source") is None
         expect(item("falso.txt")).to_be_disabled()
 
         alpha.click()
@@ -139,7 +145,24 @@ def run():
         page.mouse.up()
         assert page.evaluate("calls.filter(x=>x[0]==='move').length") == calls_before
 
-        # A matching transfer marker alone cannot grant an internal move.
+        # Folder moves use the same pointer gesture and the same guardrail.
+        # A descendant is not a valid target, regardless of whether it is expanded.
+        drag_hover(page, inbox, nested)
+        expect(nested).not_to_have_attribute("data-explorer-drop-target", "move")
+        page.mouse.up()
+        assert page.evaluate("calls.filter(x=>x[0]==='move').length") == calls_before
+        drag_hover(page, inbox, conflict)
+        expect(conflict).to_have_attribute("data-explorer-drop-target", "move")
+        page.mouse.up()
+        page.wait_for_function("calls.some(x=>x[0]==='move'&&x[1]==='inbox'&&x[2]==='conflict')")
+        expect(inbox).to_be_focused()
+        drag_hover(page, inbox, root)
+        page.mouse.up()
+        page.wait_for_function("calls.some(x=>x[0]==='move'&&x[1]==='inbox'&&x[2]==='a')")
+        expect(inbox).to_be_focused()
+        calls_before += 2
+
+        # An OS file drop cannot grant or trigger an internal move.
         inbox.evaluate("""el=>{
           const fake=new DataTransfer();
           fake.setData('application/x-obscure-explorer-file','move');
@@ -153,7 +176,7 @@ def run():
         assert page.evaluate("calls.filter(x=>x[0]==='move').length") == calls_before
         assert not errors,errors
         browser.close()
-        print("PASS: file drag with nested auto-expand, return to root, tab/breadcrumb/focus, save gate, conflict, clipboard preserved and external drop ignored")
+        print("PASS: Pointer Events file and folder drag with nested auto-expand, return to root, tab/breadcrumb/focus, save gate, conflict, clipboard preserved and external drop ignored")
 
 
 if __name__ == "__main__":
