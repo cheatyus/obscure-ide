@@ -5,6 +5,7 @@ from unittest.mock import MagicMock, patch
 from types import SimpleNamespace
 
 from desktop_services import WorkbenchServices
+from run_plans import RunPlan, Tool
 
 
 class Service(WorkbenchServices):
@@ -24,22 +25,42 @@ class DesktopServiceTests(unittest.TestCase):
         self.addCleanup(temp.cleanup)
         self.root = Path(temp.name)
         self.service = Service(self.root)
+        self.path = self.root / "fixture.py"
+        self.path.write_text("print('synthetic')", encoding="utf-8")
+        self.plan = RunPlan("python", self.path, self.root, Tool(self.root / "python.exe"))
         self.service._native.entry.return_value = SimpleNamespace(
-            path=self.root / "fixture.py", original_hash=None)
-        self.service._sessions.file_profile.return_value = "python"
+            path=self.path, root=self.root, workspace=None, original_hash=None)
+        self.service._native.bytes_of.side_effect = lambda path: path.read_bytes()
+        self.service._sessions.prepare_file.return_value = self.plan
 
     def test_running_file_requires_confirmation_and_uses_granted_handle(self):
         native = self.service._native
         session = self.service._sessions
         native.dialogs.confirm.return_value = False
         self.assertIsNone(self.service.session_run_file(None, "file-handle"))
-        session.start_file.assert_not_called()
+        session.start_prepared_file.assert_not_called()
         native.entry.assert_called_with("file-handle", "file")
         native.dialogs.confirm.return_value = True
         self.service.session_run_file("python", "file-handle")
-        session.start_file.assert_called_once_with("python", self.root / "fixture.py", self.root)
+        session.start_prepared_file.assert_called_once_with(self.plan)
         with self.assertRaises(ValueError):
             self.service.session_run_file("node", "file-handle")
+
+    def test_capability_does_not_confirm_or_start(self):
+        self.assertEqual(self.service.session_run_capability("file-handle"), {
+            "supported": True, "available": True, "action":"run", "tool":"Python",
+        })
+        self.service._native.dialogs.confirm.assert_not_called()
+        self.service._sessions.start_prepared_file.assert_not_called()
+
+    def test_file_changed_while_confirmation_open_is_not_started(self):
+        def changed(*_):
+            self.path.write_text("print('new text')", encoding="utf-8")
+            return True
+        self.service._native.dialogs.confirm.side_effect = changed
+        with self.assertRaisesRegex(ValueError, "mudou"):
+            self.service.session_run_file(None, "file-handle")
+        self.service._sessions.start_prepared_file.assert_not_called()
 
     def test_selected_line_requires_confirmation_and_owned_session(self):
         native = self.service._native

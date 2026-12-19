@@ -137,8 +137,8 @@ def detect_tool(key):
     locals_ = list(_env_dirs("LocalAppData"))
     if key in ("cargo", "rustc"):
         return _direct_rust(key)
-    if key in ("dotnet", "dotnet10"):
-        path = _dotnet(10 if key == "dotnet10" else 6)
+    if key == "dotnet":
+        path = _dotnet(6)
         return Tool(path) if path else None
     if key == "java":
         return _find_java(roots + [local / "Programs" for local in locals_])
@@ -226,10 +226,10 @@ def prepare_run(path, root, legacy_tool, resolve=detect_tool):
         else:
             compiler = "rustc"
     elif profile == "dotnet":
-        key = "dotnet" if project else "dotnet10"
-        name = ".NET SDK" if project else ".NET SDK 10+"
-        selection = ("--project", str(project)) if project else ("--file", str(path))
-        flags = ("run", *selection, "--no-restore", "--no-launch-profile")
+        if not project:
+            raise LocalizedValueError("Abra este arquivo dentro de um projeto C# com .csproj.")
+        key, name = "dotnet", ".NET SDK"
+        flags = ("run", "--project", str(project), "--no-restore", "--no-launch-profile")
     elif profile == "cpp":
         key, name, compiler = "cpp", "MSVC, clang++ ou g++", "cpp"
     elif profile in ("java", "lua"):

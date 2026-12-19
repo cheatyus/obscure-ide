@@ -84,7 +84,8 @@ class LocaleTests(unittest.TestCase):
         source = self.root / "Сохранить {untouched}.py"
         source.write_text("print('synthetic fixture')", encoding="utf-8")
         token = self.api._native.grant(source)["id"]
-        with patch.object(self.api._sessions, "start_file") as start:
+        with patch.object(self.api._sessions, "start_prepared_file") as start, \
+                patch.object(self.api._sessions, "_resolve_executable", return_value=self.root / "python.exe"):
             self.assertEqual(self.api.session_run_file("python", token), {"ok": True, "data": None})
             self.assertFalse(start.called)
         self.assertEqual(
