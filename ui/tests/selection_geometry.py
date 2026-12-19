@@ -101,7 +101,13 @@ def run():
         virtual.get_by_role("button",name="sample.js",exact=True).click()
         virtual.locator(".cm-content").press("Control+a")
         virtual.locator(".cm-scroller").evaluate("x=>x.scrollTop=x.scrollHeight/2")
-        virtual.wait_for_function("() => document.querySelector('.cm-line')?.textContent.includes('// row 4') && document.querySelector('.cm-selectionBackground')")
+        virtual.wait_for_function("""() => {
+          const scroller=document.querySelector('.cm-scroller').getBoundingClientRect();
+          return [...document.querySelectorAll('.cm-line')].some(line=>{
+            const r=line.getBoundingClientRect(), n=Number(line.textContent.split(' ').pop());
+            return n>4000 && n<5000 && r.top>=scroller.top && r.bottom<=scroller.bottom;
+          }) && !!document.querySelector('.cm-selectionBackground');
+        }""")
         count=virtual.locator(".cm-selectionBackground").count()
         assert 0<count<250, count
         for box in virtual.locator('.cm-selectionBackground').evaluate_all('els=>els.map(x=>x.getBoundingClientRect().width)'):
