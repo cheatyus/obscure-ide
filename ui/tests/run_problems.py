@@ -65,18 +65,17 @@ def test():
         tree = page.locator(".tree")
         toggle = page.locator(".workbench-bottom").get_by_role("tab", name=re.compile("^Problemas"))
         terminal = page.locator('[data-tool-content="terminal"]')
-        editor_output = page.locator("[data-editor-run-console]")
-        panel = page.locator(".workbench-bottom")
         problems = page.locator('[data-tool-content="problems"]')
         play = page.locator("[data-run-active-file]")
         def open_file(name):
             tree.get_by_role("button", name=name, exact=True).click()
         open_file("broken.py")
         expect(play).to_be_enabled()
-        play.click()
-        expect(editor_output.locator(".wb-log")).to_contain_text("SyntaxError: expected terminal marker")
-        expect(panel).to_be_hidden()
         page.keyboard.press("Control+j")
+        expect(toggle).to_be_visible()
+        play.click()
+        expect(terminal.locator(".wb-log")).to_contain_text("SyntaxError: expected terminal marker")
+        expect(page.locator("[data-editor-run-console]")).to_have_count(0)
         expect(toggle).to_be_visible()
         toggle.click()
         local = problems.get_by_role("button", name=re.compile("SyntaxError: expected terminal marker"))
@@ -86,8 +85,6 @@ def test():
         expect(foreign).to_be_visible()
         expect(problems.get_by_role("button", name=re.compile("NameError"))).to_have_count(0)
         local.click()
-        expect(editor_output).to_be_hidden()
-        expect(page.locator(".cm-content")).to_be_visible()
         expect(page.locator(".statusbar")).to_contain_text("Ln 4, Col 6")
 
         open_file("fixture.vcxproj")
@@ -108,19 +105,20 @@ def test():
         expect(warning).to_be_visible()
 
         # A later confirmed run on the same source clears old diagnostics,
-        # even after closing the later, clean output tab.
+        # even after the later, clean session is removed from Terminal.
         open_file("broken.py")
         expect(play).to_be_enabled()
+        page.locator('[data-tool-tab="terminal"]').click()
         play.click()
-        expect(editor_output.locator(".wb-log")).to_contain_text("Clean run")
-        page.get_by_role("button", name="Fechar aba da execução", exact=True).click()
+        expect(terminal.locator(".wb-log")).to_contain_text("Clean run")
+        terminal.get_by_role("button", name="Remover sessão encerrada", exact=True).click()
         toggle.click()
         expect(problems.get_by_text(re.compile("SyntaxError|NameError"))).to_have_count(0)
         assert page.evaluate("fixtureProblems.identified.every(id=>['script','native'].includes(id))")
         assert page.evaluate("fixtureProblems.launches") == ["script", "native", "script"]
         assert not errors, errors
         browser.close()
-    print("PASS: Problems maps confirmed terminal diagnostics, safe active-file jump, exact warnings, repeat and editor output close lifecycle.")
+    print("PASS: Problems maps confirmed terminal diagnostics, safe active-file jump, exact warnings, repeat/remove lifecycle.")
 
 
 if __name__ == "__main__":

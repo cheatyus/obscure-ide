@@ -92,6 +92,8 @@ def test():
         expect(script).to_be_enabled()
         script.click()
         expect(stop).to_be_enabled()
+        expect(page.get_by_role("tab",name="Terminal no editor",exact=True)).to_be_visible()
+        expect(page.locator("[data-editor-run-console]")).to_have_count(0)
         expect(stop).to_have_accessible_name("Parar execução")
         assert script.evaluate("node=>node.nextElementSibling?.hasAttribute('data-stop-play')")
         expect(page.locator("[data-stop-play]")).to_have_count(1)
