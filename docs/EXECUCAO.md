@@ -49,7 +49,7 @@ O Terminal mostra a saída de cada ação, o início do aplicativo e o código d
 
 ## Sessões e resultados
 
-Ao usar o Play num arquivo de código, a saída abre como uma aba ao lado do arquivo, sem abrir o painel inferior. A execução não termina ao fechar apenas a aba de saída. Use o quadrado **Parar execução** na mesma barra do Play para encerrar o programa. O Terminal integrado continua disponível para sessões manuais e ações que usam o painel. **Encerrar sessão**, dentro do painel, atua apenas na sessão que você selecionou. Depois que a sessão terminar e a saída for coletada, **Remover sessão encerrada** fecha a sessão sem apagar arquivos ou resultados. Para o inspetor de JavaScript, use os controles do painel **Debug**.
+Ao usar o Play num arquivo de código, a saída aparece no **Terminal** integrado, junto com as outras sessões, sem uma aba de saída separada. Se o Terminal já estiver aberto, o Obscure usa esse mesmo lugar. Quando o Terminal inferior não estiver visível, o Play pode mostrar o próprio **Terminal** como uma aba do editor. O programa continua rodando quando você volta ao código. Use o quadrado vermelho **Parar execução**, na mesma barra do Play, para encerrar só o programa iniciado. **Encerrar sessão**, dentro do painel, atua apenas na sessão que você selecionou. Depois que a sessão terminar e a saída for coletada, **Remover sessão encerrada** fecha a sessão sem apagar arquivos ou resultados. Para o inspetor de JavaScript, use os controles do painel **Debug**.
 
 ### Terminal interativo
 
