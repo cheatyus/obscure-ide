@@ -413,7 +413,7 @@ export function EditorMinimap({ view }: { view: EditorView | null }) {
     <div ref={track} className="obscure-minimap" role="scrollbar" tabIndex={0}
       aria-label={t("Minimapa do editor")} aria-orientation="vertical" aria-valuemin={0} aria-valuemax={100}
       aria-valuenow={0} aria-disabled="true"
-      title={t("Clique, arraste ou use as setas para navegar no arquivo")}
+      aria-description={t("Clique, arraste ou use as setas para navegar no arquivo")}
       onPointerDown={down} onPointerMove={move} onPointerUp={end} onPointerCancel={end}
       onPointerLeave={cancelHover} onLostPointerCapture={end} onKeyDown={keys}
       onFocus={event => { if (event.currentTarget.matches(":focus-visible")) showKeyboard(); }}

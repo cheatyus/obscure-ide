@@ -36,6 +36,12 @@ def test():
         rail=page.get_by_role("scrollbar",name="Minimapa do editor")
         lens=page.get_by_role("region",name="Prévia ampliada do minimapa")
         toggle=page.get_by_role("button",name="Lupa do minimapa",exact=True)
+        # Native title bubbles cannot be positioned around the lens content.
+        # Keep the instructions for assistive technologies, not on top of code.
+        guide = page.locator(".obscure-minimap")
+        assert guide.get_attribute("title") is None
+        assert "use as setas" in (guide.get_attribute("aria-description") or "")
+
         expect(rail).to_have_attribute("data-map-lines","9007")
         expect(toggle).to_be_visible()
         expect(lens).to_have_count(0)
