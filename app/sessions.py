@@ -106,11 +106,15 @@ def _child_environment():
     return env
 
 
+def _oem_encoding():
+    import ctypes
+    return f"cp{ctypes.windll.kernel32.GetOEMCP()}"
+
+
 def _encoding(key, executable):
     if os.name == "nt" and ((key in _PROFILES and _PROFILES[key].legacy_encoding)
                             or (key == "powershell" and executable.name.casefold() == "powershell.exe")):
-        import ctypes
-        return f"cp{ctypes.windll.kernel32.GetOEMCP()}"
+        return _oem_encoding()
     return "utf-8"
 
 
@@ -686,6 +690,9 @@ class LocalSessions:
             if compiled:
                 from compiled_run import spawn_build, spawn_sequence
                 job_factory = _WindowsJob if os.name == "nt" else None
+                # Redirected cl.exe diagnostics use the Windows OEM page,
+                # unlike UTF-8 output from the newly compiled program.
+                compiler_encoding = _oem_encoding() if os.name == "nt" and compiled.tool.flavor == "msvc" else None
                 if compiled.action == "run":
                     scratch = tempfile.TemporaryDirectory(prefix="obscure-run-")
                     output = Path(scratch.name) / "program.exe"
@@ -693,7 +700,8 @@ class LocalSessions:
                         proc = spawn_sequence(compiler_argv(compiled, output), (str(output),),
                                               artifact=output, build_cwd=output.parent, cwd=cwd, env=env,
                                               creationflags=creationflags, spawn=self._spawn,
-                                              job_factory=job_factory, cleanup=scratch.cleanup)
+                                              job_factory=job_factory, cleanup=scratch.cleanup,
+                                              compiler_encoding=compiler_encoding)
                     except BaseException:
                         scratch.cleanup()
                         raise
@@ -707,7 +715,8 @@ class LocalSessions:
                         proc = spawn_build(compiler_argv(compiled, output), artifact=output,
                                            cwd=output_dir, env=env, creationflags=creationflags, spawn=self._spawn,
                                            job_factory=job_factory, cleanup=cleanup, directory_artifact=classes,
-                                           success=translate(locale, "Resultado da compilação: {path}", path=output))
+                                           success=translate(locale, "Resultado da compilação: {path}", path=output),
+                                           compiler_encoding=compiler_encoding)
                     except BaseException:
                         cleanup()
                         raise

@@ -1,6 +1,7 @@
 """One stoppable terminal job for a trusted compiler then its private artifact."""
 from __future__ import annotations
 
+import codecs
 import errno
 import os
 from pathlib import Path
@@ -16,6 +17,36 @@ def _quiet(action):
         action()
     except (OSError, ValueError, RuntimeError):
         pass
+
+
+class _CompilerOutput:
+    """Stream compiler text as UTF-8, then pass the run stream through unchanged."""
+    def __init__(self, compiler, runtime, encoding):
+        self.compiler, self.runtime = compiler, runtime
+        self.decoder = codecs.getincrementaldecoder(encoding)("replace")
+        self.pending = b""
+
+    def read(self, size=-1):
+        if size < 0:
+            return b"".join(iter(lambda: self.read(4096), b""))
+        if not size:
+            return b""
+        while not self.pending and self.compiler is not None:
+            raw = self.compiler.read(size)
+            self.pending = self.decoder.decode(raw, final=not raw).encode("utf-8")
+            if not raw:
+                self.compiler.close()
+                self.compiler = None
+        if self.pending:
+            block, self.pending = self.pending[:size], self.pending[size:]
+            return block
+        return self.runtime.read(size)
+
+    def close(self):
+        if self.compiler is not None:
+            _quiet(self.compiler.close)
+            self.compiler = None
+        self.runtime.close()
 
 
 class _WinStage:
@@ -92,7 +123,7 @@ def _start_suspended_windows(argv, cwd, env, flags, stdout, stderr, make_job):
 class _Sequence:
     """Popen subset used by the terminal reader/reaper, spanning both stages."""
     def __init__(self, build, run, artifact, cwd, build_cwd, env, flags, spawn, job_factory, cleanup,
-                 *, keep_success=False, success=None, directory_artifact=False):
+                 *, keep_success=False, success=None, directory_artifact=False, compiler_encoding=None):
         self.run, self.artifact, self.cwd = run, artifact, cwd
         self.env, self.flags, self.spawn, self.job_factory = env, flags, spawn, job_factory
         self.cleanup = cleanup
@@ -102,17 +133,33 @@ class _Sequence:
         self.status = None
         self.waiting = self.stopped = False
         opened = []
+
+        def pipe():
+            read_fd, write_fd = os.pipe()
+            ends = os.fdopen(read_fd, "rb", buffering=0), os.fdopen(write_fd, "wb", buffering=0)
+            opened.extend(ends)
+            return ends
+
         try:
             if (not self.artifact.is_absolute() or os.path.lexists(self.artifact)
                     or (run is not None and (not run or Path(run[0]) != self.artifact))):
                 raise OSError(errno.EINVAL, os.strerror(errno.EINVAL))
             if directory_artifact:
                 self.artifact.mkdir()
-            for _ in range(2):
-                read_fd, write_fd = os.pipe()
-                opened.extend((os.fdopen(read_fd, "rb", buffering=0), os.fdopen(write_fd, "wb", buffering=0)))
-            self.stdout, self.output, self.stderr, self.errors = opened
-            self.child, self.job = self._launch(build, build_cwd)
+            self.stdout, self.output = pipe()
+            self.stderr, self.errors = pipe()
+            if compiler_encoding is not None and codecs.lookup(compiler_encoding).name != "utf-8":
+                build_stdout, build_out = pipe()
+                build_stderr, build_err = pipe()
+                self.stdout = _CompilerOutput(build_stdout, self.stdout, compiler_encoding)
+                self.stderr = _CompilerOutput(build_stderr, self.stderr, compiler_encoding)
+                self.child, self.job = self._launch(build, build_cwd, build_out, build_err)
+                # The compiler is the only remaining writer. Closing its Job
+                # can unblock these readers without ending program output.
+                _quiet(build_out.close)
+                _quiet(build_err.close)
+            else:
+                self.child, self.job = self._launch(build, build_cwd)
         except BaseException:
             for file in opened:
                 _quiet(file.close)
@@ -120,13 +167,15 @@ class _Sequence:
                 _quiet(cleanup)
             raise
 
-    def _launch(self, argv, cwd):
+    def _launch(self, argv, cwd, stdout=None, stderr=None):
+        stdout = self.output if stdout is None else stdout
+        stderr = self.errors if stderr is None else stderr
         if os.name == "nt" and self.spawn is subprocess.Popen:
             if self.job_factory is None:
                 raise OSError(errno.ENOSYS, os.strerror(errno.ENOSYS))
-            return _start_suspended_windows(argv, cwd, self.env, self.flags, self.output, self.errors, self.job_factory)
+            return _start_suspended_windows(argv, cwd, self.env, self.flags, stdout, stderr, self.job_factory)
         child = self.spawn(argv, cwd=str(cwd), env=self.env, shell=False, stdin=subprocess.DEVNULL,
-                           stdout=self.output, stderr=self.errors, creationflags=self.flags)
+                           stdout=stdout, stderr=stderr, creationflags=self.flags)
         try:
             job = self.job_factory(child) if self.job_factory is not None else None
         except BaseException:
@@ -208,7 +257,7 @@ class _Sequence:
 
 
 def spawn_sequence(build_argv, run_argv, *, artifact, cwd, env, creationflags, spawn,
-                   job_factory=None, cleanup=None, build_cwd=None):
+                   job_factory=None, cleanup=None, build_cwd=None, compiler_encoding=None):
     """Start compilation; terminal calls wait() to run the second stage, only on success.
 
     The caller gives an absolute path in an app-created temporary directory,
@@ -216,12 +265,12 @@ def spawn_sequence(build_argv, run_argv, *, artifact, cwd, env, creationflags, s
     owns that directory's cleanup once this function is called.
     """
     return _Sequence(list(build_argv), list(run_argv), Path(artifact), cwd, build_cwd or cwd,
-                     env, creationflags, spawn, job_factory, cleanup)
+                     env, creationflags, spawn, job_factory, cleanup, compiler_encoding=compiler_encoding)
 
 
 def spawn_build(build_argv, *, artifact, cwd, env, creationflags, spawn,
-                job_factory=None, cleanup=None, success=None, directory_artifact=False):
+                job_factory=None, cleanup=None, success=None, directory_artifact=False, compiler_encoding=None):
     """Build only. Keep the private output on success; never launch the artifact."""
     return _Sequence(list(build_argv), None, Path(artifact), cwd, cwd, env, creationflags, spawn,
                      job_factory, cleanup, keep_success=True, success=success,
-                     directory_artifact=directory_artifact)
+                     directory_artifact=directory_artifact, compiler_encoding=compiler_encoding)

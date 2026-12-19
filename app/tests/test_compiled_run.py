@@ -11,7 +11,7 @@ import threading
 import time
 import unittest
 
-from compiled_run import spawn_sequence
+from compiled_run import spawn_build, spawn_sequence
 
 
 class Child:
@@ -62,14 +62,14 @@ class CompiledRunTests(unittest.TestCase):
         self.jobs.append(item)
         return item
 
-    def sequence(self, behavior, *, build=None, run=None):
+    def sequence(self, behavior, *, build=None, run=None, compiler_encoding=None):
         def spy(argv, **options):
             self.calls.append((argv, options))
             return behavior(len(self.calls), options)
         proc = spawn_sequence(build or self.args, run or [str(self.artifact)],
                               artifact=self.artifact, cwd=self.workspace, build_cwd=self.scratch,
                               env={"TEST": "fixture"}, creationflags=0, spawn=spy,
-                              job_factory=self.job, cleanup=self.cleanup)
+                              job_factory=self.job, cleanup=self.cleanup, compiler_encoding=compiler_encoding)
         self.addCleanup(proc.stdout.close)
         self.addCleanup(proc.stderr.close)
         return proc
@@ -108,6 +108,40 @@ class CompiledRunTests(unittest.TestCase):
         self.assertEqual(len(self.calls), 1)
         self.assertFalse(self.scratch.exists())
 
+    def test_oem_only_for_compiler_leaves_runtime_utf8_in_same_session(self):
+        warning = b"warning probe \x82.cpp(3): warning C4101: fixture\n"
+        compiler_stderr = "erro é separado\n"
+        program_stdout, program_stderr = "program 雪\n", "runtime π\n"
+        def behavior(stage, options):
+            if stage == 1:
+                options["stdout"].write(warning)  # cl.exe on this Windows emits é as OEM 0x82.
+                options["stderr"].write(compiler_stderr.encode("cp437"))
+                self.artifact.touch()
+            else:
+                options["stdout"].write(program_stdout.encode())
+                options["stderr"].write(program_stderr.encode())
+            return Child()
+        proc = self.sequence(behavior, compiler_encoding="cp437")
+        self.assertEqual(proc.wait(), 0)
+        self.assertEqual(proc.stdout.read().decode(),
+                         "warning probe é.cpp(3): warning C4101: fixture\n" + program_stdout)
+        self.assertEqual(proc.stderr.read().decode(), compiler_stderr + program_stderr)
+
+    def test_build_only_transcodes_multibyte_chunk_boundaries_and_keeps_status_utf8(self):
+        def spawn(_argv, **options):
+            options["stdout"].write("試験.cpp".encode("cp932"))
+            self.artifact.touch()
+            return Child()
+        proc = spawn_build(self.args, artifact=self.artifact, cwd=self.scratch, env={}, creationflags=0,
+                           spawn=spawn, job_factory=self.job, success="Compilação pronta: 雪",
+                           compiler_encoding="cp932")
+        self.addCleanup(proc.stdout.close)
+        self.addCleanup(proc.stderr.close)
+        self.assertEqual(proc.wait(), 0)
+        self.assertEqual(b"".join(iter(lambda: proc.stdout.read(1), b"")).decode(),
+                         "試験.cpp\nCompilação pronta: 雪\n")
+        self.assertEqual(proc.stderr.read(), b"")
+
     def test_missing_output_fails_closed(self):
         proc = self.sequence(lambda *_: Child())
         self.assertEqual(proc.wait(), 1)
@@ -130,12 +164,14 @@ class CompiledRunTests(unittest.TestCase):
         self.assertTrue(self.source.exists())
 
     def test_stop_compiler_does_not_start_runtime(self):
-        proc = self.sequence(lambda *_: Child(None))
+        proc = self.sequence(lambda *_: Child(None), compiler_encoding="cp437")
         proc.terminate()
         proc.terminate()
         self.assertEqual(proc.wait(), 9)
         self.assertEqual(len(self.calls), 1)
         self.assertEqual([job.closed for job in self.jobs], [1])
+        self.assertEqual(proc.stdout.read(), b"")
+        self.assertEqual(proc.stderr.read(), b"")
         self.assertFalse(self.scratch.exists())
 
     def test_stop_during_runtime_closes_only_its_job_once(self):
