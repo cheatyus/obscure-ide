@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Braces, Check, FileCode2, Keyboard, LayoutDashboard, Palette, Settings2, SquareTerminal, Users, X } from "lucide-react";
 import { commands, comboOf, fixedShortcuts, isTerminalProfile, terminalProfiles, type CommandId, type Prefs } from "./prefs";
 import {isLocale, localeOptions, useI18n} from "./i18n";
+import { activityPositions, layoutPreset, layoutPresets, panelPositions, primarySides, resetWorkbenchLayout } from "./workbench-layout";
 import "./compact.css";
 
 const pages = {
@@ -22,6 +23,54 @@ function Line({label,hint,children}:{label:string;hint?:string;children:ReactNod
 function Toggle({label,checked,onChange}:{label:string;checked:boolean;onChange:(value:boolean)=>void}){
   return <label className="pref-toggle"><input aria-label={label} type="checkbox" checked={checked} onChange={e=>onChange(e.target.checked)}/><span aria-hidden="true"><i/></span></label>;
 }
+const layoutLabels = {
+  left:"Esquerda", right:"Direita", top:"Topo", bottom:"Embaixo", side:"Na lateral", hidden:"Oculta",
+  default:"Padrão", focus:"Foco no editor", terminal:"Com painel",
+} as const;
+type LayoutChoice = keyof typeof layoutLabels;
+function LayoutSelect<T extends LayoutChoice>({label, choices, value, onChange, custom}:{
+  label:string; choices:readonly T[]; value:T|""; onChange:(value:T)=>void; custom?:boolean;
+}){
+  const {t}=useI18n();
+  return <select aria-label={label} value={value} onChange={e=>{
+    const option=choices.find(key=>key===e.target.value);
+    if(option)onChange(option);
+  }}>
+    {custom&&<option value="" disabled>{t("Personalizado")}</option>}
+    {choices.map(key=><option key={key} value={key}>{t(layoutLabels[key])}</option>)}
+  </select>;
+}
+
+function LayoutPreferences({prefs,attempt,onReset}:{
+  prefs:Prefs;attempt:(action:()=>void)=>boolean;onReset:()=>void;
+}){
+  const {t}=useI18n();
+  const {settings:s,update,setLayout}=prefs;
+  const layout=s.layout;
+  const selected=layoutPresets.find(key=>{
+    const next=layoutPreset(key,layout);
+    return next.primarySidebar===s.primarySidebar && next.secondarySidebar===s.secondarySidebar && next.panel===s.panel
+      && next.layout.primarySide===layout.primarySide && next.layout.panelPosition===layout.panelPosition
+      && next.layout.activityPosition===layout.activityPosition && next.layout.statusBarVisible===layout.statusBarVisible;
+  }) ?? "";
+  const visibility=(id:"primarySidebar"|"secondarySidebar"|"panel"|"minimap",label:string,hint?:string)=>
+    <Line label={label} hint={hint}><Toggle label={label} checked={s[id]} onChange={checked=>attempt(()=>update({[id]:checked}))}/></Line>;
+  const select=<T extends LayoutChoice,>(label:string, choices:readonly T[], value:T|"", apply:(choice:T)=>void, custom=false)=>
+    <Line label={label}><LayoutSelect label={label} choices={choices} value={value} onChange={choice=>attempt(()=>apply(choice))} custom={custom}/></Line>;
+  const status=t("Mostrar barra de status");
+  return <>
+    {select(t("Modelos de disposição"),layoutPresets,selected,choice=>update(layoutPreset(choice,layout)),true)}
+    {visibility("primarySidebar",t("Barra lateral principal"),t("Explorador de arquivos e extensões."))}
+    {select(t("Posição da barra principal"),primarySides,layout.primarySide,primarySide=>setLayout({primarySide}))}
+    {visibility("secondarySidebar",t("Barra lateral secundária"),t("Área adicional de ferramentas ao lado do editor."))}
+    {visibility("panel",layout.panelPosition==="bottom"?t("Painel inferior"):t("Painel"),t("Problemas, saída, depuração e terminais na coluna do editor."))}
+    {select(t("Posição do painel"),panelPositions,layout.panelPosition,panelPosition=>setLayout({panelPosition}))}
+    {select(t("Posição da barra de atividades"),activityPositions,layout.activityPosition,activityPosition=>setLayout({activityPosition}))}
+    <Line label={status}><Toggle label={status} checked={layout.statusBarVisible} onChange={value=>attempt(()=>setLayout({statusBarVisible:value}))}/></Line>
+    {visibility("minimap",t("Minimapa"),t("Mostra uma visão compacta do documento em editores com espaço."))}
+    <button type="button" className="pref-action" onClick={()=>{if(attempt(()=>update(resetWorkbenchLayout())))onReset();}}>{t("Restaurar regiões padrão")}</button>
+  </>;
+}
 export function PreferencesPanel({prefs,section,onClose,onOpenSnippets,onOpenTasks,themes=[],onSelectTheme,tasks=[]}:Props){
   const {t}=useI18n();
   const [page,navigate]=useState<PreferenceSection>(()=>sectionOf(section)),[msg,setMsg]=useState(""),[newName,setNewName]=useState(""),[record,setRecord]=useState<CommandId|null>(null),[deleteName,setDelete]=useState("");
@@ -38,7 +87,7 @@ export function PreferencesPanel({prefs,section,onClose,onOpenSnippets,onOpenTas
   const go=(id:PreferenceSection)=>{setMsg("");setRecord(null);setDelete("");navigate(id);};
   const attempt=(f:()=>void)=>{try{f();setMsg("");return true;}catch(e){setMsg(e instanceof Error?e.message:String(e));return false;}};
   const exitAction=(action:()=>void)=>{onClose();action();};
-  const toggle=(id:"primarySidebar"|"secondarySidebar"|"panel"|"autoSave"|"minimap",label:string,hint:string)=>
+  const toggle=(id:"autoSave",label:string,hint:string)=>
     <Line key={id} label={label} hint={hint}><Toggle label={label} checked={s[id]} onChange={x=>attempt(()=>update({[id]:x}))}/></Line>;
   const readableError=msg||prefs.error;
   return <dialog className="obs-preferences" ref={el} aria-labelledby="pref-title" onCancel={e=>{e.preventDefault();if(record){setRecord(null);return;}latestClose.current();}} onClick={e=>{
@@ -71,13 +120,7 @@ export function PreferencesPanel({prefs,section,onClose,onOpenSnippets,onOpenTas
           </select>
         </Line>
       </>}
-      {page==="layout"&&<>
-        {toggle("primarySidebar",t("Barra lateral principal"),t("Explorador de arquivos e extensões."))}
-        {toggle("secondarySidebar",t("Barra lateral secundária"),t("Área adicional de ferramentas ao lado do editor."))}
-        {toggle("panel",t("Painel inferior"),t("Problemas, saída, depuração e terminais na coluna do editor."))}
-        {toggle("minimap",t("Minimapa"),t("Mostra uma visão compacta do documento em editores com espaço."))}
-        <button className="pref-action" onClick={()=>{if(attempt(()=>update({primarySidebar:true,secondarySidebar:false,panel:false})))setMsg(t("Visibilidade padrão restaurada."));}}>{t("Restaurar regiões padrão")}</button>
-      </>}
+      {page==="layout"&&<LayoutPreferences prefs={prefs} attempt={attempt} onReset={()=>setMsg(t("Layout padrão restaurado."))}/>}
       {page==="profiles"&&<>
         <p className="pref-lead">{t("Cada perfil guarda seu layout, tema, fonte, atalhos e salvamento automático.")}</p>
         <div className="pref-options" role="group" aria-label={t("Perfis disponíveis")}>{prefs.profiles.map(name=><div key={name} className="pref-option-row"><button className="pref-option" aria-pressed={name===prefs.activeProfile} onClick={()=>attempt(()=>prefs.selectProfile(name))}><Users size={15}/><span>{name==="Padrão"?t("Padrão"):name}</span>{name===prefs.activeProfile&&<Check size={14}/>}</button>{name!=="Padrão"&&<button className="pref-icon" aria-label={t("Excluir perfil {name}",{name})} title={t("Excluir perfil {name}",{name})} onClick={()=>setDelete(name)}><X size={14}/></button>}</div>)}</div>
