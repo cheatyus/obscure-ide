@@ -35,7 +35,7 @@ import { tags as t } from "@lezer/highlight";
 import { javascript } from "@codemirror/lang-javascript";
 import { json } from "@codemirror/lang-json";
 import { xml } from "@codemirror/lang-xml";
-import { markdown } from "@codemirror/lang-markdown";
+import { markdownSource } from "./markdown-source";
 import { python } from "@codemirror/lang-python";
 import { powerShell } from "@codemirror/legacy-modes/mode/powershell";
 import type { Tab } from "../bridge";
@@ -64,7 +64,7 @@ function batch() {
   });
 }
 function language(name: string): Extension {
-  if (isMd(name)) return markdown();
+  if (isMd(name)) return markdownSource;
   const ext = name.toLowerCase().split(".").pop();
   switch (ext) {
     case "js":
@@ -107,7 +107,12 @@ const highlighting = HighlightStyle.define([
   { tag: [t.propertyName, t.attributeName], color: "var(--syntax-property, #9dc7de)" },
   { tag: [t.typeName, t.className, t.tagName], color: "var(--syntax-type, #e7ba90)" },
   { tag: [t.heading, t.strong], color: "var(--syntax-heading, #d8b9ff)", fontWeight: "bold" },
-  { tag: t.link, color: "var(--syntax-link, #a7b5ff)" },
+  { tag: [t.link, t.url], color: "var(--syntax-link, #a7b5ff)" },
+  { tag: [t.monospace, t.color], color: "var(--syntax-string, #a4c99c)" },
+  { tag: [t.labelName, t.unit], color: "var(--syntax-type, #e7ba90)" },
+  { tag: [t.processingInstruction, t.contentSeparator], color: "var(--syntax-comment, #858998)" },
+  { tag: t.emphasis, fontStyle: "italic" },
+  { tag: t.strikethrough, textDecoration: "line-through" },
   {
     tag: [t.function(t.variableName), t.function(t.propertyName)],
     color: "var(--syntax-function, #c2c8ed)",
