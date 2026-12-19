@@ -10,6 +10,7 @@ import re
 import tempfile
 
 from host_locale import LocalizedValueError
+from tool_layout import clean_tool_layout, default_tool_layout
 
 
 CAP = 64 * 1024
@@ -30,6 +31,7 @@ DEFAULT_LAYOUT = dict(primarySide="left", panelPosition="bottom", activityPositi
 DEFAULT_SETTINGS = dict(locale="pt-BR", density="compact", fontSize=13, uiZoom=100, autoSave=False,
                         primarySidebar=True, secondarySidebar=False, panel=False, theme="builtin",
                         terminalDefaultProfile="cmd", minimap=True, layout=DEFAULT_LAYOUT,
+                        toolLayout=default_tool_layout(),
                         explorerSections=list(EXPLORER_SECTIONS), explorerRoots={})
 DEFAULT_BINDINGS = dict(newFile="Ctrl+N", openFile="Ctrl+O", openFolder="Ctrl+Shift+O",
                         save="Ctrl+S", saveAs="Ctrl+Shift+S", closeEditor="Ctrl+W",
@@ -102,6 +104,8 @@ def validate(data, *, recover_locale=False, recover_layout=False):
                 valid = v in ("cmd", "powershell", "python", "node")
             elif k == "layout":
                 v, valid = _layout(v, recover_layout), True
+            elif k == "toolLayout":
+                v, valid = clean_tool_layout(v), True
             elif k == "explorerSections":
                 valid = (isinstance(v, list) and len(v) <= len(EXPLORER_SECTIONS)
                          and all(x in EXPLORER_SECTIONS for x in v) and len(set(v)) == len(v))

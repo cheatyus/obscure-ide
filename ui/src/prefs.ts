@@ -2,6 +2,7 @@ import {useCallback, useEffect, useRef, useState} from "react";
 import {isLocale, translate, type Locale, type TranslationArgs} from "./i18n";
 import {watchDesktopApi} from "./desktop-ready";
 import {cleanExplorerRoots, cleanExplorerSections, explorerSections, type ExplorerRootOrders, type ExplorerSectionId} from "./explorer-layout";
+import {cleanToolLayout, resetToolLayout, type ToolLayout} from "./tool-layout";
 import {cleanWorkbenchLayout, defaultWorkbenchLayout, type WorkbenchLayout} from "./workbench-layout";
 
 export const commands = {
@@ -29,9 +30,10 @@ export type Settings = {
   density:"compact"|"comfortable"; fontSize:number; uiZoom:number; autoSave:boolean;
   primarySidebar:boolean; secondarySidebar:boolean; panel:boolean; theme:string; terminalDefaultProfile:TerminalProfileId; minimap:boolean;
   layout:WorkbenchLayout;
+  toolLayout:ToolLayout;
   explorerSections:ExplorerSectionId[]; explorerRoots:ExplorerRootOrders;
 };
-export const defaults:Settings={locale:"pt-BR",density:"compact",fontSize:13,uiZoom:100,autoSave:false,primarySidebar:true,secondarySidebar:false,panel:false,theme:"builtin",terminalDefaultProfile:"cmd",minimap:true,layout:{...defaultWorkbenchLayout},explorerSections:[...explorerSections],explorerRoots:{}};
+export const defaults:Settings={locale:"pt-BR",density:"compact",fontSize:13,uiZoom:100,autoSave:false,primarySidebar:true,secondarySidebar:false,panel:false,theme:"builtin",terminalDefaultProfile:"cmd",minimap:true,layout:{...defaultWorkbenchLayout},toolLayout:resetToolLayout(),explorerSections:[...explorerSections],explorerRoots:{}};
 const baseName="Padrão", localKey="obscure.preferences.v1";
 type Profile={settings:Settings;bindings:Bindings};
 type Store={version:1;activeProfile:string;profiles:Record<string,Profile>};
@@ -45,6 +47,7 @@ const cleanSettings=(data:unknown):Settings=>{
     fontSize:clamp(s.fontSize,defaults.fontSize,10,24),uiZoom:clamp(s.uiZoom,100,80,150),
     autoSave:s.autoSave===true,primarySidebar:s.primarySidebar!==false,secondarySidebar:s.secondarySidebar===true,panel:s.panel===true,
     layout:cleanWorkbenchLayout(s.layout),
+    toolLayout:cleanToolLayout(s.toolLayout),
     minimap:s.minimap!==false,terminalDefaultProfile:isTerminalProfile(s.terminalDefaultProfile)?s.terminalDefaultProfile:defaults.terminalDefaultProfile,
     explorerSections:cleanExplorerSections(s.explorerSections),explorerRoots:cleanExplorerRoots(s.explorerRoots),
     theme:typeof s.theme==="string"&&s.theme.length>0&&s.theme.length<=200?s.theme:"builtin"};

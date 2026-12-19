@@ -112,7 +112,7 @@ function launchMove(layout:ToolLayout, origin:{region:ToolRegion;group:ToolGroup
   const dest=destination as ToolGroup|undefined;
   const same=dest?.id===orig.id;
   const all=selected.length===orig.views.length;
-  if(same && (all || target.mode!=="join" || !target.before || selected.includes(target.before))) return layout;
+  if(same && (all || (target.mode==="join" && (!target.before || selected.includes(target.before))))) return layout;
   const moving=new Set(selected);
   const kept=orig.views.filter(view=>!moving.has(view));
   const ids=new Set<string>();
