@@ -1,0 +1,71 @@
+/* The shared portal tracks the pointer; these rules only draw the Explorer card. */
+.obscure-drag-preview[data-drag-preview="explorer"] .explorer-drag-card {
+  display: grid;
+  min-inline-size: min(168px, calc(100vw - 14px));
+  max-inline-size: 100%;
+  overflow: hidden;
+  border: 1px solid var(--menu-border, var(--line));
+  border-radius: 7px;
+  background: var(--menu-surface, var(--editor));
+  color: var(--menu-text, var(--text));
+  box-shadow: 0 2px 4px #0003, 0 7px 16px var(--shadow, #0006);
+  font: 12px/1.3 var(--font-sans, system-ui);
+}
+.explorer-drag-source {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-inline-size: 0;
+  padding: 5px 9px 5px 6px;
+}
+.explorer-drag-glyph {
+  display: grid;
+  place-items: center;
+  flex: 0 0 24px;
+  block-size: 23px;
+  background: var(--hover);
+  color: var(--menu-text, var(--text));
+  border-radius: 4px;
+}
+.explorer-drag-source .obscure-drag-preview-label {
+  color: var(--menu-text, var(--text));
+  letter-spacing: .005em;
+}
+.explorer-drag-card .explorer-drag-destination {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-inline-size: 0;
+  min-block-size: 24px;
+  margin: 0;
+  padding: 3px 9px;
+  border-block-start: 1px solid var(--line);
+  color: var(--menu-muted, var(--muted));
+  font-size: 11px;
+  line-height: 1.25;
+}
+.explorer-drag-destination > svg { flex: none; }
+.explorer-drag-card:is([data-explorer-feedback="move"], [data-explorer-feedback="blocked"]) .explorer-drag-destination {
+  color: var(--menu-text, var(--text));
+  font-weight: 575;
+}
+.explorer-drag-card[data-explorer-feedback="move"] .explorer-drag-destination {
+  background: color-mix(in srgb, var(--theme-focus, var(--accent-bold)) 10%, var(--menu-surface, var(--editor)));
+}
+.explorer-drag-card[data-explorer-feedback="blocked"] .explorer-drag-destination {
+  background: color-mix(in srgb, var(--theme-error, var(--text)) 10%, var(--menu-surface, var(--editor)));
+}
+@media (prefers-reduced-motion: no-preference) {
+  .explorer-drag-card { transition: opacity 75ms ease-out; }
+  @starting-style { .explorer-drag-card { opacity: .8; } }
+}
+@media (forced-colors: active) {
+  .obscure-drag-preview[data-drag-preview="explorer"] .explorer-drag-card {
+    border-color: CanvasText;
+    box-shadow: none;
+  }
+  .explorer-drag-card .explorer-drag-destination {
+    border-block-start-color: CanvasText;
+    color: CanvasText;
+  }
+}

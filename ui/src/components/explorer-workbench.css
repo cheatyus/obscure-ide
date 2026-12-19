@@ -1,5 +1,9 @@
 .workspace-roots .tree-item[data-explorer-drag-source] { user-select: none; }
-.workspace-roots .tree-item[data-explorer-dragging="true"] { cursor: grabbing; }
+.workspace-roots .tree-item[data-explorer-dragging="true"] {
+  cursor: grabbing;
+  outline: 1px dashed var(--theme-focus, var(--accent-bold));
+  outline-offset: -2px;
+}
 /* One targeted row, distinct from the selection: a subtle fill, a crisp
    edge and a small trailing icon. The preview already names the folder. */
 .workspace-roots :is(.tree-item[data-explorer-drop-target="move"],

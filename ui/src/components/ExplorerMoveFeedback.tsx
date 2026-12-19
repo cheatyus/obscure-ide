@@ -1,9 +1,10 @@
 import { useSyncExternalStore } from "react";
-import { FolderInput } from "lucide-react";
+import { Ban, FolderInput, FolderSearch } from "lucide-react";
 import { useI18n } from "../i18n";
 import { DragPreview } from "./DragPreview";
 import type { ExplorerDrop } from "./explorer-drop";
 import { FileGlyph } from "./FileIcon";
+import "./explorer-drag-feedback.css";
 
 const invalidLabels = {
   "choose-folder": "Escolha uma pasta",
@@ -21,11 +22,26 @@ export function ExplorerMoveFeedback({store}: {store: ExplorerDrop["feedback"]})
   const hint = inspection.destination
     ? t("Mover para {folder}", {folder: inspection.destination.entry.name})
     : t(invalidLabels[inspection.reason]);
-  const allowed = inspection.destination ? true : inspection.reason === "choose-folder" ? undefined : false;
-  return <DragPreview kind="explorer" point={point} label={entry.name}
-    allowed={allowed}
-    icon={<FileGlyph name={entry.name} kind={entry.kind}/>}
-    detail={hint}/>;
+  const state = inspection.destination ? "move" : inspection.reason === "choose-folder" ? "waiting" : "blocked";
+  const allowed = state === "waiting" ? undefined : state === "move";
+  const Cue = state === "move" ? FolderInput : state === "blocked" ? Ban : FolderSearch;
+  // Keep the suffix pinned, but do not split dotted folders or simple dotfiles.
+  const suffix = entry.kind === "file" ? entry.name.match(/[^./]([.][a-z0-9+_-]{1,16})$/i)?.[1] : undefined;
+  const stem = suffix ? entry.name.slice(0,-suffix.length) : entry.name;
+  return <DragPreview kind="explorer" point={point} label={entry.name} allowed={allowed}
+    content={<div className="explorer-drag-card" data-explorer-feedback={state}>
+      <div className="explorer-drag-source">
+        <span className="explorer-drag-glyph"><FileGlyph name={entry.name} kind={entry.kind} /></span>
+        <strong className="obscure-drag-preview-label">
+          <span dir="auto">{stem}</span>
+          {suffix && <span dir="ltr" className="obscure-drag-preview-ext">{suffix}</span>}
+        </strong>
+      </div>
+      <div className="explorer-drag-destination obscure-drag-preview-detail">
+        <Cue aria-hidden="true" size={13} />
+        <span dir="auto">{hint}</span>
+      </div>
+    </div>} />;
 }
 
 export function ExplorerMoveTargetBadge() {
