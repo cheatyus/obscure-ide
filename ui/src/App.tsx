@@ -374,7 +374,7 @@ export function App() {
       },
     };
   }
-  const panelDrag = usePanelDockDrop((position) => {
+  const panelDrag = usePanelDockDrop(panelOpen && !terminalInEditor && prefs.ready, (position) => {
     if (!prefs.ready) return;
     if (position !== layout.panelPosition)
       run(() => prefs.setLayout({ panelPosition: position }))();

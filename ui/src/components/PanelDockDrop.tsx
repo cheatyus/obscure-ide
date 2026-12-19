@@ -11,7 +11,7 @@ type Gesture = { id: number; x: number; y: number; source: HTMLButtonElement; st
 
 /** Pointer capture works even when the host disables WebView2 external drag-and-drop.
  * Only the grip begins a dock gesture; no external transfer payload is accepted. */
-export function usePanelDockDrop(move: (position: PanelPosition) => void, settings: () => void) {
+export function usePanelDockDrop(enabled: boolean, move: (position: PanelPosition) => void, settings: () => void) {
   const gesture = useRef<Gesture | null>(null);
   const suppressedClick = useRef(false);
   const overlay = useRef<HTMLDivElement>(null);
@@ -37,6 +37,10 @@ export function usePanelDockDrop(move: (position: PanelPosition) => void, settin
   }
 
   useEffect(() => {
+    if (!enabled) end();
+  }, [enabled]);
+
+  useEffect(() => {
     function esc(event: KeyboardEvent) {
       if (event.key === "Escape" && gesture.current) {
         event.preventDefault();
@@ -59,7 +63,7 @@ export function usePanelDockDrop(move: (position: PanelPosition) => void, settin
     dragging, hovered, overlay,
     grip: {
       onPointerDown(event: PointerEvent<HTMLButtonElement>) {
-        if (!event.isPrimary || event.button !== 0 || gesture.current) return;
+        if (!enabled || !event.isPrimary || event.button !== 0 || gesture.current) return;
         const source = event.currentTarget;
         suppressedClick.current = false;
         gesture.current = { id: event.pointerId, x: event.clientX, y: event.clientY, source, started: false };
