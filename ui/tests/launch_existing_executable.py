@@ -63,8 +63,10 @@ def test():
         def rec():
             return page.evaluate("()=>exeFixture")
 
-        row("broken.json").click()
-        expect(play).to_have_count(0)
+        for name in ("broken.json", "sample.cpp"):
+            row(name).click()
+            expect(play).to_have_count(0)
+            expect(page.locator("[data-run-active-file]")).to_have_count(0)
         row("Sample Game.VCXPROJ").click()
         expect(play).to_have_count(1)
         expect(play).to_have_accessible_name("Escolher e executar .exe…")

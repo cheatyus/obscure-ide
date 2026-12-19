@@ -224,7 +224,7 @@ export function TerminalPane({
     {label:t("Comando anterior"),icon:ArrowUp,group:t("Saída"),disabled:!isInteractive(current)||!h?.items.length,key:"↑",run:()=>stepHistory(-1)},
     {label:t("Próximo comando"),icon:ArrowDown,group:t("Saída"),disabled:!isInteractive(current)||!h?.items.length,key:"↓",run:()=>stepHistory(1)},
     {label:t("Limpar saída da sessão"),icon:Trash2,group:t("Saída"),disabled:!current||(!current.logs.length&&!current.clipped),run:()=>{if(current) shell.clearLog(current.id)}},
-    ...(api?.session_run_file || api?.session_file_action ? [{label:t(activeFileAction==="build" ? "Compilar projeto ativo" : "Executar arquivo ativo"),
+    ...(activeFileAction && (api?.session_run_file || api?.session_file_action) ? [{label:t(activeFileAction==="build" ? "Compilar projeto ativo" : "Executar arquivo ativo"),
       icon:activeFileAction==="build" ? Hammer : Play,group:t("Executar"),disabled:busy||!onRunActiveFile,run:()=>onRunActiveFile?.()}] : []),
     ...(api?.session_run_selected && getSelectedText ? [{label:t("Executar seleção"),icon:Play,group:t("Executar"),disabled:busy||!isInteractive(current),run:()=>void executeSelected()}] : []),
     {label:t("Comandos recentes"),icon:History,group:t("Executar"),disabled:!isInteractive(current)||!h?.items.length,

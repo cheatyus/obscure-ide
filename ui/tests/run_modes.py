@@ -8,8 +8,9 @@ from smoke import served
 
 
 MODES = MOCK + r"""
-entries.push({id:'cpp-file',name:'sample.cpp',kind:'file'});
+entries.push({id:'cpp-file',name:'sample.cpp',kind:'file'}, {id:'rust-file',name:'sample.rs',kind:'file'});
 docs['cpp-file']={text:'int main() {}\n',language:'C++'};
+docs['rust-file']={text:'fn main() {}\n',language:'Rust'};
 const cap=api.session_run_capability;
 const action=(id,tool,available=true,reason)=>({id,tool,available,reason});
 const options={
@@ -17,10 +18,17 @@ const options={
   app:{action:'run',actions:[action('run','Node.js'),action('debug','Node.js Inspector')]},
   'build-file':{action:'build',actions:[action('build','MSBuild'),action('release','MSBuild')]},
   'cpp-file':{action:'run',actions:[
-    action('run','C++'),action('build','C++'),action('release','C++',false,'Release indisponível.')
+    action('run','C++'),action('build','C++'),action('release','C++')
+  ]},
+  'rust-file':{action:'run',actions:[
+    action('run','Rust'),action('build','Rust'),action('release','Rust',false,'Release indisponível.')
   ]},
 };
-api.session_run_capability=id=>options[id] ? ok({supported:true,available:true,...options[id]}) : cap(id);
+const capabilityCalls=window.modeCapabilityCalls=[];
+api.session_run_capability=id=>{
+  capabilityCalls.push(id);
+  return options[id] ? ok({supported:true,available:true,...options[id]}) : cap(id);
+};
 const calls=window.modeCalls=[];
 api.session_file_action=(mode,id)=>{
   calls.push([mode,id]);
@@ -103,6 +111,20 @@ def test():
 
         open_file("sample.cpp")
         editor = page.locator(".cm-content")
+        expect(editor).to_contain_text("int main()")
+        expect(play).to_have_count(0)
+        expect(options).to_have_count(0)
+        expect(page.locator("[data-launch-executable]")).to_have_count(0)
+        page.locator('[data-tool-tab="terminal"]').click()
+        terminal.get_by_role("button",name="Ações do terminal",exact=True).click()
+        terminal_menu=page.get_by_role("menu",name="Ações do terminal",exact=True)
+        expect(terminal_menu).to_be_visible()
+        for label in ("Executar arquivo ativo", "Compilar projeto ativo"):
+            expect(terminal_menu.get_by_role("menuitem",name=label,exact=True)).to_have_count(0)
+        page.keyboard.press("Escape")
+        assert "cpp-file" not in page.evaluate("()=>modeCapabilityCalls")
+
+        open_file("sample.rs")
         editor.press("Control+End")
         page.keyboard.insert_text("// draft")
         expect(play).to_be_disabled()
@@ -144,7 +166,7 @@ def test():
         assert page.evaluate("()=>runFixture.calls.length") == 0
         assert not errors, errors
         browser.close()
-    print("PASS: primary ▶, capability-only split menu, exact Build/Release IPC, Python interactive pdb and Node Debug routing, dirty guard, keyboard and narrow-window placement.")
+    print("PASS: primary ▶, capability-only split menu, no loose C++ Run, exact Build/Release IPC, Python interactive pdb and Node Debug routing, dirty guard, keyboard and narrow-window placement.")
 
 
 if __name__ == "__main__":

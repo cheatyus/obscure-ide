@@ -8,8 +8,13 @@ type FileTarget = Pick<Tab, "id" | "name" | "workspace">;
 const fileKey = (id: string, name: string, workspace: string | null) =>
   JSON.stringify([id, name, workspace]);
 
+// C++ build/launch belongs to Visual Studio projects and solutions. A loose
+// source remains editable but never inherits an older host's run capability.
+const isStandaloneCpp = (name: string) => /\.(?:cc|cpp|cxx|c\+\+|cp)$/i.test(name);
+
 export function runCapability(caps: Capabilities, file: FileTarget) {
-  return file.id ? caps.get(fileKey(file.id, file.name, file.workspace?.id ?? null)) : undefined;
+  return file.id && !isStandaloneCpp(file.name)
+    ? caps.get(fileKey(file.id, file.name, file.workspace?.id ?? null)) : undefined;
 }
 
 const actionsInOrder: readonly RunAction[] = ["run", "build", "release", "debug"];
@@ -32,7 +37,7 @@ export function defaultFileAction(capability?: RunCapability) {
 
 /** Only request capabilities for the visible text documents. Never send editor text, paths, or settings. */
 export function useRunCapabilities(ready: boolean, files: readonly (Tab | undefined)[]) {
-  const targets: Targets = files.flatMap(doc => doc?.id && !doc.readonlyMode && !doc.hexView
+  const targets: Targets = files.flatMap(doc => doc?.id && !doc.readonlyMode && !doc.hexView && !isStandaloneCpp(doc.name)
     ? [[doc.id, doc.name, doc.workspace?.id ?? null]] : []);
   const key = JSON.stringify(targets);
   const [caps, setCaps] = useState<Capabilities>(() => new Map());
