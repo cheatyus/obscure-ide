@@ -5,6 +5,7 @@ import {FitAddon} from "@xterm/addon-fit";
 import {SearchAddon, type ISearchOptions, type ISearchResultChangeEvent} from "@xterm/addon-search";
 import {bridge, result} from "../bridge";
 import {useI18n} from "../i18n";
+import {writeClipboard} from "./hex-model";
 import type {SessionTools, WorkbenchSession} from "../workbenchSessions";
 import {terminalInputQueue} from "./terminal-input";
 import "@xterm/xterm/css/xterm.css";
@@ -65,9 +66,9 @@ function restrictOutput(terminal: Terminal) {
 }
 
 export default function XtermSurface(props: Props) {
-  const {session, active, showSearch} = props, {t} = useI18n();
-  const latest = useRef({...props,t});
-  latest.current = {...props,t};
+  const {session, active, showSearch} = props, {t, locale} = useI18n();
+  const latest = useRef({...props,t,locale});
+  latest.current = {...props,t,locale};
   const host = useRef<HTMLDivElement>(null);
   const field = useRef<HTMLInputElement>(null);
   const view = useRef<TerminalView | null>(null);
@@ -75,6 +76,19 @@ export default function XtermSurface(props: Props) {
   const [found, setFound] = useState<ISearchResultChangeEvent>({resultCount:0,resultIndex:-1});
   const [notice, setNotice] = useState("");
   const [shown, setShown] = useState(false);
+
+  function validPaste(text: string) {
+    const tr = latest.current.t;
+    if (/[\r\n\0\u0085\u2028\u2029]/.test(text)) {
+      setNotice(tr("Envie apenas uma linha por vez."));
+      return false;
+    }
+    if (/[\x00-\x1f\x7f-\x9f]/.test(text) || text.length > 4096 || new TextEncoder().encode(text).length > 4096) {
+      setNotice(tr("O texto para colar é inválido ou excede o limite."));
+      return false;
+    }
+    return Boolean(text);
+  }
 
   useLayoutEffect(() => {
     const node = host.current;
@@ -113,13 +127,47 @@ export default function XtermSurface(props: Props) {
         send(data);
       }
     }), find.onDidChangeResults(value => { if (!disposed) setFound(value); }));
+    let clipboardBusy = false;
+    const asyncPaste = async () => {
+      if (clipboardBusy || !latest.current.session.running) return;
+      clipboardBusy = true;
+      try {
+        const api = bridge();
+        const text = typeof api.clipboard_text === "function"
+          ? await result(api.clipboard_text())
+          : await navigator.clipboard?.readText?.();
+        // The access was explicitly requested for this focused shell. Never
+        // deliver pending clipboard text into a different or hidden session.
+        if (disposed || !latest.current.active || !latest.current.session.running ||
+            !node.contains(document.activeElement)) return;
+        if (text === undefined) setNotice(latest.current.t("A área de transferência não está disponível."));
+        else if (validPaste(text)) terminal.paste(text);
+      } catch (error) {
+        if (!disposed) setNotice(failure(error));
+      } finally {
+        clipboardBusy = false;
+      }
+    };
     terminal.attachCustomKeyEventHandler(event => {
-      if (event.type === "keydown" && (event.ctrlKey || event.metaKey) && !event.altKey &&
-          event.key.toLowerCase() === "f") {
+      if (event.type !== "keydown" || !(event.ctrlKey || event.metaKey) || event.altKey) return true;
+      const key = event.key.toLowerCase();
+      if (key === "f") {
         event.preventDefault(); event.stopPropagation();
         latest.current.toggleSearch();
         return false;
       }
+      if (event.shiftKey && (key === "c" || key === "v")) {
+        event.preventDefault(); event.stopPropagation();
+        if (!event.isTrusted || event.repeat || !node.contains(document.activeElement)) return false;
+        if (key === "c") {
+          const selected = terminal.getSelection();
+          if (selected) void writeClipboard(selected,latest.current.locale).catch(error => {
+            if (!disposed) setNotice(failure(error));
+          });
+        } else void asyncPaste();
+        return false;
+      }
+      // Plain Ctrl+C reaches ConPTY as ETX; it is not a clipboard request.
       return true;
     });
     const fit = () => {
@@ -252,9 +300,8 @@ export default function XtermSurface(props: Props) {
     <div ref={host} className="wb-xterm-host" data-pty-session={session.id}
       onFocusCapture={() => { if (!active) props.select(); }}
       onPasteCapture={event => {
-        if (!/[\r\n\0]/.test(event.clipboardData.getData("text/plain"))) return;
+        if (validPaste(event.clipboardData.getData("text/plain"))) return;
         event.preventDefault(); event.stopPropagation();
-        setNotice(t("Envie apenas uma linha por vez."));
       }} />
     {notice && <div className="wb-xterm-notice" role="status">{notice}</div>}
   </div>;
