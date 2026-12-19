@@ -57,7 +57,7 @@ export function ContextMenu({ title, position, actions, dismiss, kind, translate
   position: ContextPosition;
   actions: readonly MenuAction[];
   dismiss: () => void;
-  kind: "top" | "tree" | "overflow" | "terminal" | "editor";
+  kind: "top" | "tree" | "overflow" | "terminal" | "editor" | "editor-group";
 }) {
   const id = useId();
   const surfaces = useRef(new Map<number, HTMLDivElement>());

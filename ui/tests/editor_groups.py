@@ -2,6 +2,7 @@
 import os
 from playwright.sync_api import expect, sync_playwright
 from smoke import served
+from editor_group_menu import editor_group_action
 from workspace import FIXTURE
 
 PREFS = r"""
@@ -51,7 +52,7 @@ def run():
         tree.get_by_role('button',name='alpha.txt',exact=True).click()
         tree.get_by_role('button',name='beta.txt',exact=True).click()
         tab(main,'alpha.txt').click()
-        main.get_by_role('button',name='Dividir à direita',exact=True).click()
+        editor_group_action(page,main,"Dividir à direita")
         expect(all_groups).to_have_count(2)
         side=group(ids()[1]); side_id=side.get_attribute('data-editor-group')
         a,z=main.bounding_box(),side.bounding_box()
@@ -71,7 +72,7 @@ def run():
         assert page.evaluate('()=>window.editorLayouts.length')==writes
         doc(side).press('Control+z');expect(doc(side)).not_to_contain_text('draft keeps history')
         doc(side).press('Control+Shift+z');expect(doc(side)).to_contain_text('draft keeps history')
-        side.get_by_role('button',name='Nova aba no grupo lateral').click()
+        editor_group_action(page,side,"Nova aba")
         expect(tab(side,'Sem título 1')).to_have_attribute('aria-selected','true')
         doc(side).press('Control+Tab')
         expect(tab(side,'alpha.txt')).to_have_attribute('aria-selected','true')
@@ -81,7 +82,7 @@ def run():
         page.keyboard.press('Escape')
 
         # Split a second leaf independently; main remains full-height.
-        side.get_by_role('button',name='Dividir abaixo',exact=True).click()
+        editor_group_action(page,side,"Dividir abaixo")
         expect(all_groups).to_have_count(3)
         lower=group(ids()[2]); lower_id=lower.get_attribute('data-editor-group')
         a,z,l=main.bounding_box(),side.bounding_box(),lower.bounding_box()
@@ -99,6 +100,9 @@ def run():
         # Drop a tab against the left edge of a third group, creating a fourth.
         drop(tab(side,'Sem título 1'),lower,.08,.5,'left')
         expect(all_groups).to_have_count(4)
+        expect(page.get_by_role("button",name="Ações do grupo ativo",exact=True)).to_have_count(1)
+        for caption in ["Dividir à direita","Dividir abaixo","Fechar grupo","Mover aba para…"]:
+            expect(all_groups.get_by_role("button",name=caption,exact=True)).to_have_count(0)
         moved=all_groups.filter(has=page.get_by_role('tab',name='Sem título 1',exact=True))
         moved_id=moved.get_attribute('data-editor-group')
         assert moved_id not in {'main',side_id,lower_id}

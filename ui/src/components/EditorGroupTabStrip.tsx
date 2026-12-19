@@ -10,7 +10,7 @@ export function EditorGroupTabStrip({tabs, active, label, activate, close, trail
   activate: (uid:string)=>void;
   close: (uid:string)=>void;
   trailing?: ReactNode;
-  tools: ReactNode;
+  tools?: ReactNode;
   drag?: EditorTabDrag;
   carrying?:string;
   insertion?:{uid:string;side:"before"|"after"};
@@ -40,6 +40,6 @@ export function EditorGroupTabStrip({tabs, active, label, activate, close, trail
         insert={insertion?.uid===tab.uid ? insertion.side : undefined}/>)}
       {trailing}
     </div>
-    <div className="editor-group-tools">{tools}</div>
+    {tools && <div className="editor-group-tools">{tools}</div>}
   </div>;
 }

@@ -1,7 +1,8 @@
 """Chromium integration: directory breadcrumbs, navigation, tabs and confirmed actions."""
 import os
-from playwright.sync_api import sync_playwright
+from playwright.sync_api import expect,sync_playwright
 from smoke import served
+from editor_group_menu import editor_group_menu
 
 fixture=r"""
 const root={id:'ws',name:'Obscure Day',kind:'dir'};
@@ -81,7 +82,9 @@ def run():
         tabs=page.get_by_role('tablist')
         assert tabs.get_by_role('tab').count()==56
         assert tabs.locator('button[role=tab] > span:nth-child(2)').all_text_contents()[0]=='manifest-web.json'
-        assert page.get_by_role('button',name='Nova aba').is_visible()
+        menu=editor_group_menu(page)
+        expect(menu.get_by_role("menuitem",name="Nova aba",exact=True)).to_be_visible()
+        page.keyboard.press("Escape")
         assert tabs.evaluate('(el)=>el.scrollLeft>0')
         assert page.get_by_role('tab',name='file54.js').evaluate("(el)=>{const r=el.getBoundingClientRect();const p=el.closest('.tabs').getBoundingClientRect();return r.left>=p.left-1&&r.right<=p.right+1}")
         first_order=tabs.locator('button[role=tab] > span:nth-child(2)').all_text_contents()

@@ -1,5 +1,14 @@
 // Product-owned editor/workbench text; EN, FR, IT, RU.
 export const appLabels = {
+  "Ações do grupo ativo":["Active group actions","Actions du groupe actif","Azioni gruppo attivo","Действия активной группы"],
+  "Mover aba para…":["Move tab to…","Déplacer l’onglet vers…","Sposta scheda in…","Переместить вкладку в…"],
+  "Mover grupo para…":["Move group to…","Déplacer le groupe vers…","Sposta gruppo in…","Переместить группу в…"],
+  "Novo grupo à direita":["New group on the right","Nouveau groupe à droite","Nuovo gruppo a destra","Новая группа справа"],
+  "Fechar grupo":["Close group","Fermer le groupe","Chiudi gruppo","Закрыть группу"],
+  "As abas são mantidas no grupo vizinho.":["Tabs are kept in the neighboring group.","Les onglets sont conservés dans le groupe voisin.","Le schede restano nel gruppo vicino.","Вкладки сохраняются в соседней группе."],
+  "Arraste ou use ← e → para ajustar os grupos":["Drag or use ← and → to resize the groups","Faire glisser ou utiliser ← et → pour ajuster les groupes","Trascina o usa ← e → per ridimensionare i gruppi","Перетащите или нажмите ← и →, чтобы изменить ширину групп"],
+  "Arraste ou use ↑ e ↓ para ajustar os grupos":["Drag or use ↑ and ↓ to resize the groups","Faire glisser ou utiliser ↑ et ↓ pour ajuster les groupes","Trascina o usa ↑ e ↓ per ridimensionare i gruppi","Перетащите или нажмите ↑ и ↓, чтобы изменить высоту групп"],
+  "Grupo ativo":["Active group","Groupe actif","Gruppo attivo","Активная группа"],
   "Mesclar grupos":["Merge groups","Fusionner les groupes","Unisci i gruppi","Объединить группы"],
   "Mover aba":["Move tab","Déplacer l’onglet","Sposta scheda","Переместить вкладку"],
   "Solte em uma aba ou grupo":["Drop on a tab or group","Déposer sur un onglet ou un groupe","Rilascia su una scheda o un gruppo","Перетащите на вкладку или группу"],

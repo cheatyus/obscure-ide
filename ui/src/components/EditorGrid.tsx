@@ -110,11 +110,14 @@ function GridSash({axis,node,index,offset,host,resize,persist}:{
     resize(adjusted(node.sizes,size,(half-node.sizes[index])/sum*size));
     persist();
   }
+  const instructions=t(horizontal ? "Arraste ou use ← e → para ajustar os grupos" : "Arraste ou use ↑ e ↓ para ajustar os grupos");
   return <div className="editor-grid-sash" tabIndex={0} role="separator"
-    aria-label={t("Redimensionar grupos de editores")} title={t("Redimensionar grupos de editores")}
+    aria-label={t("Redimensionar grupos de editores")} aria-description={instructions} title={instructions}
     aria-orientation={horizontal?"vertical":"horizontal"} aria-valuemin={0} aria-valuemax={100}
     aria-valuenow={Math.round(offset*100)}
     style={horizontal?{insetInlineStart:offset*100+"%"}:{insetBlockStart:offset*100+"%"}}
     onPointerDown={begin} onPointerMove={move} onPointerUp={end} onPointerCancel={end}
-    onLostPointerCapture={end} onKeyDown={key} onDoubleClick={equalize}/>;
+    onLostPointerCapture={end} onKeyDown={key} onDoubleClick={equalize}>
+    <span className="editor-grid-sash-grip" aria-hidden="true"/>
+  </div>;
 }

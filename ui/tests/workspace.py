@@ -2,6 +2,7 @@
 import os
 from playwright.sync_api import sync_playwright
 from smoke import served
+from editor_group_menu import editor_group_action
 
 FIXTURE=r"""
 const ok=data=>Promise.resolve({ok:true,data});
@@ -67,7 +68,7 @@ def run():
         assert 'right' not in page.locator('.edit-area .cm-content').inner_text()
         side.get_by_role('button',name='Salvar editor lateral').click()
         page.wait_for_function("()=>window.calls.some(x=>x[0]==='save'&&x[1]==='a2')")
-        side.get_by_role('button',name='Fechar divisão').click()
+        editor_group_action(page,side,"Fechar grupo")
 
         root_a=explorer.get_by_role('button',name='Projeto A',exact=True)
         root_a.click(button='right')

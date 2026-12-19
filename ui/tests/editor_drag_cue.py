@@ -3,6 +3,7 @@ import os
 from pathlib import Path
 from playwright.sync_api import expect, sync_playwright
 from smoke import served
+from editor_group_menu import editor_group_action
 from tab_reorder import FIXTURE
 
 def run():
@@ -72,7 +73,7 @@ def run():
         expect(labels).to_have_text(["PT.config.js","PT.json"])
 
         # Move one real tab to the secondary seat, then carry that whole group.
-        main.get_by_role("button",name="Dividir à direita",exact=True).click()
+        editor_group_action(page,main,"Dividir à direita")
         side=page.locator('[data-editor-group]:not([data-editor-group="main"])')
         config=strip.get_by_role("tab",name="PT.config.js",exact=True)
         page.mouse.move(*center(config.bounding_box()));page.mouse.down()

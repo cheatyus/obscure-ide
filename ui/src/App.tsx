@@ -15,6 +15,7 @@ import {
   Settings2,
   Code2,
   Columns2,
+  MoreHorizontal,
   GripVertical,
   Rows2,
   ArrowLeftRight,
@@ -330,6 +331,7 @@ export function App() {
     [previewHidden, setPreviewHidden] = useState<Set<string>>(new Set()),
     [palette, setPalette] = useState(false),
     [menu, setMenu] = useState<{ name: string; anchor: HTMLButtonElement } | null>(null),
+    [editorGroupMenu,setEditorGroupMenu]=useState<HTMLButtonElement|null>(null),
     [plugins, setPlugins] = useState<Plugin[]>([]),
     [ready, setReady] = useState(false),
     [notification, notify] = useState(""),
@@ -540,6 +542,7 @@ export function App() {
   const dirty = tabs.some((d) => d.saved !== d.text);
   const showPalette = () => {
     setMenu(null);
+    setEditorGroupMenu(null);
     setTreeMenu(null);
     setTreeDialog(undefined);
     setCodeMenu(null);
@@ -2123,6 +2126,7 @@ export function App() {
         )
           return;
         setMenu(null);
+        setEditorGroupMenu(null);
         setPalette(false);
         setSnippetDialog(false);
         if (!saving) setConfirm(null);
@@ -2284,13 +2288,35 @@ export function App() {
       </button>
     </div>;
   }
-  function newTabButton(seat:GroupId) {
-    const name=t(seat===primarySeat ? "Nova aba" : "Nova aba no grupo lateral");
-    return <button type="button" title={name} aria-label={name} className="add-tab"
-      onClick={()=>addGroupFile(seat)}><Plus size={15} aria-hidden="true"/></button>;
-  }
   function groupDragName(seat:GroupId) {
     return t("Grupo de editores {number}",{number:groupIds.indexOf(seat)+1});
+  }
+  const splitChoices=[
+    ["Dividir à esquerda","left",Columns2],["Dividir à direita","right",Columns2],
+    ["Dividir acima","top",Rows2],["Dividir abaixo","bottom",Rows2],
+  ] as const;
+  const otherGroups=groupIds.filter(seat=>seat!==groups.focus);
+  const editorGroupActions:MenuAction[]=editorGroupMenu?[
+    {label:"Nova aba",icon:Plus,group:"Arquivos",key:prefs.bindings.newFile,run:()=>addGroupFile(groups.focus)},
+    ...splitChoices.map(([label,edge,icon]):MenuAction=>({label,icon,group:"Layout",
+      disabled:groupIds.length>=MAX_EDITOR_GROUPS,run:()=>splitGroups(edge,groups.focus)})),
+    {label:"Mover aba para…",icon:ArrowLeftRight,group:"Organização",disabled:!focused,
+      children:otherGroups.length ? otherGroups.map(seat=>({label:groupDragName(seat),
+        run:()=>{if(focused)moveGroupTab(focused.uid,seat);}})) : [{
+          label:"Novo grupo à direita",run:()=>{if(focused)moveGroupTab(focused.uid,editorMoveDestination(groups.focus));},
+        }]},
+    {label:"Mover grupo para…",icon:GripVertical,group:"Organização",disabled:!otherGroups.length,
+      children:otherGroups.map(target=>({label:groupDragName(target),
+        children:splitChoices.map(([label,edge,icon])=>({label,icon,run:()=>{
+          const splitId="s-"+rid();
+          changeGrid(state=>moveGroup(state,groups.focus,target,edge,splitId),true);
+        }}))}))},
+    {label:"Fechar grupo",icon:X,group:"Organização",disabled:!otherGroups.length,
+      title:t("As abas são mantidas no grupo vizinho."),run:()=>closeEditorGroup(groups.focus)},
+  ]:[];
+  function openEditorGroupMenu(anchor:HTMLButtonElement) {
+    setMenu(null);setTreeMenu(null);setTreeDialog(undefined);setCodeMenu(null);setPalette(false);
+    setEditorGroupMenu(before=>before===anchor?null:anchor);
   }
   const carriedDocument=carried?.kind==="tab" ? documents.get(carried.id) : undefined;
   const carriedEditorLabel=carriedDocument?.name || (carried?.kind==="group"
@@ -2303,8 +2329,17 @@ export function App() {
     drop.insert && insertionName ? t(drop.insert.after?"Depois de {name}":"Antes de {name}",{name:insertionName}) :
     drop.zone==="center" ? t(carried?.kind==="group"?"Mesclar com {group}":"Mover para {group}",{group:dropDestination}) :
     t(groupDropDirection)+" · "+dropDestination;
+  const editorGroupTrigger=<button type="button" className="editor-group-action-menu" aria-haspopup="menu"
+          aria-label={t("Ações do grupo ativo")} aria-expanded={!!editorGroupMenu}
+          title={t("Ações do grupo ativo")+" · "+groupDragName(groups.focus)}
+          onClick={event=>openEditorGroupMenu(event.currentTarget)}
+          onKeyDown={event=>{if(event.key==="ArrowDown"){event.preventDefault();openEditorGroupMenu(event.currentTarget);}}}>
+          <MoreHorizontal size={17} aria-hidden="true"/>
+        </button>;
   function renderEditorGroup(seat:GroupId) {
     const side=seat!==primarySeat, doc=currentIn(seat), index=groupIds.indexOf(seat);
+    const split=groupIds.length>1, active=groups.focus===seat;
+    const gripTitle=t("Arrastar grupo de editores")+" · "+groupDragName(seat)+(active?" · "+t("Grupo ativo"):"");
     const folder=groups.focus===seat ? folderLocation : null;
     const mode=doc?.hexView ? "hex" : doc?.readonlyMode;
     const canPreview=!!doc && isMd(doc.name) && !mode;
@@ -2314,19 +2349,18 @@ export function App() {
       : trailFor(null,null);
     const button=(text:string, action:()=>void, icon:React.ReactNode, on=false, disabled=false) =>
       <button type="button" title={t(text)} aria-label={t(text)} className={on ? "on" : undefined} disabled={disabled} onClick={action}>{icon}</button>;
-    const groupTools=<>
-      {newTabButton(seat)}
-      {groupIds.length>1 && <button type="button" data-editor-group-grip
-        aria-label={t("Arrastar grupo de editores")} title={t("Arrastar grupo de editores")} {...dragGroup(seat)}>
-        <GripVertical size={13} aria-hidden="true"/></button>}
-      {button("Dividir à direita",()=>splitGroups("right",seat),<Columns2 size={14}/>,false,groupIds.length>=MAX_EDITOR_GROUPS)}
-      {button("Dividir abaixo",()=>splitGroups("bottom",seat),<Rows2 size={14}/>,false,groupIds.length>=MAX_EDITOR_GROUPS)}
-      {doc && button("Mover aba para outro grupo",()=>moveGroupTab(doc.uid,editorMoveDestination(seat)),<ArrowLeftRight size={14}/>)}
-      {groupIds.length>1 && button(side ? "Fechar divisão" : "Mesclar grupo principal",()=>closeEditorGroup(seat),<X size={14}/>)}
-    </>;
+    const groupGrip=split && <button type="button" data-editor-group-grip
+      aria-label={t("Arrastar grupo de editores")} aria-description={groupDragName(seat)+(active?" · "+t("Grupo ativo"):"")}
+      title={gripTitle} {...dragGroup(seat)}>
+      <GripVertical size={10} aria-hidden="true"/>
+      <span className="editor-group-number" aria-hidden="true">{index+1}
+        <span className="editor-group-state">{active && <Check className="editor-group-check" size={9} strokeWidth={3}/>}</span>
+      </span>
+    </button>;
     return <section className={"editor-group " + (side ? "split-side" : "editor-primary")}
       aria-label={side && groupIds.length>2 ? t("Grupo de editores {number}", {number:index+1}) : t(side ? "Editor lateral" : "Grupo principal de editores")}
-      data-editor-group={seat} data-active-group={groups.focus===seat || undefined}
+      data-editor-group={seat} data-active-group={active || undefined}
+      aria-current={split && active ? "true" : undefined}
       data-group-drop={drop?.target===seat || undefined}
       data-group-drop-zone={drop?.target===seat ? (drop.insert ? "insert" : drop.zone) : undefined}
       data-group-carrying={carried?.kind==="group" && carried.id===seat || undefined}
@@ -2336,7 +2370,7 @@ export function App() {
         <EditorGroupTabStrip tabs={listedIn(seat)} active={doc?.uid || ""}
           label={t(side ? "Abas do grupo lateral" : terminalInEditor ? "Editores abertos" : "Arquivos abertos")}
           activate={activateFileTab} close={closeFileTab} trailing={side ? undefined : terminalTab()}
-          tools={groupTools} drag={dragTab} carrying={carried?.kind==="tab" ? carried.id : undefined}
+          tools={groupGrip} drag={dragTab} carrying={carried?.kind==="tab" ? carried.id : undefined}
           insertion={drop?.target===seat && drop.insert?.markerUid && !drop.insert.unchanged
             ? {uid:drop.insert.markerUid,side:drop.insert.after?"after":"before"} : undefined}/>}
       {(doc || folder) && <div className="crumb">
@@ -2363,9 +2397,7 @@ export function App() {
             onEdit={editGroupDocument}/>
           {showing && <Preview key={doc.uid} text={doc.text} close={()=>setMarkdownPreview(doc.uid,false)}/>}
         </>}
-      </div> : groupIds.length>1 ? <div className="editor-group-empty"><span>{t("Grupo vazio")}</span>
-        <button type="button" className="secondary sm" onClick={()=>addGroupFile(seat)}>{t("Novo arquivo")}</button>
-      </div> : <Welcome folder={run(openFolder)} file={run(openFiles)} newFile={newFile} commands={showPalette}/>}
+      </div> : groupIds.length>1 ? <div className="editor-group-empty"><span>{t("Grupo vazio")}</span></div> : <Welcome folder={run(openFolder)} file={run(openFiles)} newFile={newFile} commands={showPalette}/>}
       {drop?.target===seat && !drop.insert && <div className="editor-dock-cue" key={drop.zone}
         data-editor-dock-cue={drop.zone} aria-hidden="true">
         <span>{drop.zone==="center" ? <ArrowLeftRight size={14}/> : drop.zone==="top" || drop.zone==="bottom"
@@ -2461,6 +2493,7 @@ export function App() {
             })();
           }}
         />
+        {!layout.statusBarVisible && editorGroupTrigger}
         <WindowControls
           maximized={maximized}
           minimize={run(async () => {
@@ -2542,8 +2575,7 @@ export function App() {
           {(comparison || terminalExpanded) && (tabs.length > 0 || terminalInEditor) && (
             <EditorGroupTabStrip tabs={orderedTabs} active={terminalEditorVisible ? "" : focused?.uid || ""}
               label={terminalInEditor ? t("Editores abertos") : t("Arquivos abertos")}
-              activate={activateFileTab} close={closeFileTab} trailing={terminalTab()}
-              tools={newTabButton(groups.focus)}/>
+              activate={activateFileTab} close={closeFileTab} trailing={terminalTab()}/>
           )}
           {comparison ? (
             <ComparePanel diff={comparison} close={() => setComparison(null)} />
@@ -3041,6 +3073,7 @@ export function App() {
         >
           <Settings size={15} aria-hidden="true" />
         </button>
+        {layout.statusBarVisible && editorGroupTrigger}
         <div className="flex-1" />
         {!!viewMode && (
           <span>{t("Somente leitura ·")} {viewMode === "hex" ? t("Hexadecimal") : "PNG"}
@@ -3069,6 +3102,9 @@ export function App() {
           position={{ anchor: menu.anchor }} actions={menus[menu.name]}
           dismiss={() => setMenu(null)} />
       )}
+      {editorGroupMenu && <ContextMenu title={t("Ações do grupo ativo")+" · "+groupDragName(groups.focus)}
+        translateLabels={t} kind="editor-group" position={{anchor:editorGroupMenu}} actions={editorGroupActions}
+        dismiss={()=>setEditorGroupMenu(null)}/>}
       {treeMenu && (
         <ContextMenu key={treeMenu.entry.id + ":" + treeMenu.x + ":" + treeMenu.y}
           title={t("Ações de {name}", {name: treeMenu.entry.name})} translateLabels={t} kind="tree"

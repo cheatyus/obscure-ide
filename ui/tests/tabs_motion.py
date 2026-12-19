@@ -5,6 +5,7 @@ import os
 import sys
 
 from playwright.sync_api import expect, sync_playwright
+from editor_group_menu import editor_group_menu
 from workspace import FIXTURE as BASE
 
 PROJECT = Path(__file__).resolve().parents[2]
@@ -104,7 +105,9 @@ def run():
         last=activate("item-55.ts")
         measure(last,30)
         assert tabs.evaluate("(el)=>el.scrollLeft")>0
-        expect(page.get_by_role("button",name="Nova aba",exact=True)).to_be_visible()
+        group_menu=editor_group_menu(page)
+        expect(group_menu.get_by_role("menuitem",name="Nova aba",exact=True)).to_be_visible()
+        page.keyboard.press("Escape")
         assert measure(activate(long_name),30)["clippedLabel"]
 
         first=activate("app-config.json")
