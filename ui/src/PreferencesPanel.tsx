@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Braces, Check, FileCode2, Keyboard, LayoutDashboard, Palette, Settings2, SquareTerminal, Users, X } from "lucide-react";
 import { commands, comboOf, fixedShortcuts, isTerminalProfile, terminalProfiles, type CommandId, type Prefs } from "./prefs";
 import {isLocale, localeOptions, useI18n} from "./i18n";
-import { activityPositions, layoutPreset, layoutPresets, panelPositions, primarySides, resetWorkbenchLayout } from "./workbench-layout";
+import { activityPositions, choosePanelAlignment, layoutPreset, layoutPresets, panelAlignments, panelPositions, primarySides, resetWorkbenchLayout } from "./workbench-layout";
 import "./compact.css";
 
 const pages = {
@@ -25,6 +25,7 @@ function Toggle({label,checked,onChange}:{label:string;checked:boolean;onChange:
 }
 const layoutLabels = {
   left:"Esquerda", right:"Direita", top:"Topo", bottom:"Embaixo", side:"Na lateral", hidden:"Oculta",
+  center:"Centralizado", justify:"Justificado",
   default:"Padrão", focus:"Foco no editor", terminal:"Com painel",
 } as const;
 type LayoutChoice = keyof typeof layoutLabels;
@@ -51,7 +52,7 @@ function LayoutPreferences({prefs,attempt,onReset}:{
     const next=layoutPreset(key,layout);
     return next.primarySidebar===s.primarySidebar && next.secondarySidebar===s.secondarySidebar && next.panel===s.panel
       && next.layout.primarySide===layout.primarySide && next.layout.panelPosition===layout.panelPosition
-      && next.layout.activityPosition===layout.activityPosition && next.layout.statusBarVisible===layout.statusBarVisible;
+      && next.layout.panelAlignment===layout.panelAlignment && next.layout.activityPosition===layout.activityPosition && next.layout.statusBarVisible===layout.statusBarVisible;
   }) ?? "";
   const visibility=(id:"primarySidebar"|"secondarySidebar"|"panel"|"minimap",label:string,hint?:string)=>
     <Line label={label} hint={hint}><Toggle label={label} checked={s[id]} onChange={checked=>attempt(()=>update({[id]:checked}))}/></Line>;
@@ -65,6 +66,7 @@ function LayoutPreferences({prefs,attempt,onReset}:{
     {visibility("secondarySidebar",t("Barra lateral secundária"),t("Área adicional de ferramentas ao lado do editor."))}
     {visibility("panel",layout.panelPosition==="bottom"?t("Painel inferior"):t("Painel"),t("Problemas, saída, depuração e terminais na coluna do editor."))}
     {select(t("Posição do painel"),panelPositions,layout.panelPosition,panelPosition=>setLayout({panelPosition}))}
+    {select(t("Alinhamento do painel"),panelAlignments,layout.panelAlignment,alignment=>setLayout(choosePanelAlignment(layout,alignment)))}
     {select(t("Posição da barra de atividades"),activityPositions,layout.activityPosition,activityPosition=>setLayout({activityPosition}))}
     <Line label={status}><Toggle label={status} checked={layout.statusBarVisible} onChange={value=>attempt(()=>setLayout({statusBarVisible:value}))}/></Line>
     {visibility("minimap",t("Minimapa"),t("Mostra uma visão compacta do documento em editores com espaço."))}

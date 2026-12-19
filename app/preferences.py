@@ -23,10 +23,11 @@ LAYOUT_OPTIONS = {
     "primarySide": ("left", "right"),
     "panelPosition": ("bottom", "top", "left", "right"),
     "activityPosition": ("side", "top", "bottom", "hidden"),
+    "panelAlignment": ("center", "justify", "left", "right"),
 }
 LAYOUT_LIMITS = {"primaryWidth": (140, 720), "secondaryWidth": (120, 640),
                  "panelWidth": (180, 760), "panelHeight": (106, 480)}
-DEFAULT_LAYOUT = dict(primarySide="left", panelPosition="bottom", activityPosition="side",
+DEFAULT_LAYOUT = dict(primarySide="left", panelPosition="bottom", panelAlignment="center", activityPosition="side",
                       statusBarVisible=True, primaryWidth=260, secondaryWidth=220,
                       panelWidth=360, panelHeight=195)
 DEFAULT_SETTINGS = dict(locale="pt-BR", density="compact", fontSize=13, uiZoom=100, autoSave=False,

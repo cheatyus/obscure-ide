@@ -1,7 +1,7 @@
 import { Columns2, LayoutPanelLeft, PanelBottom, PanelLeft, PanelRight, PanelTop } from "lucide-react";
 import type { MenuAction } from "./components/ContextMenu";
 import type { usePreferences } from "./prefs";
-import { layoutPreset, resetWorkbenchLayout, type WorkbenchLayout } from "./workbench-layout";
+import { choosePanelAlignment, layoutPreset, resetWorkbenchLayout, type PanelAlignment, type WorkbenchLayout } from "./workbench-layout";
 import { resetToolLayout } from "./tool-layout";
 
 type LayoutPreferences = Pick<ReturnType<typeof usePreferences>, "ready" | "settings" | "setLayout" | "update">;
@@ -17,6 +17,10 @@ export function layoutMenu(prefs: LayoutPreferences, run: RunLayout): MenuAction
     return { label, icon, checked: current[key] === value, disabled: !prefs.ready,
       run: run(async () => { await prefs.setLayout(patch); }) };
   }
+  function alignment(label: string, value: PanelAlignment): LayoutCommand {
+    return {label, checked: current.panelAlignment === value && !["left","right"].includes(current.panelPosition),
+      disabled:!prefs.ready, run:run(async()=>{await prefs.setLayout(choosePanelAlignment(current,value));})};
+  }
   function preset(label: string, id: Parameters<typeof layoutPreset>[0]): MenuAction {
     return { label, disabled: !prefs.ready, group: "Modelos de disposição",
       run: run(async () => { await prefs.update(id === "default" ? resetWorkbenchLayout() : layoutPreset(id, current)); }) };
@@ -31,6 +35,12 @@ export function layoutMenu(prefs: LayoutPreferences, run: RunLayout): MenuAction
       position("Painel no topo", "panelPosition", "top", PanelTop),
       position("Painel à esquerda", "panelPosition", "left", PanelLeft),
       position("Painel à direita", "panelPosition", "right", PanelRight),
+    ] },
+    { label: "Alinhamento do painel", group: "Posições", icon: Columns2, children: [
+      alignment("Painel centralizado", "center"),
+      alignment("Painel justificado", "justify"),
+      alignment("Painel alinhado à esquerda", "left"),
+      alignment("Painel alinhado à direita", "right"),
     ] },
     { label: "Posição da barra de atividades", group: "Posições", icon: Columns2, children: [
       position("Atividades na lateral", "activityPosition", "side", PanelLeft),
