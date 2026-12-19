@@ -142,7 +142,8 @@ def test():
         expect(panel).to_be_hidden()
         expect(stop).to_be_enabled()
         expect(output.locator("[data-stop-play]")).to_have_count(0)
-        assert terminal.evaluate("(node)=>window.initialTerminal===node")
+        # The lower ToolSurface is detached while closed; compare its exact
+        # portal node after reopening below, not via an invisible selector.
 
         # Return to the still-mounted original editor, keep a draft in it,
         # then come back to the output tab without losing the draft.
