@@ -53,7 +53,7 @@ A saída da execução ou compilação aparece no **Terminal** integrado. Para p
 
 ### Terminal interativo
 
-Abra **Terminal → Nova sessão** para escolher um perfil como CMD ou PowerShell. Quando a sessão estiver em modo interativo, clique no próprio terminal para digitar. Use as setas para editar a linha e recuperar comandos conforme o shell, **Ctrl+C** para interromper um comando e **Ctrl+Shift+C / Ctrl+Shift+V** para copiar e colar. A sessão continua no mesmo diretório quando você troca de aba ou esconde o painel. Se o Windows não oferecer o modo interativo para o perfil, o campo de comando por linha continua disponível.
+Abra **Terminal → Nova sessão** para escolher um perfil como CMD ou PowerShell. Quando a sessão estiver em modo interativo, clique no próprio terminal para digitar. Use as setas para editar a linha e recuperar comandos conforme o shell, **Ctrl+C** para interromper um comando e **Ctrl+Shift+C / Ctrl+Shift+V** para copiar a seleção e colar texto. Colagens com várias linhas são bloqueadas para não disparar comandos sem querer. A sessão continua no mesmo diretório quando você troca de aba ou esconde o painel. Se o Windows não oferecer o modo interativo para o perfil, o campo de comando por linha continua disponível.
 
 As sessões que o Obscure abre para **Executar**, **Compilar** e rodar **Tarefas** mostram logs, não prompts de shell. Cada tipo reutiliza sua aba quando a execução anterior termina, sem fechar sessões manuais nem misturar o log do último build com o programa em execução. Você pode criar sessões manuais adicionais pelo botão **+**.
 
