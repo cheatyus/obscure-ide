@@ -20,7 +20,9 @@ import { ToolSurface, ToolTabs, ToolTree, type ToolWorkbench } from "./ToolWorks
 import type { ToolGroup, ToolViewId } from "../tool-layout";
 import "./bottom-panel.css";
 
+export type PlayStatus = { id:string; label:string; state:"running" | "draining" };
 export type FileRunHandle = {
+  stopPlay: (id:string, onError:(message:string)=>void) => Promise<boolean>;
   run: (id: string, onError: (message: string) => void, action?: RunAction) => Promise<"terminal" | "debug" | null>;
   runGame: (id: string, choice: GameConfiguration, onError: (message: string) => void) => Promise<boolean>;
   launchExecutable: (id: string | null, onError: (message: string) => void) => Promise<boolean>;
@@ -56,6 +58,7 @@ type Props = {
   sideToolVisible?: boolean;
   fileRunRef: Ref<FileRunHandle>;
   onSessionBusy: (busy: boolean) => void;
+  onPlayStatus: (status: PlayStatus | null) => void;
   onToggle: () => void;
   ready?: boolean;
   folderId?: string | null;
@@ -309,7 +312,7 @@ function PortsPane({ sessions }: {sessions: readonly WorkbenchSession[]}) {
 }
 
 export function BottomPanel({
-  onTab, open, tools, terminalSolo, onShowPanelGroups, onDockBelowEditor, sideToolVisible, fileRunRef, onSessionBusy, onToggle, ready = true, folderId = null,
+  onTab, open, tools, terminalSolo, onShowPanelGroups, onDockBelowEditor, sideToolVisible, fileRunRef, onSessionBusy, onPlayStatus, onToggle, ready = true, folderId = null,
   diagnostics, diagnosticsBusy, fileLabel, fileId, onJump, debugFile, position, resize, drag,
   maximized, onToggleMaximized, onOpenTerminalSettings, onRunActiveFile, activeFileAction, getSelectedText,
   workingFolders = [], defaultProfile, onSetDefaultProfile, onOpenInEditor,
@@ -322,8 +325,9 @@ export function BottomPanel({
   const [terminalSelected, setTerminalSelected] = useState("");
   const [debugSelected, setDebugSelected] = useState("");
   const shell = useWorkbenchSessions(open || !!sideToolVisible, ready);
-  const { runFile, runGame, launchExecutable, launchProject, buildProject } = shell;
+  const { runFile, runGame, launchExecutable, launchProject, buildProject, stopRun } = shell;
   useImperativeHandle(fileRunRef, () => ({
+    stopPlay: stopRun,
     async run(id, onError, action) {
       const session = await runFile(id, onError, action);
       if (!session) return null;
@@ -358,9 +362,15 @@ export function BottomPanel({
       setTerminalSelected(session.id);
       return true;
     },
-  }), [runFile, runGame, launchExecutable, launchProject, buildProject]);
+  }), [runFile, runGame, launchExecutable, launchProject, buildProject, stopRun]);
   const busy = !!shell.pending;
   useEffect(() => { onSessionBusy(busy); }, [busy, onSessionBusy]);
+  const play = shell.sessions.find(row=>row.slot==="run" && (row.running || row.draining));
+  const playId=play?.id, playLabel=play?.label;
+  const playState=play?.running ? "running" : "draining";
+  useEffect(()=>{
+    onPlayStatus(playId ? {id:playId,label:playLabel??"",state:playState} : null);
+  },[playId,playLabel,playState,onPlayStatus]);
   const [memory] = useState(terminalMemory);
   const launched = useRef<number|null>(null);
   useEffect(() => {

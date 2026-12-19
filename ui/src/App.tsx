@@ -52,6 +52,7 @@ import {
   Puzzle,
   Save,
   Search,
+  Square,
   SquareTerminal,
   Upload,
   X,
@@ -106,7 +107,7 @@ import { useWorkspaceState } from "./workspace-state";
 import { useExplorerOrder } from "./components/ExplorerOrder";
 import { isTerminalProfile, matchCommand, usePreferences } from "./prefs";
 import { PreferencesPanel } from "./PreferencesPanel";
-import { BottomPanel, type FileRunHandle } from "./components/BottomPanel";
+import { BottomPanel, type FileRunHandle, type PlayStatus } from "./components/BottomPanel";
 import { defaultFileAction, fileActions, runCapability, useRunCapabilities } from "./run-active-file";
 import { EditorRunControl } from "./components/EditorRunControl";
 import { ProjectRunFlow, ProjectToolbar, useProjectOptions, type ProjectRunIntent } from "./components/ProjectRunFlow";
@@ -245,6 +246,9 @@ export function App() {
   const [startupPanelOpen, setStartupPanelOpen] = useState(false);
   const [terminalBusy, setTerminalBusy] = useState(false);
   const fileRunRef = useRef<FileRunHandle>(null);
+  const [playStatus,setPlayStatus]=useState<PlayStatus|null>(null);
+  const [stopRequested,setStopRequested]=useState<string|null>(null);
+  const stoppingPlay = !!playStatus && (playStatus.state==="draining" || stopRequested===playStatus.id);
   const [projectRun, setProjectRun] = useState<ProjectRunIntent | null>(null);
   const projectPlayButton = useRef<HTMLButtonElement>(null);
   const revealRunOutput = useRef<(view: "terminal" | "debug") => void>(() => {});
@@ -465,7 +469,7 @@ export function App() {
   const activeProject = focused?.id && isVisualStudioProject(focused.name) && projectRunAvailable() ? focused : undefined;
   const projectOptions = useProjectOptions(activeProject?.id ?? undefined, activeProject?.name);
   const projectBusy = terminalBusy || !!projectRun;
-  const canPlayProject = !!activeProject && !projectBusy && !!projectOptions.eligible.length;
+  const canPlayProject = !!activeProject && !projectBusy && !playStatus && !!projectOptions.eligible.length;
   const canBuildProject = !!activeProject && !projectBusy && !saving && activeProject.saved===activeProject.text
     && projectOptions.buildable && typeof window.pywebview?.api.session_project_build==="function";
   // Docking can reveal the code from behind a Terminal editor tab, or widen
@@ -1563,8 +1567,9 @@ export function App() {
         ...(launchExe ? [{
           icon:Play, ...action(opening,executableActionLabel(launchExe),
             ()=>launchExistingExecutable(launchExe==="file"?entry.id:null),{
-              disabled:terminalBusy,
-              title:terminalBusy ? "Aguarde a operação atual do terminal." : "Executa um .exe existente, sem compilar.",
+              disabled:terminalBusy||!!playStatus,
+              title:playStatus ? "Pare a execução atual antes de iniciar outra."
+                : terminalBusy ? "Aguarde a operação atual do terminal." : "Executa um .exe existente, sem compilar.",
             }),
         }] : []),
         ...(/\.png$/i.test(entry.name)?[action(opening,"Prévia PNG",open)]:[]),
@@ -1671,7 +1676,7 @@ export function App() {
     if (!ready || saving || terminalBusy || !tab?.id || tab.readonlyMode || tab.hexView || tab.saved !== tab.text) return;
     const capability = runCapability(runCaps, tab);
     const action = actionId ? fileActions(capability).find(value => value.id === actionId) : defaultFileAction(capability);
-    if (!action?.available) return;
+    if (!action?.available || (action.id==="run" && playStatus)) return;
     // This host resolves the exact mode, revalidates the opaque file and confirms it.
     // A legacy host only receives its original implicit single action, never another mode.
     if (!capability?.actions && action.id !== defaultFileAction(capability)?.id) return;
@@ -1690,6 +1695,10 @@ export function App() {
       error(t("Salve o projeto antes de compilar."));
       return false;
     }
+    if (playStatus) {
+      error(t("Pare a execução atual antes de iniciar outra."));
+      return false;
+    }
     if (saving || terminalBusy) {
       error(t("Aguarde a operação atual do terminal."));
       return false;
@@ -1704,9 +1713,16 @@ export function App() {
     return ready && typeof window.pywebview?.api.session_launch_executable === "function";
   }
   async function launchExistingExecutable(fileId: string | null) {
-    if (!executableLaunchAvailable() || terminalBusy) return;
+    if (!executableLaunchAvailable() || terminalBusy || playStatus) return;
     // null is the native file picker; never derive an exe or a path from a project.
     if (await fileRunRef.current?.launchExecutable(fileId, notify)) revealRunOutput.current("terminal");
+  }
+  async function stopPlay() {
+    if (!playStatus || playStatus.state!=="running" || stoppingPlay) return;
+    const id=playStatus.id;
+    setStopRequested(id);
+    if (!await fileRunRef.current?.stopPlay(id,notify))
+      setStopRequested(current=>current===id ? null : current);
   }
   function projectRunAvailable() {
     const api = window.pywebview?.api;
@@ -1724,8 +1740,8 @@ export function App() {
       error(t("A execução deste projeto não está disponível."));
       return false;
     }
-    if (terminalBusy) {
-      error(t("Aguarde a operação atual do terminal."));
+    if (terminalBusy || playStatus) {
+      error(t(playStatus ? "Pare a execução atual antes de iniciar outra." : "Aguarde a operação atual do terminal."));
       return false;
     }
     const launched = await fileRunRef.current?.launchProject(intent.id, choice, error);
@@ -2517,6 +2533,15 @@ export function App() {
             <MoreHorizontal size={17} aria-hidden="true"/>
           </button>
         </div>;
+  const stopCaption=t(stoppingPlay ? "Encerrando execução…" : "Parar execução");
+  const stopControl=<button type="button" className="play-stop-button" data-stop-play
+    aria-label={stopCaption} aria-disabled={!playStatus||stoppingPlay}
+    aria-description={playStatus?.label}
+    title={playStatus ? stopCaption+" · "+playStatus.label : stopCaption}
+    onClick={()=>void stopPlay()}>
+    <Square size={13} fill="currentColor" aria-hidden="true"/>
+  </button>;
+  const showStopOutsideToolbar=!!playStatus && (!activeProject||terminalExpanded);
   function renderEditorGroup(seat:GroupId) {
     const side=seat!==primarySeat, doc=currentIn(seat), index=groupIds.indexOf(seat);
     const split=groupIds.length>1, active=groups.focus===seat;
@@ -2526,7 +2551,8 @@ export function App() {
     const capability = doc && !mode ? runCapability(runCaps, doc) : undefined;
     const launchExe = doc?.id && executableLaunchAvailable() && isExecutableName(doc.name);
     const vsProject = !!doc?.id && isVisualStudioProject(doc.name);
-    const exeHint = t(terminalBusy ? "Aguarde a operação atual do terminal." : "Executa um .exe existente, sem compilar.");
+    const exeHint = t(playStatus ? "Pare a execução atual antes de iniciar outra."
+      : terminalBusy ? "Aguarde a operação atual do terminal." : "Executa um .exe existente, sem compilar.");
     const canPreview=!!doc && isMd(doc.name) && !mode;
     const showing=canPreview && !previewHidden.has(doc.uid);
     const trail=folder ? trailFor(folder.entry,folder.workspace) : doc?.id
@@ -2575,13 +2601,13 @@ export function App() {
           {doc.id && doc.readonlyMode!=="hex" && button(doc.hexView ? "Voltar à visualização normal" : "Visualizar bytes em hexadecimal",
             ()=>toggleHex(doc),<Hash size={15}/>,mode==="hex")}
           {launchExe && <button type="button" className="editor-launch-exe" data-launch-executable="file"
-            aria-label={t(executableActionLabel("file"))} aria-description={exeHint} aria-disabled={terminalBusy}
-            title={terminalBusy ? exeHint : t(executableActionLabel("file"))}
+            aria-label={t(executableActionLabel("file"))} aria-description={exeHint} aria-disabled={terminalBusy||!!playStatus}
+            title={terminalBusy||playStatus ? exeHint : t(executableActionLabel("file"))}
             onClick={run(()=>launchExistingExecutable(doc.id))}>
             <Play size={14} fill="currentColor" aria-hidden="true"/>
           </button>}
           {capability?.supported && !(vsProject && projectRunAvailable()) && <EditorRunControl key={JSON.stringify([doc.uid,doc.id,doc.name])} capability={capability} busy={saving || terminalBusy}
-            dirty={doc.text !== doc.saved} run={action=>void runEditorFile(doc.uid, action)}
+            dirty={doc.text !== doc.saved} playOccupied={!!playStatus} run={action=>void runEditorFile(doc.uid, action)}
             chooseExecutable={vsProject && executableLaunchAvailable() ? ()=>void launchExistingExecutable(null) : undefined}
             buildKey={vsProject ? solutionBuildKey : undefined}
             game={doc.id && /\.vcxproj$/i.test(doc.name) && capability.gameBuildAndRun
@@ -2701,6 +2727,7 @@ export function App() {
           }}
         />
         {!layout.statusBarVisible && editorGroupControls}
+        {!layout.statusBarVisible && showStopOutsideToolbar && stopControl}
         <WindowControls
           maximized={maximized}
           minimize={run(async () => {
@@ -2782,12 +2809,13 @@ export function App() {
           {activeProject && !terminalExpanded && <ProjectToolbar options={projectOptions} busy={projectBusy}
             canPlay={canPlayProject} canBuild={canBuildProject} solution={/\.slnx?$/i.test(activeProject.name)}
             playKey={projectPlayKey} buildKey={solutionBuildKey} playRef={projectPlayButton}
+            stopControl={stopControl} playOccupied={!!playStatus}
             play={anchor=>prepareProjectRun(activeProject,anchor)} build={()=>void buildSelectedProject()}>
             {(() => {
               const capability = runCapability(runCaps,activeProject);
               return capability?.supported && <EditorRunControl
                 key={activeProject.uid} capability={capability} dirty={activeProject.text!==activeProject.saved}
-                busy={projectBusy||saving} hidePrimary buildKey={solutionBuildKey} buildEnabled={canBuildProject}
+                busy={projectBusy||saving} playOccupied={!!playStatus} hidePrimary buildKey={solutionBuildKey} buildEnabled={canBuildProject}
                 run={action=>action==="build" ? void buildSelectedProject() : void runEditorFile(activeProject.uid,action)}
                 chooseExecutable={executableLaunchAvailable() ? ()=>void launchExistingExecutable(null) : undefined}
                 chooseStartup={canPlayProject ? anchor=>prepareProjectRun(activeProject,anchor,true) : undefined}
@@ -2826,6 +2854,7 @@ export function App() {
               sideToolVisible={toolVisible("terminal") || toolVisible("debug") || toolVisible("output") || toolVisible("ports")}
               fileRunRef={fileRunRef}
               onSessionBusy={setTerminalBusy}
+              onPlayStatus={setPlayStatus}
               onTab={chooseBottom}
               open={terminalInEditor ? terminalEditorVisible : panelOpen}
               onToggle={() => setLowerOpen(false)}
@@ -2843,7 +2872,8 @@ export function App() {
                 ? (profile: string, folderId: string | null) => run(async () => { await result(bridge().new_terminal_window!(profile, folderId)); })()
                 : undefined}
               onRunActiveFile={activeProject ? (canBuildProject ? ()=>void buildSelectedProject() : undefined) :
-                focused && !saving && !focused.hexView && !focused.readonlyMode && focused.saved===focused.text && focusedAction?.available ? ()=>void runEditorFile(focused.uid) : undefined}
+                focused && !saving && !focused.hexView && !focused.readonlyMode && focused.saved===focused.text
+                && focusedAction?.available && !(focusedAction.id==="run" && playStatus) ? ()=>void runEditorFile(focused.uid) : undefined}
               activeFileAction={focusedAction?.id}
               getSelectedText={() => focused && !focused.hexView && !focused.readonlyMode
                 ? codeEditor(focused.uid)?.selectedText() || ""
@@ -3307,6 +3337,7 @@ export function App() {
           <Settings size={15} aria-hidden="true" />
         </button>
         {layout.statusBarVisible && editorGroupControls}
+        {layout.statusBarVisible && showStopOutsideToolbar && stopControl}
         <div className="flex-1" />
         {!!viewMode && (
           <span>{t("Somente leitura ·")} {viewMode === "hex" ? t("Hexadecimal") : "PNG"}

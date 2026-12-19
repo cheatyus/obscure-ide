@@ -578,6 +578,12 @@ export const panelLabels: Record<string, readonly [string,string,string,string]>
     "Запустить активный файл"
   ],
   "Controles do projeto": ["Project controls", "Commandes du projet", "Comandi del progetto", "Управление проектом"],
+  "Parar execução": ["Stop run", "Arrêter l’exécution", "Interrompi esecuzione", "Остановить выполнение"],
+  "Encerrando execução…": ["Stopping run…", "Arrêt de l’exécution…", "Arresto in corso…", "Остановка выполнения…"],
+  "Pare a execução atual antes de iniciar outra.": [
+    "Stop the current run before starting another.", "Arrêtez l’exécution en cours avant d’en démarrer une autre.",
+    "Interrompi l’esecuzione corrente prima di avviarne un’altra.", "Остановите текущее выполнение, прежде чем начать другое."
+  ],
   "Iniciar sem depurar": ["Start without debugging", "Démarrer sans débogage", "Avvia senza debug", "Запустить без отладки"],
   "Selecione uma configuração e plataforma disponíveis.": [
     "Select an available configuration and platform.", "Sélectionnez une configuration et une plateforme disponibles.",

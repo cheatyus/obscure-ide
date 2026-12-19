@@ -14,7 +14,7 @@ const labels = {
   debug: { menu: "Depurar", full: "Depurar arquivo ativo", hint: "Depurar com {tool}", icon: Bug },
 } as const;
 
-export function EditorRunControl({ capability, dirty, busy, run, game, chooseExecutable, chooseStartup, buildKey, hidePrimary, buildEnabled }: {
+export function EditorRunControl({ capability, dirty, busy, run, game, chooseExecutable, chooseStartup, buildKey, hidePrimary, buildEnabled, playOccupied }: {
   capability: RunCapability;
   dirty: boolean;
   busy: boolean;
@@ -25,6 +25,7 @@ export function EditorRunControl({ capability, dirty, busy, run, game, chooseExe
   buildKey?: string;
   hidePrimary?: boolean;
   buildEnabled?: boolean;
+  playOccupied?: boolean;
 }) {
   const { t } = useI18n();
   const [anchor, setAnchor] = useState<HTMLButtonElement | null>(null);
@@ -45,6 +46,7 @@ export function EditorRunControl({ capability, dirty, busy, run, game, chooseExe
   const menuLabel = t("Opções de execução");
   function blocked(action: FileActionCapability) {
     const build = action.id === "build" || action.id === "release";
+    if (action.id==="run" && playOccupied) return t("Pare a execução atual antes de iniciar outra.");
     if (dirty) return t(build ? "Salve o projeto antes de compilar." : "Salve o arquivo antes de executar.");
     if (!action.available) return action.reason || t(build
       ? "A ferramenta para compilar este projeto não está disponível."
@@ -58,7 +60,7 @@ export function EditorRunControl({ capability, dirty, busy, run, game, chooseExe
       : undefined;
   }
   const reason = blocked(primary), description = reason || hint(primary);
-  const gameReason = gameOption ? blocked({
+  const gameReason = gameOption && playOccupied ? t("Pare a execução atual antes de iniciar outra.") : gameOption ? blocked({
     id:"build",available:capability.gameBuildAndRunAvailable === true,reason:capability.gameBuildAndRunReason,
   }) : "";
   const items: MenuAction[] = anchor ? actions.map(action=>{
@@ -76,7 +78,7 @@ export function EditorRunControl({ capability, dirty, busy, run, game, chooseExe
   });
   if (anchor && chooseExecutable) items.push({
     label:t("Escolher e executar .exe…"),title:t("Executa um .exe existente, sem compilar."),
-    group:t("Outros"),icon:FolderOpen,disabled:busy,run:chooseExecutable,
+    group:t("Outros"),icon:FolderOpen,disabled:busy||playOccupied,run:chooseExecutable,
   });
   return <div className="editor-run-control" role="group" aria-label={menuLabel}>
     {!hidePrimary && <button type="button" className="editor-run-file" data-run-active-file data-file-action={primary.id}

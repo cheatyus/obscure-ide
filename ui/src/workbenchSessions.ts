@@ -9,6 +9,7 @@ export type LocalProfile = {
   available: boolean;
   kind: string;
 };
+export type AutomaticSessionSlot = "run" | "build" | "task";
 export type LocalSession = {
   id: string;
   profile: string;
@@ -16,6 +17,8 @@ export type LocalSession = {
   kind: string;
   folder: string | null;
   transport?: "conpty" | "pipes";
+  slot?: AutomaticSessionSlot;
+  replacesId?: string;
 };
 export type LocalDebugAction = "pause" | "continue" | "step_over" | "step_into" | "step_out";
 export type LocalDebugState = {
@@ -142,6 +145,7 @@ export function useWorkbenchSessions(open: boolean, ready: boolean) {
   const pollFailed = useRef(new Set<string>());
   const problemMatchers = useRef(new Map<string, RunProblemMatcher>());
   const inFlight = useRef(new Set<string>());
+  const stoppingIds = useRef(new Set<string>());
   const eventSequence = useRef(0);
   const refreshToken = useRef(0);
 
@@ -149,6 +153,8 @@ export function useWorkbenchSessions(open: boolean, ready: boolean) {
     const next = fn(current.current);
     if (next !== current.current) {
       current.current = next;
+      for (const id of stoppingIds.current)
+        if (!next.some(row=>row.id===id && row.running)) stoppingIds.current.delete(id);
       setSessions(next);
     }
   }, []);
@@ -212,7 +218,21 @@ export function useWorkbenchSessions(open: boolean, ready: boolean) {
         problemMatchers.current.delete(row.id);
         return {...row,runProblems:undefined};
       }) : xs;
-      const next = [...previous, { ...session, runSourceId: fileId, cursor: 0, running: true, draining: false, exitCode: null, logs: [], clipped: false, ports: [] }];
+      const row = { ...session, runSourceId: fileId, cursor: 0, running: true, draining: false, exitCode: null, logs: [], clipped: false, ports: [] };
+      // Only the matching automatic slot is reused. Never discard a manual
+      // shell or another slot, and retain a unique ID for each invocation.
+      const next: TerminalSession[] = [];
+      let replaced = false;
+      for (const old of previous) {
+        if (session.slot && old.slot === session.slot &&
+            (old.id === session.replacesId || (!old.running && !old.draining))) {
+          parsers.current.delete(old.id);
+          problemMatchers.current.delete(old.id);
+          pollFailed.current.delete(old.id);
+          if (!replaced) { next.push(row); replaced = true; }
+        } else next.push(old);
+      }
+      if (!replaced) next.push(row);
       const removable = next.find((item) => !item.running && !item.draining);
       if (next.length > MAX_SESSIONS && removable) {
         parsers.current.delete(removable.id);
@@ -302,14 +322,34 @@ export function useWorkbenchSessions(open: boolean, ready: boolean) {
     if (new TextEncoder().encode(text).length > 4096) throw Error(t("A linha excede 4096 bytes."));
     return await result(bridge().session_input(id, text));
   });
-  const stop = (session: TerminalSession) => {
+  const stop = useCallback(async (session: TerminalSession, onError?: (text: string) => void) => {
+    const id=session.id;
+    if (stoppingIds.current.has(id) || !current.current.some(row=>row.id===id && row.running)) return;
+    stoppingIds.current.add(id);
     const channel = isDebug(session.kind) ? "debug" : "terminal";
-    return perform("stop", channel, async () => {
-      await result(bridge().session_stop(session.id));
-      emit(channel, t("Encerramento solicitado: {name}.", { name: shellDisplayName(session.profile, session.label, t) }));
-      // The poll marks the session ended only after collecting remaining output.
-    });
-  };
+    let accepted = false;
+    try {
+      const reply = await result(bridge().session_stop(id));
+      accepted = reply.stopped;
+      if (accepted && current.current.some(row=>row.id===id))
+        emit(channel, t("Encerramento solicitado: {name}.", { name: shellDisplayName(session.profile, session.label, t) }));
+      return reply;
+    } catch (cause) {
+      if (current.current.some(row=>row.id===id)) {
+        const message = failText(cause);
+        setError(message);
+        emit(channel,message,"error");
+        onError?.(message);
+      }
+    } finally {
+      // One Stop request per live token; never touches the unrelated action lock.
+      if (!accepted) stoppingIds.current.delete(id);
+    }
+  }, [emit, t]);
+  const stopRun = useCallback(async (id:string, onError:(text:string)=>void) => {
+    const session = current.current.find(row=>row.id===id && row.slot==="run" && row.running);
+    return !!session && (await stop(session,onError))?.stopped === true;
+  }, [stop]);
   const debugAction = (id: string, action: LocalDebugAction) => perform("debug-action", "debug", async () => {
     const api = bridge();
     if (!api.session_debug_action) throw Error(t("Controles de depuração indisponíveis."));
@@ -406,7 +446,7 @@ export function useWorkbenchSessions(open: boolean, ready: boolean) {
           ]);
           if (!disposed) consume(s.id, s.cursor, data, state);
         } catch (e) {
-          if (!disposed && !pollFailed.current.has(s.id)) {
+          if (!disposed && current.current.some(row=>row.id===s.id) && !pollFailed.current.has(s.id)) {
             pollFailed.current.add(s.id);
             emit(isDebug(s.kind) ? "debug" : "terminal", t("A saída de {name} não pôde ser lida: {error}", { name: shellDisplayName(s.profile, s.label, t), error: failText(e) }), "error");
           }
@@ -425,7 +465,7 @@ export function useWorkbenchSessions(open: boolean, ready: boolean) {
 
   return {
     profiles, profilesStatus, sessions, events, error, pending, refresh,
-    start, startDebug, send, stop, remove, resize, debugAction, runFile, runGame, launchExecutable, launchProject, buildProject, runSelected, listTasks, runTask,
+    start, startDebug, send, stop, stopRun, remove, resize, debugAction, runFile, runGame, launchExecutable, launchProject, buildProject, runSelected, listTasks, runTask,
     dismissError: () => setError(""),
     clearEvents: () => setEvents([]),
     clearLog: (id: string) => update((xs) => xs.map((item) => item.id === id ? { ...item, logs: [], clipped: false } : item)),

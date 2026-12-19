@@ -75,10 +75,10 @@ export function useProjectOptions(id:string | undefined, name:string | undefined
 }
 export type ProjectOptionsState = ReturnType<typeof useProjectOptions>;
 
-export function ProjectToolbar({options, busy, canPlay, canBuild, play, build, solution, playKey, buildKey, playRef, children}: {
+export function ProjectToolbar({options, busy, canPlay, canBuild, play, build, solution, playKey, buildKey, playRef, stopControl, playOccupied, children}: {
   options:ProjectOptionsState; busy:boolean; canPlay:boolean; canBuild:boolean;
   play:(anchor:HTMLButtonElement)=>void; build:()=>void; solution:boolean; playKey?:string; buildKey?:string;
-  playRef:React.Ref<HTMLButtonElement>; children?:React.ReactNode;
+  playRef:React.Ref<HTMLButtonElement>; stopControl?:React.ReactNode; playOccupied?:boolean; children?:React.ReactNode;
 }) {
   const {t}=useI18n();
   const start=t("Iniciar sem depurar");
@@ -87,7 +87,7 @@ export function ProjectToolbar({options, busy, canPlay, canBuild, play, build, s
   const unavailable=t(options.loading ? "Consultando configurações do projeto…"
     : "Selecione uma configuração e plataforma disponíveis.");
   const runHint=canPlay ? t("Executa o resultado já compilado, sem compilar.")
-    : options.error || (options.selected && !options.loading ? t("Nenhum projeto de inicialização foi encontrado.") : unavailable);
+    : playOccupied ? t("Pare a execução atual antes de iniciar outra.") : options.error || (options.selected && !options.loading ? t("Nenhum projeto de inicialização foi encontrado.") : unavailable);
   return <div className="project-start-toolbar" role="group" aria-label={t("Controles do projeto")} data-project-start-toolbar>
     <select aria-label={t("Configuração")} title={t("Configuração")} data-project-run-configuration
       value={options.choice.configuration} disabled={busy || !options.configurations.length}
@@ -108,6 +108,7 @@ export function ProjectToolbar({options, busy, canPlay, canBuild, play, build, s
       <Play size={14} fill="currentColor" aria-hidden="true"/>
       {next && <span>{next.name}</span>}
     </button>
+    {stopControl}
     <button type="button" data-run-active-file data-file-action="build" aria-label={buildName} aria-keyshortcuts={buildKey}
       aria-disabled={!canBuild} title={buildName+(buildKey ? " ("+buildKey+")" : "")}
       onClick={()=>{if(canBuild)build();}}><Hammer size={14} aria-hidden="true"/></button>
