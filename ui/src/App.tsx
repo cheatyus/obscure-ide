@@ -320,6 +320,8 @@ export function App() {
   const [chatDraft, setChatDraft] = useState<Entry[]>([]);
   const [chatView, setChatView] = useState<"initial" | "open" | "closed">("initial");
   const chatOpen = chatView === "open";
+  const [chatWidthPreference, setChatWidthPreference] = useState<number | null>(null);
+  const [chatWidthPreview, setChatWidthPreview] = useState<number | null>(null);
   const chatToggle = useRef<HTMLButtonElement>(null);
   const chatHeading = useRef<HTMLHeadingElement>(null);
   useLayoutEffect(() => {
@@ -423,7 +425,8 @@ export function App() {
     return () => observer.disconnect();
   }, [layout.activityPosition]);
   const activePreview = layoutPreview ? { [layoutPreview.field]: layoutPreview.value } : {};
-  const chatWidth = chatOpen ? Math.floor(Math.min(380, Math.max(252, layoutBox.width * .28), layoutBox.width * .44)) : 0;
+  const defaultChatWidth = Math.min(380, Math.max(252, layoutBox.width * .28));
+  const chatWidth = chatOpen ? chatWidthPreview ?? chatWidthPreference ?? defaultChatWidth : undefined;
   const shellBounds = {
     ...layoutBox, chatWidth,
     primary: sidebar,
@@ -434,6 +437,14 @@ export function App() {
   };
   const dimensions={...layout,...activePreview};
   const fitted = fitWorkbenchShell(layout, dimensions, shellBounds);
+  const resizeChat: LayoutResize = {
+    ...fitted.chatSize,
+    preview: setChatWidthPreview,
+    finish: (width) => {
+      if (width !== undefined) setChatWidthPreference(width);
+      setChatWidthPreview(null);
+    },
+  };
   // Center lives in the editor grid. Wide horizontal alignments use the body
   // tracks so covered sidebars end at the panel edge instead of being overlaid.
   const widePanel = panelOpen && !terminalInEditor && horizontalPreferred && layout.panelAlignment !== "center";
@@ -1255,6 +1266,7 @@ export function App() {
     else enableSection(sec);
   }
   function closeChat() {
+    setChatWidthPreview(null);
     setChatView("closed");
     chatToggle.current?.focus({ preventScroll: true });
   }
@@ -2870,7 +2882,9 @@ export function App() {
             label={t("Largura da barra lateral")} title={t("Arraste para redimensionar a barra lateral")}
             {...resizeLayout("primaryWidth", fitted.primarySize)} />
         )}
-        <div className="workbench-center" style={chatOpen ? {gridTemplateColumns:`minmax(0, 1fr) ${chatWidth}px`} : undefined}>
+        <div className="workbench-center" style={chatOpen ? {
+          gridTemplateColumns:`minmax(0, 1fr) ${fitted.chatGap}px ${fitted.chatSize.value}px`,
+        } : undefined}>
         <section className="stage" ref={centerStage} aria-label={t("Coluna central")} tabIndex={-1}
           data-terminal-full={terminalExpanded || undefined}
           data-terminal-editor={terminalEditorVisible || undefined}
@@ -2952,6 +2966,10 @@ export function App() {
           <PanelDockDrop drag={panelDrag} />
           {terminalExpanded && !terminalInEditor && <TerminalBelowTarget tools={tools} inset={futureBelowLane}/>}
         </section>
+        {chatOpen && <LayoutDivider className="explorer-divider chat-dock-divider"
+          direction="vertical" sign={-1}
+          label={t("Largura do Chat")} title={t("Arraste para redimensionar o Chat")}
+          {...resizeChat}/>}
         <aside id="obscure-chat-dock" className="chat-dock" aria-labelledby="obscure-chat-title" hidden={!chatOpen}>
           <header className="chat-dock-header">
             <MessageSquare size={16} aria-hidden="true" />
