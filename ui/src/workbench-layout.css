@@ -174,7 +174,7 @@
   min-inline-size: 0;
   min-block-size: 0;
   display: grid;
-  grid-template: "editors" minmax(0,1fr) / minmax(0,1fr);
+  grid-template: "commands" auto "editors" minmax(0,1fr) / minmax(0,1fr);
   overflow: hidden;
 }
 .stage > .editor-workspace {
@@ -197,20 +197,20 @@
   min-inline-size: 0;
 }
 .body > .stage[data-panel-visible][data-panel-position="bottom"] {
-  grid-template: "editors" minmax(0,1fr) "panel" auto / minmax(0,1fr);
+  grid-template: "commands" auto "editors" minmax(0,1fr) "panel" auto / minmax(0,1fr);
 }
 .body > .stage[data-panel-visible][data-panel-position="top"] {
-  grid-template: "panel" auto "editors" minmax(0,1fr) / minmax(0,1fr);
+  grid-template: "commands" auto "panel" auto "editors" minmax(0,1fr) / minmax(0,1fr);
 }
 .body > .stage[data-panel-visible][data-panel-position="left"] {
-  grid-template: "panel editors" minmax(0,1fr) / auto minmax(0,1fr);
+  grid-template: "commands commands" auto "panel editors" minmax(0,1fr) / auto minmax(0,1fr);
 }
 .body > .stage[data-panel-visible][data-panel-position="right"] {
-  grid-template: "editors panel" minmax(0,1fr) / minmax(0,1fr) auto;
+  grid-template: "commands commands" auto "editors panel" minmax(0,1fr) / minmax(0,1fr) auto;
 }
 .stage > [data-terminal-slot="dock"] { grid-area: panel; }
 .body > .stage[data-panel-visible][data-terminal-full]:not([data-terminal-editor]) {
-  grid-template: "panel" minmax(0,1fr) / minmax(0,1fr);
+  grid-template: "commands" auto "panel" minmax(0,1fr) / minmax(0,1fr);
 }
 .stage[data-panel-visible][data-terminal-full]:not([data-terminal-editor]) > .editor-workspace {
   display: none;

@@ -1,8 +1,9 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { Hammer, Play, X } from "lucide-react";
+import { Hammer, X } from "lucide-react";
 import { bridge, result, type GameConfiguration, type ProjectRunChoice, type ProjectRunTarget } from "../bridge";
 import { useI18n } from "../i18n";
+import { PlayGlyph } from "./PlayGlyph";
 import "./editor-action-dialog.css";
 import "./game-build-dialog.css";
 
@@ -105,7 +106,7 @@ export function ProjectToolbar({options, busy, canPlay, canBuild, play, build, s
       aria-description={runHint} aria-disabled={!canPlay} aria-busy={busy || options.loading}
       title={canPlay ? start+(playKey ? " ("+playKey+")" : "") : runHint}
       onClick={event=>{if(canPlay)play(event.currentTarget);}}>
-      <Play size={14} fill="currentColor" aria-hidden="true"/>
+      <PlayGlyph size={14}/>
       {next && <span>{next.name}</span>}
     </button>
     {stopControl}

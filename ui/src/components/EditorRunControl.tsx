@@ -1,20 +1,21 @@
 import { useEffect, useRef, useState } from "react";
-import { Bug, ChevronDown, FolderOpen, Gamepad2, Hammer, PackageCheck, Play } from "lucide-react";
+import { Bug, ChevronDown, FolderOpen, Gamepad2, Hammer, PackageCheck } from "lucide-react";
 import type { FileActionCapability, RunAction, RunCapability } from "../bridge";
 import { useI18n } from "../i18n";
 import { defaultFileAction, fileActions } from "../run-active-file";
 import { ContextMenu, type MenuAction } from "./ContextMenu";
+import { PlayGlyph } from "./PlayGlyph";
 import { GameBuildDialog, type GameProject } from "./GameBuildDialog";
 import "./editor-run-control.css";
 
 const labels = {
-  run: { menu: "Executar", full: "Executar arquivo ativo", hint: "Executar com {tool}", icon: Play },
+  run: { menu: "Executar", full: "Executar arquivo ativo", hint: "Executar com {tool}", icon: PlayGlyph },
   build: { menu: "Compilar", full: "Compilar projeto ativo", hint: "Compilar com {tool}", icon: Hammer },
   release: { menu: "Compilar em Release", full: "Compilar em Release", hint: "Compilar em Release com {tool}", icon: PackageCheck },
   debug: { menu: "Depurar", full: "Depurar arquivo ativo", hint: "Depurar com {tool}", icon: Bug },
 } as const;
 
-export function EditorRunControl({ capability, dirty, busy, run, game, chooseExecutable, chooseStartup, buildKey, hidePrimary, buildEnabled, playOccupied }: {
+export function EditorRunControl({ capability, dirty, busy, run, game, chooseExecutable, chooseStartup, buildKey, hidePrimary, buildEnabled, playOccupied, runStop }: {
   capability: RunCapability;
   dirty: boolean;
   busy: boolean;
@@ -26,6 +27,7 @@ export function EditorRunControl({ capability, dirty, busy, run, game, chooseExe
   hidePrimary?: boolean;
   buildEnabled?: boolean;
   playOccupied?: boolean;
+  runStop?: React.ReactNode;
 }) {
   const { t } = useI18n();
   const [anchor, setAnchor] = useState<HTMLButtonElement | null>(null);
@@ -73,7 +75,7 @@ export function EditorRunControl({ capability, dirty, busy, run, game, chooseExe
     group:t("Projeto C++"),icon:Gamepad2,disabled:!!gameReason,run:()=>setGameOpen(true),
   });
   if (anchor && chooseStartup) items.push({
-    label:t("Escolher projeto de inicialização…"),group:t("Outros"),icon:Play,disabled:busy,
+    label:t("Escolher projeto de inicialização…"),group:t("Outros"),icon:PlayGlyph,disabled:busy,
     run:()=>{if(optionsButton.current)chooseStartup(optionsButton.current);},
   });
   if (anchor && chooseExecutable) items.push({
@@ -87,6 +89,7 @@ export function EditorRunControl({ capability, dirty, busy, run, game, chooseExe
       title={description || primaryTitle} onClick={()=>{if (!reason) run(primary.id);}}>
       <TitleIcon size={14} fill={primary.id === "run" ? "currentColor" : undefined} aria-hidden="true"/>
     </button>}
+    {runStop}
     {hasMenu && <>
       <button ref={optionsButton} type="button" className="editor-run-options" data-run-file-options
         aria-label={menuLabel} title={menuLabel} aria-haspopup="menu" aria-expanded={!!anchor}

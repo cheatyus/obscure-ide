@@ -74,8 +74,8 @@ def test():
         def open_file(name):
             tree.get_by_role("button", name=name, exact=True).click()
 
-        def item(group=page.locator('[data-editor-group="main"]'), keyboard=False):
-            trigger = group.locator("[data-run-file-options]")
+        def item(keyboard=False):
+            trigger = page.locator("[data-active-editor-actions] [data-run-file-options]")
             if keyboard:
                 trigger.press("ArrowDown")
             else:
@@ -150,7 +150,9 @@ def test():
         expect(side.get_by_role("tab", name="Another Game.vcxproj", exact=True)).to_be_visible()
         expect(side).to_have_attribute("data-active-group","true")
         page.evaluate("()=>{gameFixture.outcome='success'}")
-        item(main).click()
+        main.get_by_role("tab",name="Sample Game.VCXPROJ",exact=True).click()
+        expect(main).to_have_attribute("data-active-group","true")
+        item().click()
         expect(dialog.get_by_text("Sample Game.VCXPROJ", exact=True)).to_be_visible()
         configuration.select_option("Debug")
         platform.select_option("x64")

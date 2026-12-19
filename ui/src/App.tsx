@@ -48,7 +48,6 @@ import {
   PanelLeftOpen,
   PanelRightOpen,
   Plus,
-  Play,
   Puzzle,
   Save,
   Search,
@@ -111,6 +110,7 @@ import { PreferencesPanel } from "./PreferencesPanel";
 import { BottomPanel, type FileRunHandle, type PlayStatus } from "./components/BottomPanel";
 import { defaultFileAction, fileActions, runCapability, useRunCapabilities } from "./run-active-file";
 import { EditorRunControl } from "./components/EditorRunControl";
+import { PlayGlyph } from "./components/PlayGlyph";
 import { ProjectRunFlow, ProjectToolbar, useProjectOptions, type ProjectRunIntent } from "./components/ProjectRunFlow";
 import { HiddenToolTargets, TerminalBelowPreview, TerminalBelowTarget, ToolDestinationMenu, ToolDragPreview, ToolSurface, ToolTitleGrip, ToolTree, toolGroups, useToolWorkspace } from "./components/ToolWorkspace";
 import { locateToolView, moveToolView, type ToolRegion, type ToolViewId } from "./tool-layout";
@@ -1574,7 +1574,7 @@ export function App() {
         action(opening,"Abrir",open),
         action(opening,"Abrir ao lado",()=>openEntryBeside(entry,root)),
         ...(launchExe ? [{
-          icon:Play, ...action(opening,executableActionLabel(launchExe),
+          icon:PlayGlyph, ...action(opening,executableActionLabel(launchExe),
             ()=>launchExistingExecutable(launchExe==="file"?entry.id:null),{
               disabled:terminalBusy||!!playStatus,
               title:playStatus ? "Pare a execução atual antes de iniciar outra."
@@ -2555,7 +2555,11 @@ export function App() {
             disabled={groupIds.length>=MAX_EDITOR_GROUPS} onClick={()=>splitGroups("right",gridNow.current.focus)}>
             <Columns2 size={15} aria-hidden="true"/>
           </button>
-          <button type="button" className="editor-group-action-menu" aria-haspopup="menu"
+          <button type="button" className="editor-group-action-menu" data-editor-layout
+            aria-label={t("Layout")} title={t("Layout")} onClick={()=>setPreferenceSection("layout")}>
+            <LayoutPanelLeft size={15} aria-hidden="true"/>
+          </button>
+          <button type="button" className="editor-group-action-menu" data-editor-group-actions aria-haspopup="menu"
           aria-label={t("Ações do grupo ativo")} aria-expanded={!!editorGroupMenu}
           title={t("Ações do grupo ativo")+" · "+groupDragName(groups.focus)}
           onClick={event=>openEditorGroupMenu(event.currentTarget)}
@@ -2571,25 +2575,78 @@ export function App() {
     onClick={()=>void stopPlay()}>
     <Square size={13} fill="currentColor" aria-hidden="true"/>
   </button>;
-  const showStopOutsideToolbar=!!playStatus && (!activeProject||terminalExpanded);
+  function renderEditorCommands() {
+    const doc=focused;
+    const mode=doc?.hexView ? "hex" : doc?.readonlyMode;
+    const capability=doc && !mode ? runCapability(runCaps,doc) : undefined;
+    const vsProject=!!doc?.id && isVisualStudioProject(doc.name);
+    const launchExe=doc?.id && executableLaunchAvailable() && isExecutableName(doc.name);
+    const exeHint=t(playStatus ? "Pare a execução atual antes de iniciar outra."
+      : terminalBusy ? "Aguarde a operação atual do terminal." : "Executa um .exe existente, sem compilar.");
+    const canPreview=!!doc && isMd(doc.name) && !mode;
+    const previewEnabled=canPreview && !previewHidden.has(doc.uid);
+    const saveLabel=groups.focus===primarySeat ? "Salvar arquivo" : "Salvar editor lateral";
+    const hexLabel=doc?.hexView ? "Voltar à visualização normal" : "Visualizar bytes em hexadecimal";
+    return <div className="editor-command-bar" role="toolbar" data-editor-command-bar data-active-editor-actions aria-label={t("Barra de comandos do editor")}>
+      {activeProject ? <ProjectToolbar options={projectOptions} busy={projectBusy}
+        canPlay={canPlayProject} canBuild={canBuildProject} solution={/\.slnx?$/i.test(activeProject.name)}
+        playKey={projectPlayKey} buildKey={solutionBuildKey} playRef={projectPlayButton}
+        stopControl={stopControl} playOccupied={!!playStatus}
+        play={anchor=>prepareProjectRun(activeProject,anchor)} build={()=>void buildSelectedProject()}>
+        {(() => {
+          const capability = runCapability(runCaps,activeProject);
+          return capability?.supported && <EditorRunControl
+            key={activeProject.uid} capability={capability} dirty={activeProject.text!==activeProject.saved}
+            busy={projectBusy||saving} playOccupied={!!playStatus} hidePrimary buildKey={solutionBuildKey} buildEnabled={canBuildProject}
+            run={action=>action==="build" ? void buildSelectedProject() : void runEditorFile(activeProject.uid,action)}
+            chooseExecutable={executableLaunchAvailable() ? ()=>void launchExistingExecutable(null) : undefined}
+            chooseStartup={canPlayProject ? anchor=>prepareProjectRun(activeProject,anchor,true) : undefined}
+            game={activeProject.id && /\.vcxproj$/i.test(activeProject.name) && capability.gameBuildAndRun
+              ? {id:activeProject.id,name:activeProject.name,run:(choice,error)=>runGameProject(activeProject,choice,error)}
+              : undefined}/>;
+        })()}
+      </ProjectToolbar> : <>
+        {doc && launchExe && <button type="button" className="editor-launch-exe" data-launch-executable="file"
+          aria-label={t(executableActionLabel("file"))} aria-description={exeHint} aria-disabled={terminalBusy||!!playStatus}
+          title={terminalBusy||playStatus ? exeHint : t(executableActionLabel("file"))}
+          onClick={run(()=>launchExistingExecutable(doc.id))}>
+          <PlayGlyph size={14}/>
+        </button>}
+        {doc && capability?.supported && <EditorRunControl key={JSON.stringify([doc.uid,doc.id,doc.name])}
+          capability={capability} busy={saving || terminalBusy} dirty={doc.text !== doc.saved}
+          playOccupied={!!playStatus} runStop={playStatus ? stopControl : undefined}
+          run={action=>void runEditorFile(doc.uid, action)}
+          chooseExecutable={vsProject && executableLaunchAvailable() ? ()=>void launchExistingExecutable(null) : undefined}
+          buildKey={vsProject ? solutionBuildKey : undefined}
+          game={doc.id && /\.vcxproj$/i.test(doc.name) && capability.gameBuildAndRun
+            ? {id:doc.id,name:doc.name,run:(choice,error)=>runGameProject(doc,choice,error)} : undefined}/>}
+        {!!playStatus && !capability?.supported && stopControl}
+      </>}
+      {doc && <div className="editor-document-commands" role="group" aria-label={t("Arquivo ativo")}>
+        {!mode && <button type="button" title={t(saveLabel)+" ("+prefs.bindings.save+")"}
+          aria-label={t(saveLabel)} disabled={saving}
+          onClick={run(async()=>{await save(doc.uid);})}><Save size={14} aria-hidden="true"/></button>}
+        {doc.id && doc.readonlyMode!=="hex" && <button type="button" title={t(hexLabel)}
+          aria-label={t(hexLabel)} aria-pressed={!!doc.hexView}
+          onClick={()=>{returnToEditor();toggleHex(doc);}}><Hash size={15} aria-hidden="true"/></button>}
+        {canPreview && <button type="button" title={t("Prévia Markdown")} aria-label={t("Prévia Markdown")}
+          aria-pressed={previewEnabled} onClick={()=>{returnToEditor();setMarkdownPreview(doc.uid,!previewEnabled);}}>
+          <PanelRightOpen size={15} aria-hidden="true"/>
+        </button>}
+      </div>}
+      {editorGroupControls}
+    </div>;
+  }
   function renderEditorGroup(seat:GroupId) {
     const side=seat!==primarySeat, doc=currentIn(seat), index=groupIds.indexOf(seat);
     const split=groupIds.length>1, active=groups.focus===seat;
     const gripTitle=t("Arrastar grupo de editores")+" · "+groupDragName(seat)+(active?" · "+t("Grupo ativo"):"");
     const folder=groups.focus===seat ? folderLocation : null;
     const mode=doc?.hexView ? "hex" : doc?.readonlyMode;
-    const capability = doc && !mode ? runCapability(runCaps, doc) : undefined;
-    const launchExe = doc?.id && executableLaunchAvailable() && isExecutableName(doc.name);
-    const vsProject = !!doc?.id && isVisualStudioProject(doc.name);
-    const exeHint = t(playStatus ? "Pare a execução atual antes de iniciar outra."
-      : terminalBusy ? "Aguarde a operação atual do terminal." : "Executa um .exe existente, sem compilar.");
-    const canPreview=!!doc && isMd(doc.name) && !mode;
-    const showing=canPreview && !previewHidden.has(doc.uid);
+    const showing=!!doc && isMd(doc.name) && !mode && !previewHidden.has(doc.uid);
     const trail=folder ? trailFor(folder.entry,folder.workspace) : doc?.id
       ? trailFor({id:doc.id,name:doc.name,kind:"file",ancestors:doc.ancestors}, doc.workspace || null)
       : trailFor(null,null);
-    const button=(text:string, action:()=>void, icon:React.ReactNode, on=false, disabled=false) =>
-      <button type="button" title={t(text)} aria-label={t(text)} className={on ? "on" : undefined} disabled={disabled} onClick={action}>{icon}</button>;
     const closeLabel=t("Fechar grupo de editores {number}",{number:index+1});
     const groupGrip=split && <><button type="button" data-editor-group-grip
       aria-label={t("Arrastar grupo de editores")} aria-description={groupDragName(seat)+(active?" · "+t("Grupo ativo"):"")}
@@ -2625,27 +2682,7 @@ export function App() {
         <Breadcrumb trail={trail} reveal={entry=>revealFolder(entry,folder?.workspace || doc?.workspace || null)}/>
         {doc && !doc.id && !folder && <strong>{doc.name}</strong>}
         <span className="flex-1"/>
-        {doc && <>
-          {mode && doc.saved!==doc.text && <small title={t("Os bytes exibidos correspondem à versão salva no disco.")}>{t("Rascunho preservado")}</small>}
-          {canPreview && button("Prévia Markdown",()=>setMarkdownPreview(doc.uid,!showing),<PanelRightOpen size={15}/>,showing)}
-          {doc.id && doc.readonlyMode!=="hex" && button(doc.hexView ? "Voltar à visualização normal" : "Visualizar bytes em hexadecimal",
-            ()=>toggleHex(doc),<Hash size={15}/>,mode==="hex")}
-          {launchExe && <button type="button" className="editor-launch-exe" data-launch-executable="file"
-            aria-label={t(executableActionLabel("file"))} aria-description={exeHint} aria-disabled={terminalBusy||!!playStatus}
-            title={terminalBusy||playStatus ? exeHint : t(executableActionLabel("file"))}
-            onClick={run(()=>launchExistingExecutable(doc.id))}>
-            <Play size={14} fill="currentColor" aria-hidden="true"/>
-          </button>}
-          {capability?.supported && !(vsProject && projectRunAvailable()) && <EditorRunControl key={JSON.stringify([doc.uid,doc.id,doc.name])} capability={capability} busy={saving || terminalBusy}
-            dirty={doc.text !== doc.saved} playOccupied={!!playStatus} run={action=>void runEditorFile(doc.uid, action)}
-            chooseExecutable={vsProject && executableLaunchAvailable() ? ()=>void launchExistingExecutable(null) : undefined}
-            buildKey={vsProject ? solutionBuildKey : undefined}
-            game={doc.id && /\.vcxproj$/i.test(doc.name) && capability.gameBuildAndRun
-              ? {id:doc.id,name:doc.name,run:(choice,error)=>runGameProject(doc,choice,error)} : undefined}/>}
-          {!mode && <button type="button" title={t(side ? "Salvar editor lateral" : "Salvar")}
-            aria-label={t(side ? "Salvar editor lateral" : "Salvar arquivo")}
-            disabled={saving} onClick={run(async()=>{await save(doc.uid);})}><Save size={14}/></button>}
-        </>}
+        {doc && mode && doc.saved!==doc.text && <small title={t("Os bytes exibidos correspondem à versão salva no disco.")}>{t("Rascunho preservado")}</small>}
       </div>}
       {doc ? <div className={side ? "side-edit-area" : "edit-area"}>
         {mode && doc.id ? <PreviewViewer key={doc.uid+"|"+mode} id={doc.id} name={doc.name}
@@ -2756,8 +2793,6 @@ export function App() {
             })();
           }}
         />
-        {!layout.statusBarVisible && editorGroupControls}
-        {!layout.statusBarVisible && showStopOutsideToolbar && stopControl}
         <WindowControls
           maximized={maximized}
           minimize={run(async () => {
@@ -2835,25 +2870,8 @@ export function App() {
           data-terminal-editor={terminalEditorVisible || undefined}
           data-panel-position={fitted.panelPosition}
           data-panel-visible={(panelOpen && !terminalInEditor && !widePanel) || undefined}>
+          {renderEditorCommands()}
           <div className="editor-workspace" ref={editorWorkspace} data-run-editor-output={editorRunVisible || undefined}>
-          {activeProject && !terminalExpanded && <ProjectToolbar options={projectOptions} busy={projectBusy}
-            canPlay={canPlayProject} canBuild={canBuildProject} solution={/\.slnx?$/i.test(activeProject.name)}
-            playKey={projectPlayKey} buildKey={solutionBuildKey} playRef={projectPlayButton}
-            stopControl={stopControl} playOccupied={!!playStatus}
-            play={anchor=>prepareProjectRun(activeProject,anchor)} build={()=>void buildSelectedProject()}>
-            {(() => {
-              const capability = runCapability(runCaps,activeProject);
-              return capability?.supported && <EditorRunControl
-                key={activeProject.uid} capability={capability} dirty={activeProject.text!==activeProject.saved}
-                busy={projectBusy||saving} playOccupied={!!playStatus} hidePrimary buildKey={solutionBuildKey} buildEnabled={canBuildProject}
-                run={action=>action==="build" ? void buildSelectedProject() : void runEditorFile(activeProject.uid,action)}
-                chooseExecutable={executableLaunchAvailable() ? ()=>void launchExistingExecutable(null) : undefined}
-                chooseStartup={canPlayProject ? anchor=>prepareProjectRun(activeProject,anchor,true) : undefined}
-                game={activeProject.id && /\.vcxproj$/i.test(activeProject.name) && capability.gameBuildAndRun
-                  ? {id:activeProject.id,name:activeProject.name,run:(choice,error)=>runGameProject(activeProject,choice,error)}
-                  : undefined}/>;
-            })()}
-          </ProjectToolbar>}
           {(comparison || terminalExpanded || editorRunVisible) && (tabs.length > 0 || terminalInEditor || editorRunOutput) && (
             <EditorGroupTabStrip tabs={orderedTabs} active={terminalEditorVisible || editorRunVisible ? "" : focused?.uid || ""}
               label={terminalInEditor ? t("Editores abertos") : t("Arquivos abertos")}
@@ -3370,8 +3388,6 @@ export function App() {
         >
           <Settings size={15} aria-hidden="true" />
         </button>
-        {layout.statusBarVisible && editorGroupControls}
-        {layout.statusBarVisible && showStopOutsideToolbar && stopControl}
         <div className="flex-1" />
         {!!viewMode && (
           <span>{t("Somente leitura ·")} {viewMode === "hex" ? t("Hexadecimal") : "PNG"}

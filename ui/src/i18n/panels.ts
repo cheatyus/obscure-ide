@@ -586,6 +586,8 @@ export const panelLabels: Record<string, readonly [string,string,string,string]>
     "Esegui file attivo",
     "Запустить активный файл"
   ],
+  "Barra de comandos do editor": ["Editor toolbar", "Barre d’outils de l’éditeur", "Barra degli strumenti dell’editor", "Панель инструментов редактора"],
+  "Arquivo ativo": ["Active file", "Fichier actif", "File attivo", "Активный файл"],
   "Controles do projeto": ["Project controls", "Commandes du projet", "Comandi del progetto", "Управление проектом"],
   "Parar execução": ["Stop run", "Arrêter l’exécution", "Interrompi esecuzione", "Остановить выполнение"],
   "Encerrando execução…": ["Stopping run…", "Arrêt de l’exécution…", "Arresto in corso…", "Остановка выполнения…"],
