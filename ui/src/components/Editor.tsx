@@ -52,7 +52,8 @@ const highlighting = HighlightStyle.define([
   { tag: [t.link, t.url], color: "var(--syntax-link, #a7b5ff)" },
   { tag: [t.monospace, t.color], color: "var(--syntax-string, #a4c99c)" },
   { tag: [t.labelName, t.unit], color: "var(--syntax-type, #e7ba90)" },
-  { tag: [t.processingInstruction, t.contentSeparator], color: "var(--syntax-comment, #858998)" },
+  { tag: t.processingInstruction, color: "var(--syntax-property, #9dc7de)" },
+  { tag: t.contentSeparator, color: "var(--syntax-comment, #858998)" },
   { tag: t.emphasis, fontStyle: "italic" },
   { tag: t.strikethrough, textDecoration: "line-through" },
   {

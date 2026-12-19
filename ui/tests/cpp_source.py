@@ -48,7 +48,7 @@ def test():
         editor=page.locator(".cm-content")
         lines=SOURCE.splitlines()
         expected=[
-            (lines[0],"#include","color","comment"), (lines[0],"<iostream>","color","string"),
+            (lines[0],"#include","color","property"), (lines[0],"<iostream>","color","string"),
             (lines[1],"café","color","comment"), (lines[2],"constexpr","color","keyword"),
             (lines[2],"int","color","type"), (lines[2],"42","color","number"),
             (lines[3],"'x'","color","string"), (lines[4],"texto","color","string"),
