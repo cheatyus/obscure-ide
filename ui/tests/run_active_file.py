@@ -19,7 +19,8 @@ Object.assign(docs,{
   'build-file':{text:'<Project />\n',language:'XML'},
 });
 runtime.python.available=true;
-const run = window.runFixture = {lookups:[],calls:[],saves:[],started:[],next:'cancel'};
+const run = window.runFixture = {lookups:[],calls:[],saves:[],started:[],next:'cancel',
+  panelOpen:()=>!!prefs.profiles[prefs.activeProfile].settings.panel};
 const api=window.pywebview.api;
 api.session_run_capability=id=>{
   run.lookups.push(id);
@@ -93,7 +94,7 @@ def test():
             page.get_by_role("listbox", name="Selecionar sessão", exact=True).get_by_role("option", name=label).click()
 
         def lower_saved():
-            return page.evaluate("()=>!!prefs.profiles[prefs.activeProfile].settings.panel")
+            return page.evaluate("()=>runFixture.panelOpen()")
 
         expect(panel).to_be_hidden()
         open_file("broken.json")
@@ -143,7 +144,7 @@ def test():
         terminal.evaluate("(node)=>window.initialTerminal=node")
         page.keyboard.press("Control+j")
         expect(panel).to_be_hidden()
-        page.wait_for_function("()=>!prefs.profiles[prefs.activeProfile].settings.panel")
+        page.wait_for_function("()=>!runFixture.panelOpen()")
         page.evaluate("()=>{runFixture.next='success'}")
         play.click()
         expect(editor_dock.locator(".wb-log")).to_contain_text("Saída de My report.PY")
@@ -258,7 +259,7 @@ def test():
         expect(side_terminal.locator(".wb-log")).to_contain_text("Saída de app.js")
         expect(sidebar.locator(".workbench-bottom")).to_be_hidden()
         expect(sidebar.get_by_role("tab",name="Terminal no editor",exact=True)).to_have_count(0)
-        assert sidebar.evaluate("()=>!prefs.profiles[prefs.activeProfile].settings.panel")
+        assert sidebar.evaluate("()=>!runFixture.panelOpen()")
         sidebar.locator("[data-active-editor-actions] [data-stop-play]").click()
         expect(side_terminal.locator(".wb-log")).to_contain_text("Última parte final")
         assert not errors, errors
