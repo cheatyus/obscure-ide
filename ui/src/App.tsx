@@ -58,6 +58,7 @@ import {
   type ScopedEditorSettings,
 } from "./components/Editor";
 import { Branch } from "./components/Explorer";
+import { useExplorerDrop } from "./components/explorer-drop";
 import { Breadcrumb } from "./components/Breadcrumb";
 import {
   MutationDialog,
@@ -284,6 +285,7 @@ export function App() {
     cut: boolean;
   } | null>(null);
   const target = useRef<{ entry: Entry; root: Workspace } | null>(null);
+  const [movedSelection, setMovedSelection] = useState<string | null>(null);
   const [treeMenuRoot, setTreeMenuRoot] = useState<Workspace | null>(null);
   const [tabs, setTabs] = useState<Tab[]>([]),
     [active, setActive] = useState(""),
@@ -436,6 +438,7 @@ export function App() {
     { record = true, focus = true }: { record?: boolean; focus?: boolean } = {},
   ) {
     if (entry.kind !== "dir") return;
+    setMovedSelection(null);
     returnToEditor();
     const visit = { entry, workspace: root };
     if (record) history.record(visit);
@@ -464,6 +467,7 @@ export function App() {
       reveal = false,
     }: { record?: boolean; reveal?: boolean } = {},
   ) {
+    setMovedSelection(null);
     returnToEditor();
     if (sideUid === tab.uid) setSideUid("");
     setSideFocused(false);
@@ -954,37 +958,30 @@ export function App() {
         : t("Copiado para colar em uma pasta do workspace."),
     );
   }
+  function patchMovedEntry(item: Entry, root: Workspace | null) {
+    history.relocate(item, root);
+    setTabs((prev) =>
+      prev.map((tab) => {
+        if (!tabWithin(tab, item.id)) return tab;
+        if (tab.id === item.id)
+          return { ...tab, name: item.name, ancestors: item.ancestors, workspace: root };
+        const previous = tab.ancestors || [],
+          pos = previous.findIndex((x) => x.id === item.id);
+        return {
+          ...tab,
+          workspace: root,
+          ancestors: [...(item.ancestors || []), asDirectory(item), ...previous.slice(pos + 1)],
+        };
+      }),
+    );
+  }
+
   async function clipboardPaste(parent = selectedParent()) {
     if (!parent || !clipboardEntry) return;
     const root = target.current?.root || workspace;
     const pasted = await result(bridge().paste_entries(parent.id));
     if (clipboardEntry.cut) {
-      for (const item of pasted) {
-        history.relocate(item, root || null);
-        setTabs((prev) =>
-          prev.map((tab) => {
-            if (!tabWithin(tab, item.id)) return tab;
-            if (tab.id === item.id)
-              return {
-                ...tab,
-                name: item.name,
-                ancestors: item.ancestors,
-                workspace: root || null,
-              };
-            const previous = tab.ancestors || [],
-              pos = previous.findIndex((x) => x.id === item.id);
-            return {
-              ...tab,
-              workspace: root || null,
-              ancestors: [
-                ...(item.ancestors || []),
-                asDirectory(item),
-                ...previous.slice(pos + 1),
-              ],
-            };
-          }),
-        );
-      }
+      for (const item of pasted) patchMovedEntry(item, root || null);
       setFolderLocation(null);
       setClipboardEntry(null);
     }
@@ -992,6 +989,54 @@ export function App() {
     advanceTree((x) => x + 1);
     notify(t("Conteúdo colado."));
   }
+
+  function expandDropDestination(folder: Entry, root: Workspace) {
+    setExpanded((previous) => {
+      const chain = [...(folder.ancestors || []).map((dir) => dir.id), folder.id];
+      return chain.every((id) => previous.has(id)) ? previous : new Set([...previous, ...chain]);
+    });
+    setCollapsedRoots((previous) => {
+      if (!previous.has(root.id)) return previous;
+      const next = new Set(previous);
+      next.delete(root.id);
+      return next;
+    });
+  }
+
+  function canMoveFromExplorer(entry: Entry) {
+    if (inMutation.current || docs.current.some((tab) => tabWithin(tab, entry.id) && tab.text !== tab.saved)) {
+      notify(t("Salve ou feche as alterações neste item antes de continuar."));
+      return false;
+    }
+    return true;
+  }
+
+  async function moveFromExplorer(entry: Entry, folder: Entry, root: Workspace) {
+    if (!canMoveFromExplorer(entry)) return;
+    inMutation.current = true;
+    try {
+      const relocated = await result(bridge().move_entry(entry.id, folder.id));
+      patchMovedEntry(relocated, root);
+      expandDropDestination(folder, root);
+      target.current = { entry: relocated, root };
+      setMovedSelection(relocated.id);
+      setTreeFocus({ id: relocated.id, nonce: ++focusSequence.current });
+      advanceTree((current) => current + 1);
+      notify(t("Movido para {folder}: {name}", { folder: folder.name, name: relocated.name }));
+    } catch (error) {
+      message(error);
+    } finally {
+      inMutation.current = false;
+    }
+  }
+
+  const explorerDrop = useExplorerDrop({
+    enabled: ready && sidebar && panel === "explorer" && typeof window.pywebview?.api?.move_entry === "function",
+    canStart: canMoveFromExplorer,
+    expand: expandDropDestination,
+    move: moveFromExplorer,
+  });
+
   async function showGallery(folder: Entry, root: Workspace | null) {
     const png: Entry[] = [];
     let offset: number | null = 0;
@@ -2218,7 +2263,8 @@ export function App() {
           </button>
         </nav>
         {sidebar && (
-          <aside className="side primary-side" style={{ width: primaryActual }} aria-label={t("Barra lateral principal")}>
+          <aside className="side primary-side" style={{ width: primaryActual }} aria-label={t("Barra lateral principal")}
+            onDragOverCapture={explorerDrop.preventExternalFiles} onDropCapture={explorerDrop.preventExternalFiles}>
             <div className="side-title">
               {panel === "explorer" ? t("EXPLORADOR") : t("EXTENSÕES")}
               {panel === "explorer" ? (
@@ -2308,8 +2354,10 @@ export function App() {
                               <button
                                 className="tree-item"
                                 aria-expanded={open}
+                                {...explorerDrop.destinationProps(folder, root)}
                                 title={t("{name} · Pasta do workspace", {name:root.name})}
                                 onFocus={() => {
+                                  setMovedSelection(null);
                                   target.current = { entry: folder, root };
                                 }}
                                 onContextMenu={(e) =>
@@ -2357,7 +2405,10 @@ export function App() {
                                 >
                                   <Branch
                                     folder={root}
+                                    root={root}
+                                    drag={explorerDrop}
                                     active={
+                                      movedSelection ||
                                       folderLocation?.entry.id ||
                                       current?.id ||
                                       null
@@ -2368,6 +2419,7 @@ export function App() {
                                       )
                                     }
                                     select={(entry) => {
+                                      setMovedSelection((selectedId) => selectedId === entry.id ? selectedId : null);
                                       target.current = { entry, root };
                                     }}
                                     visit={(dir) =>

@@ -9,9 +9,12 @@ import {
   type Directory,
 } from "../bridge";
 import { FileGlyph, fileStyle } from "./FileIcon";
+import type { ExplorerDrop } from "./explorer-drop";
 
 type TreeProps = {
   folder: Folder;
+  root: Folder;
+  drag?: ExplorerDrop;
   active: string | null;
   select?: (entry: Entry) => void;
   open: (e: Entry) => void;
@@ -26,6 +29,8 @@ type TreeProps = {
 
 export function Branch({
   folder,
+  root,
+  drag,
   active,
   open,
   select,
@@ -101,6 +106,8 @@ export function Branch({
               title={x.name + " · " + tr(fileStyle(x.name, x.kind).type)}
               aria-description={tr(fileStyle(x.name, x.kind).type)}
               disabled={x.kind === "link"}
+              {...drag?.sourceProps(x, root)}
+              {...drag?.destinationProps(x, root)}
               aria-expanded={isDir ? openBranch : undefined}
               onContextMenu={(e) => {
                 if (x.kind !== "link") context(x, e);
@@ -129,6 +136,8 @@ export function Branch({
             {openBranch && (
               <Branch
                 folder={x}
+                root={root}
+                drag={drag}
                 active={active}
                 open={open}
                 select={select}

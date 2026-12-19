@@ -1,3 +1,9 @@
+/* A drop target is distinct from the currently open editor/tree selection. */
+.workspace-roots .tree-item[data-explorer-drop-target="move"] {
+  background: var(--menu-focus, var(--hover));
+  color: var(--menu-focus-text, var(--text));
+  box-shadow: inset 0 0 0 1px var(--theme-focus, var(--accent-bold));
+}
 .explorer-tools {
   display: flex;
   gap: 2px;

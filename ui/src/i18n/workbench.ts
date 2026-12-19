@@ -1,4 +1,5 @@
 export const workbenchLabels: Record<string, readonly [string, string, string, string]> = {
+  "Movido para {folder}: {name}": ["Moved to {folder}: {name}", "Déplacé vers {folder} : {name}", "Spostato in {folder}: {name}", "Перемещено в папку «{folder}»: {name}"],
   "PROJETOS E ARQUIVOS": ["PROJECTS AND FILES","PROJETS ET FICHIERS","PROGETTI E FILE","ПРОЕКТЫ И ФАЙЛЫ"],
   "Espaço de trabalho": ["Workspace","Espace de travail","Area di lavoro","Рабочая область"],
   "Abra um projeto para começar a editar.": ["Open a project to start editing.","Ouvrez un projet pour commencer à le modifier.","Apri un progetto per iniziare a modificarlo.","Откройте проект, чтобы начать редактирование."],
