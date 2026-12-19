@@ -1402,7 +1402,7 @@ export function App() {
     return [
       ...(file?[
         action(opening,"Abrir",open),
-        action(opening,"Abrir ao lado",()=>openEntry(entry,root,false,false,"side")),
+        action(opening,"Abrir ao lado",()=>openEntry(entry,root,false,false,otherEditorSeat(groups.focus))),
         ...(/\.png$/i.test(entry.name)?[action(opening,"Prévia PNG",open)]:[]),
         action(opening,"Abrir com…",()=>result(bridge().open_with(entry.id))),
       ]:dir?[action(opening,"Prévia de imagens…",()=>showGallery(entry,root))]:[]),
@@ -2072,16 +2072,13 @@ export function App() {
             const api = bridge();
             await result(api.new_editor_window ? api.new_editor_window() : api.new_window!());
           });
-        else if (k === "tab" && orderedTabs.length > 1)
-          action = () => {
-            const i = orderedTabs.findIndex((t) => t.uid === selected.current);
-            activateTab(
-              orderedTabs[
-                (i + (e.shiftKey ? -1 : 1) + orderedTabs.length) %
-                  orderedTabs.length
-              ],
-            );
+        else if (k === "tab") {
+          const group=listedIn(groups.focus);
+          if(group.length>1) action=()=>{
+            const index=group.findIndex(tab=>tab.uid===selected.current);
+            activateTab(group[(index+(e.shiftKey?-1:1)+group.length)%group.length]);
           };
+        }
       }
       if (action) {
         e.preventDefault();
@@ -2119,7 +2116,7 @@ export function App() {
   }
   function renderEditorGroup(seat:EditorSeat) {
     const side=seat==="side", doc=side ? sideDoc : current;
-    const folder=!side && !sideFocused ? folderLocation : null;
+    const folder=groups.focus===seat ? folderLocation : null;
     const mode=doc?.hexView ? "hex" : doc?.readonlyMode;
     const canPreview=!!doc && isMd(doc.name) && !mode;
     const showing=canPreview && !previewHidden.has(doc.uid);
