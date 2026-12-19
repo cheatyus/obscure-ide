@@ -83,6 +83,11 @@ export function useToolWorkspace(layout: ToolLayout, commit: (value:ToolLayout)=
     if(current?.started) suppressed.current=true;
     if(current?.node.hasPointerCapture(current.id)) current.node.releasePointerCapture(current.id);
   }
+  useLayoutEffect(()=>{
+    // A shortcut may hide the source region while a pointer is captured.
+    // The old button cannot dispatch lostcapture once it is unmounted.
+    if(gesture.current && !gesture.current.node.isConnected)end();
+  });
   useEffect(() => {
     const escape=(event:globalThis.KeyboardEvent)=>{
       if(event.key==="Escape"&&gesture.current){
