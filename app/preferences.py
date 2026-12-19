@@ -9,6 +9,7 @@ import os
 import re
 import tempfile
 
+from editor_layout import clean_editor_layout
 from host_locale import LocalizedValueError
 from tool_layout import clean_tool_layout, default_tool_layout
 
@@ -30,7 +31,7 @@ DEFAULT_LAYOUT = dict(primarySide="left", panelPosition="bottom", activityPositi
                       panelWidth=360, panelHeight=195)
 DEFAULT_SETTINGS = dict(locale="pt-BR", density="compact", fontSize=13, uiZoom=100, autoSave=False,
                         primarySidebar=True, secondarySidebar=False, panel=False, theme="builtin",
-                        terminalDefaultProfile="cmd", minimap=True, layout=DEFAULT_LAYOUT,
+                        terminalDefaultProfile="cmd", minimap=True, layout=DEFAULT_LAYOUT, editorLayout=None,
                         toolLayout=default_tool_layout(),
                         explorerSections=list(EXPLORER_SECTIONS), explorerRoots={})
 DEFAULT_BINDINGS = dict(newFile="Ctrl+N", openFile="Ctrl+O", openFolder="Ctrl+Shift+O",
@@ -106,6 +107,11 @@ def validate(data, *, recover_locale=False, recover_layout=False):
                 v, valid = _layout(v, recover_layout), True
             elif k == "toolLayout":
                 v, valid = clean_tool_layout(v), True
+            elif k == "editorLayout":
+                try:
+                    v, valid = clean_editor_layout(v), True
+                except ValueError:
+                    v, valid = None, recover_layout
             elif k == "explorerSections":
                 valid = (isinstance(v, list) and len(v) <= len(EXPLORER_SECTIONS)
                          and all(x in EXPLORER_SECTIONS for x in v) and len(set(v)) == len(v))
