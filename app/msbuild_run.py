@@ -8,8 +8,10 @@ import re
 import subprocess
 import threading
 import time
+from typing import Literal
 import xml.etree.ElementTree as ET
 
+from host_locale import LocalizedValueError
 from preview import open_regular_readonly
 from workspace import linklike
 
@@ -187,16 +189,23 @@ def _managed_input(project):
         return False
 
 
-def msbuild_command(project: Path, *, dotnet: Path | None = None) -> tuple[str, ...] | None:
+def msbuild_command(project: Path, *, dotnet: Path | None = None,
+                    configuration: Literal["Debug", "Release"] | None = None) -> tuple[str, ...] | None:
     """Return a build-only argv. Caller supplies only an already validated installed SDK host.
 
     The Build target can run project-defined tasks; the caller must confirm before spawning.
     Building a solution never guesses an executable to run. Dependencies must be restored
     separately. Workload/version-specific availability is reported by MSBuild in the terminal.
+    Omit configuration to leave the project's existing defaults in effect.
     """
+    if configuration is not None and (
+            type(configuration) is not str or configuration not in ("Debug", "Release")):
+        raise LocalizedValueError("Valor inválido para {key}.", key="Configuration")
     if not _plain(project) or project.suffix.casefold() not in MSBUILD_SUFFIXES:
         return None
     args = (str(project), "-target:Build", "-nologo", "-noAutoResponse", "-nodeReuse:false")
+    if configuration is not None:
+        args += ("-property:Configuration=" + configuration,)
     engine = find_visual_studio_msbuild()
     if engine:
         return (str(engine), *args)

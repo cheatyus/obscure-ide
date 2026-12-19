@@ -33,6 +33,34 @@ class MSBuildTests(unittest.TestCase):
                 self.assertFalse(any("restore" in arg.lower() for arg in argv))
             self.assertIsNone(runner.msbuild_command(self.file("Client.exe")))
 
+    def test_explicit_configuration_selects_only_a_build_for_each_host(self):
+        project = self.file("Subdirectory/Projeto Espaço.csproj", '<Project Sdk="Microsoft.NET.Sdk"/>')
+        for engine, prefix in ((self.native, (str(self.native),)), (None, (str(self.dotnet), "msbuild"))):
+            with patch.object(runner, "find_visual_studio_msbuild", return_value=engine):
+                for config in (None, "Debug", "Release"):
+                    with self.subTest(engine=engine, configuration=config):
+                        expected = prefix + (str(project), "-target:Build", "-nologo",
+                                             "-noAutoResponse", "-nodeReuse:false")
+                        if config is not None:
+                            expected += ("-property:Configuration=" + config,)
+                        self.assertEqual(runner.msbuild_command(project, dotnet=self.dotnet,
+                                                                configuration=config), expected)
+
+    def test_configuration_rejects_unknown_values_before_discovery(self):
+        project = self.file("Project.sln")
+        with patch.object(runner, "find_visual_studio_msbuild", side_effect=AssertionError("unexpected probe")):
+            for config in ("Custom", "debug", "", "Release;AppendRuntimeIdentifierToOutputPath=false",
+                           "Release -restore", "-target:Run", "Release\n-target:Restore", 0, ["Release"]):
+                with self.subTest(config=config), self.assertRaises(ValueError):
+                    runner.msbuild_command(project, configuration=config)
+
+    def test_release_keeps_sdk_and_project_applicability(self):
+        with patch.object(runner, "find_visual_studio_msbuild", return_value=None):
+            manifest = self.file("Native.vcxproj", '<Project Sdk="Microsoft.NET.Sdk"/>')
+            self.assertIsNone(runner.msbuild_command(manifest, dotnet=self.dotnet, configuration="Release"))
+            valid = self.file("Program.csproj", '<Project Sdk="Microsoft.NET.Sdk"/>')
+            self.assertIsNone(runner.msbuild_command(valid, configuration="Release"))
+
     def test_dotnet_requires_sdk_managed_project(self):
         with patch.object(runner, "find_visual_studio_msbuild", return_value=None):
             for suffix in runner.MANAGED:
