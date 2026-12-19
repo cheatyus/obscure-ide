@@ -17,9 +17,19 @@ DEFAULT_PROFILE = "Padrão"
 UI_LOCALES = ("pt-BR", "en", "ru", "it", "fr")
 EXPLORER_SECTIONS = ("editors", "folders", "outline", "timeline", "npm", "chat")
 EXPLORER_DIGEST = re.compile(r"[0-9a-f]{24}")
+LAYOUT_OPTIONS = {
+    "primarySide": ("left", "right"),
+    "panelPosition": ("bottom", "top", "left", "right"),
+    "activityPosition": ("side", "top", "bottom", "hidden"),
+}
+LAYOUT_LIMITS = {"primaryWidth": (140, 720), "secondaryWidth": (120, 640),
+                 "panelWidth": (180, 760), "panelHeight": (106, 480)}
+DEFAULT_LAYOUT = dict(primarySide="left", panelPosition="bottom", activityPosition="side",
+                      statusBarVisible=True, primaryWidth=260, secondaryWidth=220,
+                      panelWidth=360, panelHeight=195)
 DEFAULT_SETTINGS = dict(locale="pt-BR", density="compact", fontSize=13, uiZoom=100, autoSave=False,
                         primarySidebar=True, secondarySidebar=False, panel=False, theme="builtin",
-                        terminalDefaultProfile="cmd", minimap=True,
+                        terminalDefaultProfile="cmd", minimap=True, layout=DEFAULT_LAYOUT,
                         explorerSections=list(EXPLORER_SECTIONS), explorerRoots={})
 DEFAULT_BINDINGS = dict(newFile="Ctrl+N", openFile="Ctrl+O", openFolder="Ctrl+Shift+O",
                         save="Ctrl+S", saveAs="Ctrl+Shift+S", closeEditor="Ctrl+W",
@@ -37,7 +47,31 @@ def valid_name(name):
             and name.casefold() not in DENIED_NAMES and all(c.isprintable() for c in name))
 
 
-def validate(data, *, recover_locale=False):
+def _layout(value, recover):
+    if not isinstance(value, dict):
+        if recover:
+            return DEFAULT_LAYOUT.copy()
+        raise LocalizedValueError("Valor inválido para {key}.", key="layout")
+    clean = DEFAULT_LAYOUT.copy()
+    for key in clean.keys() & value.keys():
+        raw = value[key]
+        if key in LAYOUT_OPTIONS:
+            valid = isinstance(raw, str) and raw in LAYOUT_OPTIONS[key]
+        elif key in LAYOUT_LIMITS:
+            low, high = LAYOUT_LIMITS[key]
+            valid = type(raw) is int and low <= raw <= high
+            if recover and type(raw) is int:
+                raw, valid = max(low, min(high, raw)), True
+        else:
+            valid = type(raw) is bool
+        if valid:
+            clean[key] = raw
+        elif not recover:
+            raise LocalizedValueError("Valor inválido para {key}.", key=f"layout.{key}")
+    return clean
+
+
+def validate(data, *, recover_locale=False, recover_layout=False):
     if not isinstance(data, dict) or data.get("version") != 1:
         raise ValueError("Formato de preferências inválido.")
     profiles, name = data.get("profiles"), data.get("activeProfile")
@@ -66,6 +100,8 @@ def validate(data, *, recover_locale=False):
                 valid = type(v) is int and low <= v <= high
             elif k == "terminalDefaultProfile":
                 valid = v in ("cmd", "powershell", "python", "node")
+            elif k == "layout":
+                v, valid = _layout(v, recover_layout), True
             elif k == "explorerSections":
                 valid = (isinstance(v, list) and len(v) <= len(EXPLORER_SECTIONS)
                          and all(x in EXPLORER_SECTIONS for x in v) and len(set(v)) == len(v))
@@ -132,7 +168,7 @@ class Preferences:
             return defaults()
         if len(raw) > CAP:
             raise ValueError("Preferências acima do limite.")
-        return validate(json.loads(raw), recover_locale=True)
+        return validate(json.loads(raw), recover_locale=True, recover_layout=True)
 
     def load(self):
         state = self._read()

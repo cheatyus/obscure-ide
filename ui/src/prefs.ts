@@ -2,6 +2,7 @@ import {useCallback, useEffect, useRef, useState} from "react";
 import {isLocale, translate, type Locale, type TranslationArgs} from "./i18n";
 import {watchDesktopApi} from "./desktop-ready";
 import {cleanExplorerRoots, cleanExplorerSections, explorerSections, type ExplorerRootOrders, type ExplorerSectionId} from "./explorer-layout";
+import {cleanWorkbenchLayout, defaultWorkbenchLayout, type WorkbenchLayout} from "./workbench-layout";
 
 export const commands = {
   newFile: ["Novo arquivo de texto", "Ctrl+N"], openFile: ["Abrir arquivo", "Ctrl+O"],
@@ -27,9 +28,10 @@ export type Settings = {
   locale:Locale;
   density:"compact"|"comfortable"; fontSize:number; uiZoom:number; autoSave:boolean;
   primarySidebar:boolean; secondarySidebar:boolean; panel:boolean; theme:string; terminalDefaultProfile:TerminalProfileId; minimap:boolean;
+  layout:WorkbenchLayout;
   explorerSections:ExplorerSectionId[]; explorerRoots:ExplorerRootOrders;
 };
-export const defaults:Settings={locale:"pt-BR",density:"compact",fontSize:13,uiZoom:100,autoSave:false,primarySidebar:true,secondarySidebar:false,panel:false,theme:"builtin",terminalDefaultProfile:"cmd",minimap:true,explorerSections:[...explorerSections],explorerRoots:{}};
+export const defaults:Settings={locale:"pt-BR",density:"compact",fontSize:13,uiZoom:100,autoSave:false,primarySidebar:true,secondarySidebar:false,panel:false,theme:"builtin",terminalDefaultProfile:"cmd",minimap:true,layout:{...defaultWorkbenchLayout},explorerSections:[...explorerSections],explorerRoots:{}};
 const baseName="Padrão", localKey="obscure.preferences.v1";
 type Profile={settings:Settings;bindings:Bindings};
 type Store={version:1;activeProfile:string;profiles:Record<string,Profile>};
@@ -42,6 +44,7 @@ const cleanSettings=(data:unknown):Settings=>{
   return {locale:isLocale(s.locale)?s.locale:"pt-BR",density:s.density==="comfortable"?"comfortable":"compact",
     fontSize:clamp(s.fontSize,defaults.fontSize,10,24),uiZoom:clamp(s.uiZoom,100,80,150),
     autoSave:s.autoSave===true,primarySidebar:s.primarySidebar!==false,secondarySidebar:s.secondarySidebar===true,panel:s.panel===true,
+    layout:cleanWorkbenchLayout(s.layout),
     minimap:s.minimap!==false,terminalDefaultProfile:isTerminalProfile(s.terminalDefaultProfile)?s.terminalDefaultProfile:defaults.terminalDefaultProfile,
     explorerSections:cleanExplorerSections(s.explorerSections),explorerRoots:cleanExplorerRoots(s.explorerRoots),
     theme:typeof s.theme==="string"&&s.theme.length>0&&s.theme.length<=200?s.theme:"builtin"};
@@ -164,6 +167,9 @@ export function usePreferences(){
   },[]);
   const modifyProfile=(fn:(p:Profile)=>Profile)=>commit(s=>({...s,profiles:{...s.profiles,[s.activeProfile]:fn(s.profiles[s.activeProfile])}}));
   const update=(patch:Partial<Settings>)=>modifyProfile(p=>({...p,settings:cleanSettings({...p.settings,...patch})}));
+  const setLayout=(patch:Partial<WorkbenchLayout>)=>modifyProfile(p=>({...p,settings:{
+    ...p.settings,layout:cleanWorkbenchLayout({...p.settings.layout,...patch}),
+  }}));
   const setBinding=(cmd:CommandId,combo:string)=>modifyProfile(p=>{
     if(!safeCombo(combo))throw Error(message("Use Ctrl ou Ctrl+Shift com uma letra, número ou tecla F. Atalhos de edição são reservados."));
     const collision=Object.entries(p.bindings).find(([id,key])=>id!==cmd&&key===combo);
@@ -189,6 +195,6 @@ export function usePreferences(){
     return ()=>{delete document.documentElement.dataset.obscurePreferences;};
   },[ready,settings]);
   const resetBindings=()=>modifyProfile(p=>({...p,bindings:{...defaultBindings}}));
-  return {ready,error,settings,update,bindings,setBinding,resetBindings,profiles:Object.keys(store.profiles),activeProfile:store.activeProfile,selectProfile,createProfile,deleteProfile};
+  return {ready,error,settings,update,setLayout,bindings,setBinding,resetBindings,profiles:Object.keys(store.profiles),activeProfile:store.activeProfile,selectProfile,createProfile,deleteProfile};
 }
 export type Prefs=ReturnType<typeof usePreferences>;
