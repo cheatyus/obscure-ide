@@ -3,7 +3,7 @@ import { EditorFileTab } from "./EditorFileTab";
 import type { Tab } from "../bridge";
 import type { EditorTabDrag } from "./useEditorTabPointerDrag";
 
-export function EditorGroupTabStrip({tabs, active, label, activate, close, trailing, tools, drag}: {
+export function EditorGroupTabStrip({tabs, active, label, activate, close, trailing, tools, drag, insertion}: {
   tabs: readonly Tab[];
   active: string;
   label: string;
@@ -12,6 +12,7 @@ export function EditorGroupTabStrip({tabs, active, label, activate, close, trail
   trailing?: ReactNode;
   tools: ReactNode;
   drag?: EditorTabDrag;
+  insertion?:{uid:string;side:"before"|"after"};
 }) {
   const scroller=useRef<HTMLDivElement>(null);
   const membership=tabs.map(tab=>tab.uid).join("|");
@@ -34,7 +35,8 @@ export function EditorGroupTabStrip({tabs, active, label, activate, close, trail
   return <div className="tab-strip">
     <div className="tabs" ref={scroller} role="tablist" aria-label={label}>
       {tabs.map(tab=><EditorFileTab key={tab.uid} id={tab.uid} name={tab.name} selected={tab.uid===active}
-        dirty={tab.text!==tab.saved} activate={activate} close={close} drag={drag} />)}
+        dirty={tab.text!==tab.saved} activate={activate} close={close} drag={drag}
+        insert={insertion?.uid===tab.uid ? insertion.side : undefined}/>)}
       {trailing}
     </div>
     <div className="editor-group-tools">{tools}</div>

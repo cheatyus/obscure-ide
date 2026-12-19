@@ -36,12 +36,12 @@
 .editor-group button[data-group-tab-draggable] { user-select:none; }
 
 @container editor-group (max-width:288px) {
-  .editor-group .tab-strip { flex-direction:column; height:auto; flex-basis:auto; min-height:0; }
+  :root .editor-group .tab-strip { flex-direction:column; height:auto; flex-basis:auto; min-height:0; }
   .editor-group .tab-strip .tabs { flex:0 0 var(--tab-strip-size, 31px); }
   .editor-group .editor-group-tools { justify-content:flex-end; height:23px; border-top:1px solid var(--line); }
 }
 
-.editor-group[data-group-drop]::after {
+.editor-group[data-group-drop]:not([data-group-drop-zone="insert"])::after {
   content:""; position:absolute; inset:0; z-index:60; pointer-events:none;
   border:2px solid var(--theme-focus,var(--accent)); background:color-mix(in srgb,var(--accent) 14%,transparent);
 }

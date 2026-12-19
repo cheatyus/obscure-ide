@@ -435,8 +435,15 @@ export function App() {
       changeGrid(state=>{
         const owner=groupContainingTab(state,uid);
         if(!owner || state.groups[owner].tabs[0]===uid)return state;
+        const members=state.groups[owner].tabs, at=members.indexOf(uid);
+        const slot=members.findIndex((id,index)=>{
+          if(index>=at)return false;
+          const doc=docs.current.find(row=>row.uid===id);
+          return doc?.text===doc?.saved;
+        });
+        if(slot<0)return state;
         const selected=state.groups[owner].selected;
-        return focusGroup(selectGroupTab(moveTab(state,uid,owner,0),owner,selected),state.focus);
+        return focusGroup(selectGroupTab(moveTab(state,uid,owner,slot),owner,selected),state.focus);
       });
     }
     setTabs(rows=>rows.map(doc=>doc.uid===uid ? {...doc,text} : doc));
@@ -1674,7 +1681,7 @@ export function App() {
     const tab=docs.current.find(item=>item.uid===uid);
     if(tab) activateTab(tab,{record:false,seat:destination});
   }
-  function applyEditorDrop(source:EditorDragSource,{target,zone}:EditorDrop) {
+  function applyEditorDrop(source:EditorDragSource,{target,zone,insert}:EditorDrop) {
     returnToEditor();
     const splitId="s-"+rid(), groupId="g-"+rid();
     changeGrid(state=>{
@@ -1682,7 +1689,7 @@ export function App() {
       if(source.kind==="group") return zone==="center" ? joinGroups(state,source.id,target) :
         moveGroup(state,source.id,target,zone,splitId);
       if(!groupContainingTab(state,source.id))return state;
-      if(zone==="center")return moveTab(state,source.id,target);
+      if(zone==="center")return moveTab(state,source.id,target,insert?.index);
       const split=splitGroup(state,target,zone,groupId,splitId);
       return split.groups[groupId] ? moveTab(split,source.id,groupId) : state;
     },true);
@@ -2097,6 +2104,7 @@ export function App() {
         e.altKey &&
         !e.ctrlKey &&
         !e.metaKey &&
+        !e.shiftKey &&
         (e.key === "ArrowLeft" || e.key === "ArrowRight")
       ) {
         e.preventDefault();
@@ -2233,13 +2241,15 @@ export function App() {
       aria-label={side && groupIds.length>2 ? t("Grupo de editores {number}", {number:index+1}) : t(side ? "Editor lateral" : "Grupo principal de editores")}
       data-editor-group={seat} data-active-group={groups.focus===seat || undefined}
       data-group-drop={drop?.target===seat || undefined}
-      data-group-drop-zone={drop?.target===seat ? drop.zone : undefined}
+      data-group-drop-zone={drop?.target===seat ? (drop.insert ? "insert" : drop.zone) : undefined}
       onFocusCapture={()=>changeGrid(state=>focusGroup(state,seat))}>
       {(tabs.length>0 || groupIds.length>1 || terminalInEditor) &&
         <EditorGroupTabStrip tabs={listedIn(seat)} active={doc?.uid || ""}
           label={t(side ? "Abas do grupo lateral" : terminalInEditor ? "Editores abertos" : "Arquivos abertos")}
           activate={activateFileTab} close={closeFileTab} trailing={side ? undefined : terminalTab()}
-          tools={groupTools} drag={dragTab}/>}
+          tools={groupTools} drag={dragTab}
+          insertion={drop?.target===seat && drop.insert?.markerUid && !drop.insert.unchanged
+            ? {uid:drop.insert.markerUid,side:drop.insert.after?"after":"before"} : undefined}/>}
       {(doc || folder) && <div className="crumb">
         <Breadcrumb trail={trail} reveal={entry=>revealFolder(entry,folder?.workspace || doc?.workspace || null)}/>
         {doc && !doc.id && !folder && <strong>{doc.name}</strong>}

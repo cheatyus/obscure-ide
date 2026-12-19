@@ -1,0 +1,22 @@
+/* The active underline and dirty dot keep their own tab styles. */
+.tabs > [data-editor-tab][data-tab-insert] {
+  position: relative;
+}
+.tabs > [data-editor-tab][data-tab-insert]::after {
+  content: "";
+  position: absolute;
+  z-index: 4;
+  inset-block: 3px;
+  inline-size: 2px;
+  border-radius: 1px;
+  background: var(--theme-focus, var(--accent, Highlight));
+  pointer-events: none;
+}
+.tabs > [data-tab-insert="before"]::after { inset-inline-start: 1px; }
+.tabs > [data-tab-insert="after"]::after { inset-inline-end: 1px; }
+@media (forced-colors: active) {
+  .tabs > [data-editor-tab][data-tab-insert]::after {
+    background: Highlight;
+    forced-color-adjust: none;
+  }
+}
