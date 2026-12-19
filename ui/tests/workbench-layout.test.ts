@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import {test} from "node:test";
 import {
-  cleanWorkbenchLayout, defaultWorkbenchLayout, layoutPreset, resetWorkbenchLayout,
+  choosePanelAlignment, cleanWorkbenchLayout, defaultWorkbenchLayout, layoutPreset, panelFootprint, resetWorkbenchLayout,
 } from "../src/workbench-layout.ts";
 
 test("old or invalid profile data normalizes only supported layout fields", () => {
@@ -30,4 +30,19 @@ test("presets keep preferred sizes; explicit reset also restores default sizes",
   assert.deepEqual(resetWorkbenchLayout(),{
     primarySidebar:true,secondarySidebar:false,panel:false,layout:defaultWorkbenchLayout,
   });
+});
+
+test("Code OSS alignment spans only the selected physical side for horizontal docks", () => {
+  for (const position of ["top","bottom"] as const) {
+    assert.deepEqual(panelFootprint(position,"center"),{left:false,right:false});
+    assert.deepEqual(panelFootprint(position,"justify"),{left:true,right:true});
+    assert.deepEqual(panelFootprint(position,"left"),{left:true,right:false});
+    assert.deepEqual(panelFootprint(position,"right"),{left:false,right:true});
+  }
+  assert.deepEqual(panelFootprint("left","justify"),{left:false,right:false});
+  assert.deepEqual(panelFootprint("right","justify"),{left:false,right:false});
+  assert.deepEqual(choosePanelAlignment({...defaultWorkbenchLayout,panelPosition:"right"},"center"),
+    {panelPosition:"bottom",panelAlignment:"center"});
+  assert.deepEqual(choosePanelAlignment({...defaultWorkbenchLayout,panelPosition:"top"},"justify"),
+    {panelPosition:"top",panelAlignment:"justify"});
 });

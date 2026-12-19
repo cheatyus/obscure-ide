@@ -44,7 +44,7 @@ class LayoutPreferencesTests(unittest.TestCase):
             dev = Preferences(root, "Dev")
             local = dev.load()
             layout = local["profiles"]["Dev"]["settings"]["layout"]
-            layout.update(primarySide="right", panelPosition="top", activityPosition="top",
+            layout.update(primarySide="right", panelPosition="top", panelAlignment="justify", activityPosition="top",
                           statusBarVisible=False, primaryWidth=312, panelWidth=464, panelHeight=290)
             saved = dev.save(local)
             self.assertEqual(saved["revision"], state["revision"] + 1)
@@ -75,7 +75,7 @@ class LayoutPreferencesTests(unittest.TestCase):
                              (17, "dracula", True))
             before = path.read_bytes()
             for bad in ([], {"panelPosition": "outside"}, {"panelHeight": False},
-                        {"statusBarVisible": "off"}, {"primaryWidth": 721}, {"panelWidth": 180.5}):
+                        {"statusBarVisible": "off"}, {"panelAlignment": "arbitrary"}, {"primaryWidth": 721}, {"panelWidth": 180.5}):
                 with self.subTest(bad=bad):
                     recovered["layout"] = bad
                     with self.assertRaises(ValueError):
