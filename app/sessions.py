@@ -106,6 +106,16 @@ def _child_environment():
     return env
 
 
+def _interactive_environment(env):
+    # VT is rendered only for explicit, manual ConPTY sessions. Plain fallback,
+    # language debug actions, and task/compile output keep their old defaults.
+    result = dict(env)
+    for key in ("NO_COLOR", "FORCE_COLOR", "NODE_NO_READLINE"):
+        result.pop(key, None)
+    result.update(TERM="xterm-256color", COLORTERM="truecolor")
+    return result
+
+
 def _oem_encoding():
     import ctypes
     return f"cp{ctypes.windll.kernel32.GetOEMCP()}"
@@ -368,6 +378,7 @@ class _Session:
         self.profile, self.label, self.cwd, self.kind = profile, label, cwd, kind
         self.encoding = encoding
         self.conpty = conpty
+        self.interactive = bool(conpty and kind == "terminal" and profile in _PROFILES)
         self.lock = threading.Lock()
         self.chunks = deque(maxlen=MAX_CHUNKS)
         self.seq = 0
@@ -392,7 +403,7 @@ class _Session:
     def describe(self):
         return {"id": self.id, "profile": self.profile, "label": self.label,
                 "kind": self.kind, "folder": self.cwd.name or str(self.cwd),
-                "transport": "conpty" if self.conpty else "pipes"}
+                "transport": "conpty" if self.conpty else "pipes", "interactive": self.interactive}
 
     def _read(self, stream):
         pipe = getattr(self.process, stream)
@@ -432,12 +443,19 @@ class _Session:
                 text = self.process.read()
                 if text:
                     quiet = 0
-                    text = formatter.feed(text)
                     with self.lock:
                         for start in range(0, len(text), READ_SIZE):
+                            raw = text[start:start+READ_SIZE]
+                            plain = formatter.feed(raw)
+                            if not plain and not self.interactive:
+                                continue
                             self.seq += 1
-                            self.chunks.append({"seq": self.seq, "text": text[start:start+READ_SIZE],
-                                                "stream": "stdout"})
+                            row = {"seq": self.seq, "text": plain, "stream": "stdout"}
+                            # Keep search/log text compatible and don't store two
+                            # identical copies of an ordinary terminal chunk.
+                            if self.interactive and raw != plain:
+                                row["raw"] = raw
+                            self.chunks.append(row)
                 else:
                     if self.stop_event.is_set():
                         quiet += 1
@@ -505,6 +523,27 @@ class _Session:
         except Full:
             raise RuntimeError("O terminal ainda está processando entradas. Tente de novo.") from None
         return {"written": len(raw) + 1}
+
+    def terminal_write(self, data):
+        """Queue a raw UTF-8 event. Never append Return or replay prior input."""
+        if not self.interactive:
+            raise LocalizedValueError("Esta sessão não aceita entrada de pseudoterminal.")
+        if self.stop_event.is_set() or self.process.poll() is not None:
+            raise ValueError("A sessão não está aceitando comandos.")
+        message = "A entrada do terminal deve ter de 1 a 4096 bytes UTF-8, sem NUL."
+        if not isinstance(data, str) or not 0 < len(data) <= MAX_INPUT or "\0" in data:
+            raise LocalizedValueError(message)
+        try:
+            raw = data.encode("utf-8")
+        except UnicodeEncodeError:
+            raise LocalizedValueError(message) from None
+        if len(raw) > MAX_INPUT:
+            raise LocalizedValueError(message)
+        try:
+            self.pending.put_nowait(raw)
+        except Full:
+            raise RuntimeError("O terminal ainda está processando entradas. Tente de novo.") from None
+        return {"written": len(raw)}
 
     def poll(self, after):
         if type(after) is not int or not 0 <= after <= MAX_CURSOR:
@@ -816,7 +855,8 @@ class LocalSessions:
                         raise
             elif kind == "terminal":
                 tty_flags = ("-NoLogo", "-NoProfile") if profile == "powershell" else flags
-                proc = self._spawn_conpty([str(exe), *tty_flags], cwd, env)
+                pty_env = _interactive_environment(env) if profile in _PROFILES else env
+                proc = self._spawn_conpty([str(exe), *tty_flags], cwd, pty_env)
                 conpty = proc is not None
             if proc is None:
                 encoding = _encoding(profile, exe)
@@ -845,6 +885,9 @@ class LocalSessions:
 
     def input(self, key, text):
         return self._get(key).input(text)
+
+    def terminal_write(self, key, data):
+        return self._get(key).terminal_write(data)
 
     def poll(self, key, after=0):
         return self._get(key).poll(after)

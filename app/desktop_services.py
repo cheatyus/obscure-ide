@@ -485,6 +485,9 @@ class WorkbenchServices:
     def session_input(self, id, text):
         return self._reply(partial(self._sessions.input, id, text))
 
+    def session_terminal_write(self, id, data):
+        return self._reply(partial(self._sessions.terminal_write, id, data))
+
     def session_poll(self, id, after=0):
         def poll():
             result = self._sessions.poll(id, after)
