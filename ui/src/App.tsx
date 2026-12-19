@@ -15,6 +15,7 @@ import {
   Settings2,
   Code2,
   Columns2,
+  GripVertical,
   Rows2,
   ArrowLeftRight,
   PanelBottom,
@@ -84,9 +85,12 @@ import {
 } from "./navigation";
 import { FileGlyph } from "./components/FileIcon";
 import { EditorGroupTabStrip } from "./components/EditorGroupTabStrip";
-import { useEditorTabPointerDrag } from "./components/useEditorTabPointerDrag";
-import { emptyEditorGroups, focusEditorSeat, joinEditorGroups, keepGroupedTabs, otherEditorSeat,
-  selectGroupedTab, splitEditorGroups, type EditorSeat, type SplitAxis } from "./editor-groups";
+import { useEditorTabPointerDrag, type EditorDragSource, type EditorDrop } from "./components/useEditorTabPointerDrag";
+import { EditorGrid } from "./components/EditorGrid";
+import { addGroupTab, closeGroup as closeGridGroup, createEditorGrid, focusGroup, joinGroups,
+  groupContainingTab, layoutGeometry, listGroups, MAX_EDITOR_GROUPS, moveGroup, moveTab, removeGroupTab,
+  resizeSplit, restoreEditorGrid, selectGroupTab, splitGroup,
+  type DropEdge, type EditorGrid as EditorTree, type GroupId } from "./editor-layout-tree";
 import "./components/editor-groups.css";
 import { PreviewViewer } from "./components/PreviewViewer";
 import { MarkdownPreview as Preview } from "./components/MarkdownPreview";
@@ -244,11 +248,21 @@ export function App() {
     };
     return () => { delete window.obscureOpenTerminal; };
   }, []);
-  const [groups, setGroups] = useState(emptyEditorGroups);
-  const sideFocused = groups.focus === "side";
-  const {dropSeat,dragTab} = useEditorTabPointerDrag(groups.split,moveGroupTab);
-  const [sideCursor, setSideCursor] = useState<[number,number]>([1,1]);
-  const sideEditor = useRef<EditAPI>(null);
+  const [groups,setGroups] = useState(()=>createEditorGrid());
+  const gridNow = useRef(groups);
+  const gridProfile = useRef<string|null>(null);
+  function persistEditorGrid(grid=gridNow.current) {
+    if(!prefs.ready || gridProfile.current!==prefs.activeProfile)return;
+    const next=layoutGeometry(grid);
+    if(JSON.stringify(next.root)===JSON.stringify(prefs.settings.editorLayout?.root))return;
+    try {void prefs.update({editorLayout:next});} catch(error) {message(error);}
+  }
+  function changeGrid(update:(state:EditorTree)=>EditorTree,save=false) {
+    const before=gridNow.current, next=update(before);
+    if(next!==before) {gridNow.current=next;setGroups(next);}
+    if(save && next.root!==before.root)persistEditorGrid(next);
+  }
+  const codeEditors = useRef(new Map<string,EditAPI>());
   const [renderEpoch, bumpEditor] = useState(0);
   const [sectionSet, setSectionSet] = useState(new Set(defaultSections)),
     [collapsedSections, setCollapsedSections] = useState(
@@ -307,7 +321,7 @@ export function App() {
     [plugins, setPlugins] = useState<Plugin[]>([]),
     [ready, setReady] = useState(false),
     [notification, notify] = useState(""),
-    [cursor, setCursor] = useState([1, 1]),
+    [cursors, setCursors] = useState<Record<string,[number,number]>>({}),
     [confirm, setConfirm] = useState<string | null>(null),
     [saving, setSaving] = useState(false);
   const [snippetDialog, setSnippetDialog] = useState(false),
@@ -374,6 +388,7 @@ export function App() {
       },
     };
   }
+  const {drop,dragTab,dragGroup}=useEditorTabPointerDrag(!comparison && !terminalExpanded,applyEditorDrop);
   const panelDrag = usePanelDockDrop(panelOpen && !terminalInEditor && prefs.ready, (position) => {
     if (!prefs.ready) return;
     if (position !== layout.panelPosition)
@@ -384,23 +399,34 @@ export function App() {
   const focusSequence = useRef(0);
   const docs = useRef<Tab[]>([]);
   docs.current = tabs;
-  const current = tabs.find((d) => d.uid === groups.selected.main);
-  const sideDoc = tabs.find((d) => d.uid === groups.selected.side);
-  const focused = sideFocused ? sideDoc : current;
+  const groupIds = listGroups(groups.root);
+  const primarySeat = groups.groups.main ? "main" : groupIds[0];
+  const documents = new Map(tabs.map(tab=>[tab.uid,tab]));
+  const currentIn = (seat:GroupId) => documents.get(groups.groups[seat]?.selected || "");
+  const focused = currentIn(groups.focus);
+  const cursor = (focused && cursors[focused.uid]) || [1,1];
   const viewMode = focused?.hexView ? "hex" : focused?.readonlyMode;
-  const codeSeats = useRef<{main?:string;side?:string}>({});
-  codeSeats.current = { main: isEditable(current) ? current.uid : undefined,
-    side: isEditable(sideDoc) ? sideDoc.uid : undefined };
   const analyzed = useLocalDiagnostics(focused, ready);
   const orderedTabs = [
     ...tabs.filter((d) => d.text !== d.saved),
     ...tabs.filter((d) => d.text === d.saved),
   ];
-  const listedIn = (seat:EditorSeat) => {
-    const byId = new Map(tabs.map(tab=>[tab.uid,tab]));
-    const rows=groups.tabs[seat].map(uid=>byId.get(uid)).filter((tab):tab is Tab=>!!tab);
-    return [...rows.filter(tab=>tab.text!==tab.saved),...rows.filter(tab=>tab.text===tab.saved)];
+  const listedIn = (seat:GroupId) => {
+    const rows=(groups.groups[seat]?.tabs || []).map(uid=>documents.get(uid)).filter((tab):tab is Tab=>!!tab);
+    return rows;
   };
+  function editGroupDocument(uid:string,text:string) {
+    const tab=docs.current.find(item=>item.uid===uid);
+    if(tab && tab.text===tab.saved && text!==tab.saved){
+      changeGrid(state=>{
+        const owner=groupContainingTab(state,uid);
+        if(!owner || state.groups[owner].tabs[0]===uid)return state;
+        const selected=state.groups[owner].selected;
+        return focusGroup(selectGroupTab(moveTab(state,uid,owner,0),owner,selected),state.focus);
+      });
+    }
+    setTabs(rows=>rows.map(doc=>doc.uid===uid ? {...doc,text} : doc));
+  }
   function setMarkdownPreview(uid: string, show: boolean) {
     setPreviewHidden((prev) => {
       const next = new Set(prev);
@@ -408,19 +434,34 @@ export function App() {
       return next;
     });
   }
-  function setSideFocused(on: boolean) {
-    setGroups(state => focusEditorSeat(state,on ? "side" : "main"));
+  useEffect(()=>{
+    if(!prefs.ready || gridProfile.current===prefs.activeProfile)return;
+    gridProfile.current=prefs.activeProfile;
+    const old=gridNow.current;
+    changeGrid(()=>restoreEditorGrid(prefs.settings.editorLayout,
+      docs.current.map(tab=>tab.uid),old.groups[old.focus]?.selected || ""));
+  },[prefs.ready,prefs.activeProfile,prefs.settings.editorLayout]);
+  function activateGroupFile(state:EditorTree,uid:string,seat?:GroupId) {
+    const owner=groupContainingTab(state,uid), dest=seat && state.groups[seat] ? seat : owner || state.focus;
+    if(!owner)return focusGroup(addGroupTab(state,dest,uid),dest);
+    if(owner!==dest)return focusGroup(moveTab(state,uid,dest),dest);
+    return focusGroup(selectGroupTab(state,dest,uid),dest);
   }
   function retainGroupTabs(rows: readonly Tab[]) {
-    const ids = new Set(rows.map(row=>row.uid));
-    setGroups(state=>keepGroupedTabs(state,ids));
+    const ids=new Set(rows.map(row=>row.uid));
+    changeGrid(state=>{
+      let next=state;
+      for(const group of Object.values(state.groups))
+        for(const uid of group.tabs) if(!ids.has(uid)) next=removeGroupTab(next,uid);
+      return next;
+    });
+    setCursors(old=>Object.fromEntries(Object.entries(old).filter(([uid])=>ids.has(uid))));
   }
 
   const selected = useRef("");
   selected.current = focused?.uid || "";
   const count = useRef(0),
     opening = useRef(new Set<string>()),
-    editor = useRef<EditAPI>(null),
     cache = useRef(new Map<string, EditorState>()),
     baseTheme = useRef<Record<string, string>>({}),
     lastDirty = useRef<boolean | null>(null);
@@ -486,12 +527,12 @@ export function App() {
       record = true,
       reveal = false,
       seat,
-    }: { record?: boolean; reveal?: boolean; seat?: EditorSeat } = {},
+    }: { record?: boolean; reveal?: boolean; seat?: GroupId } = {},
   ) {
     setMovedSelection(null);
     returnToEditor();
     setComparison(null);
-    setGroups(state=>selectGroupedTab(state,tab.uid,seat));
+    changeGrid(state=>activateGroupFile(state,tab.uid,seat));
     setFolderLocation(null);
     const visit = visitFromTab(tab);
     if (record && visit) history.record(visit);
@@ -518,7 +559,7 @@ export function App() {
     root: Workspace | null = null,
     record = true,
     reveal = false,
-    placement?: EditorSeat,
+    placement?: GroupId,
   ) {
     const hit = docs.current.find((d) => d.id === entry.id);
     if (hit) {
@@ -579,7 +620,7 @@ export function App() {
     }
   }
   function newFile() { addGroupFile(); }
-  function addGroupFile(seat?:EditorSeat) {
+  function addGroupFile(seat?:GroupId) {
     returnToEditor();
     const uid = rid(),
       name = t("Sem título {number}", {number:++count.current});
@@ -596,7 +637,7 @@ export function App() {
         language: "Texto",
       },
     ]);
-    setGroups(state=>selectGroupedTab(state,uid,seat));
+    changeGrid(state=>activateGroupFile(state,uid,seat));
     setComparison(null);
     setFolderLocation(null);
   }
@@ -1118,10 +1159,7 @@ export function App() {
     const [a, b] = await Promise.all([get(compareFrom.id), get(entry.id)]);
     setComparison({ aName: compareFrom.name, bName: entry.name, a, b });
   }
-  function codeEditor(uid: string) {
-    return codeSeats.current.side === uid ? sideEditor.current :
-      codeSeats.current.main === uid ? editor.current : null;
-  }
+  function codeEditor(uid:string) { return codeEditors.current.get(uid) ?? null; }
   function captureCodeTarget(tab?: Tab): EditorActionTarget | null {
     if (!isEditable(tab)) return null;
     const snapshot = codeEditor(tab.uid)?.snapshot();
@@ -1131,7 +1169,7 @@ export function App() {
     setMenu(null);
     setTreeDialog(undefined);
     setTreeMenu(null);
-    setSideFocused(codeSeats.current.side === target.uid);
+    changeGrid(state=>focusGroup(state,groupContainingTab(state,target.uid) || state.focus));
     setCodeMenu({ target, x, y });
   }
   function showCodeContext(event: ReactMouseEvent<HTMLDivElement>, tab: Tab) {
@@ -1225,22 +1263,17 @@ export function App() {
     if (!source) throw Error(t("O destino não está em um arquivo aberto."));
     const tab = verifySemanticSource(source);
     setCodeDialog(null);
-    if (codeSeats.current.side === tab.uid) {
-      setSideFocused(true);
-      const handle=codeEditor(tab.uid);
-      handle?.jumpTo(row.line,row.column);
-      handle?.setRange(row.start,row.end);
-    } else {
-      activateTab(tab);
-      requestAnimationFrame(() => requestAnimationFrame(() => {
-        const visible = docs.current.find(t=>t.uid===tab.uid);
-        if (visible?.text===source.text) {
-          const handle=codeEditor(tab.uid);
-          handle?.jumpTo(row.line,row.column);
-          handle?.setRange(row.start,row.end);
-        }
-      }));
-    }
+    const immediately=codeEditor(tab.uid);
+    activateTab(tab);
+    const jump=()=>{
+      const visible=docs.current.find(item=>item.uid===tab.uid);
+      if(visible?.text!==source.text)return;
+      const editor=codeEditor(tab.uid);
+      editor?.jumpTo(row.line,row.column);
+      editor?.setRange(row.start,row.end);
+    };
+    if(immediately)jump();
+    else requestAnimationFrame(()=>requestAnimationFrame(jump));
   }
   async function navigateCode(target: EditorActionTarget, action: CodeNavigation) {
     const sources = semanticSources(target);
@@ -1421,7 +1454,7 @@ export function App() {
     return [
       ...(file?[
         action(opening,"Abrir",open),
-        action(opening,"Abrir ao lado",()=>openEntry(entry,root,false,false,otherEditorSeat(groups.focus))),
+        action(opening,"Abrir ao lado",()=>openEntryBeside(entry,root)),
         ...(/\.png$/i.test(entry.name)?[action(opening,"Prévia PNG",open)]:[]),
         action(opening,"Abrir com…",()=>result(bridge().open_with(entry.id))),
       ]:dir?[action(opening,"Prévia de imagens…",()=>showGallery(entry,root))]:[]),
@@ -1593,23 +1626,53 @@ export function App() {
     else notify(t("Abra um README ou Markdown para visualizar a prévia."));
   }
 
-  function splitGroups(axis:SplitAxis) {
+  function splitGroups(edge:DropEdge,seat=groups.focus):GroupId {
     returnToEditor();
     setComparison(null);
-    setGroups(state=>splitEditorGroups(state,axis));
+    const groupId="g-"+rid(), splitId="s-"+rid();
+    changeGrid(state=>splitGroup(state,seat,edge,groupId,splitId),true);
+    return groupId;
   }
-  function closeGroup(seat:EditorSeat) {
+  function neighbor(seat:GroupId) {
+    const at=groupIds.indexOf(seat);
+    return groupIds[at+1] || groupIds[at-1];
+  }
+  function closeEditorGroup(seat:GroupId) {
     returnToEditor();
-    setGroups(state=>joinEditorGroups(state,seat));
+    const next=neighbor(seat);
+    if(next)changeGrid(state=>closeGridGroup(state,seat,next),true);
   }
-  function moveGroupTab(uid:string,destination:EditorSeat) {
+  function editorMoveDestination(seat:GroupId) {return neighbor(seat) || splitGroups("right",seat);}
+  function openEntryBeside(entry:Entry,root:Workspace|null) {
+    return openEntry(entry,root,false,false,editorMoveDestination(groups.focus));
+  }
+  function moveGroupTab(uid:string,destination:GroupId) {
     const tab=docs.current.find(item=>item.uid===uid);
     if(tab) activateTab(tab,{record:false,seat:destination});
   }
+  function applyEditorDrop(source:EditorDragSource,{target,zone}:EditorDrop) {
+    returnToEditor();
+    const splitId="s-"+rid(), groupId="g-"+rid();
+    changeGrid(state=>{
+      if(!state.groups[target])return state;
+      if(source.kind==="group") return zone==="center" ? joinGroups(state,source.id,target) :
+        moveGroup(state,source.id,target,zone,splitId);
+      if(!groupContainingTab(state,source.id))return state;
+      if(zone==="center")return moveTab(state,source.id,target);
+      const split=splitGroup(state,target,zone,groupId,splitId);
+      return split.groups[groupId] ? moveTab(split,source.id,groupId) : state;
+    },true);
+    setFolderLocation(null);
+  }
+  function resizeEditorGroups(id:string,sizes:readonly number[]) {
+    changeGrid(state=>resizeSplit(state,id,sizes));
+  }
   const commands: Cmd[] = [
-    { label:"Dividir à direita",run:()=>splitGroups("columns") },
-    { label:"Dividir abaixo",run:()=>splitGroups("rows") },
-    { label:"Mover aba para outro grupo",run:()=>{if(focused)moveGroupTab(focused.uid,otherEditorSeat(groups.focus));},disabled:!focused },
+    { label:"Dividir à direita",run:()=>splitGroups("right"),disabled:groupIds.length>=MAX_EDITOR_GROUPS },
+    { label:"Dividir abaixo",run:()=>splitGroups("bottom"),disabled:groupIds.length>=MAX_EDITOR_GROUPS },
+    { label:"Dividir à esquerda",run:()=>splitGroups("left"),disabled:groupIds.length>=MAX_EDITOR_GROUPS },
+    { label:"Dividir acima",run:()=>splitGroups("top"),disabled:groupIds.length>=MAX_EDITOR_GROUPS },
+    { label:"Mover aba para outro grupo",run:()=>{if(focused)moveGroupTab(focused.uid,editorMoveDestination(groups.focus));},disabled:!focused },
     { label: "Novo arquivo", key: "Ctrl+N", run: newFile },
     { label: "Abrir arquivo…", key: "Ctrl+O", run: run(openFiles) },
     { label: "Abrir pasta…", key: "Ctrl+Shift+O", run: run(openFolder) },
@@ -2040,8 +2103,8 @@ export function App() {
       };
       let action = configurable ? tasks[configurable] : undefined;
       if (!action && element?.closest(".cm-editor") && !e.isComposing) {
-        const side = !!element.closest(".split-side");
-        const code = captureCodeTarget(side ? sideDoc : current);
+        const group = element.closest<HTMLElement>("[data-editor-group]")?.dataset.editorGroup;
+        const code = captureCodeTarget(group ? currentIn(group) : undefined);
         if (code && !e.metaKey) {
           if (e.code === "F10" && e.shiftKey && !e.ctrlKey && !e.altKey) {
             e.preventDefault(); e.stopPropagation();
@@ -2117,13 +2180,13 @@ export function App() {
       </button>
     </div>;
   }
-  function newTabButton(seat:EditorSeat) {
-    const name=t(seat==="main" ? "Nova aba" : "Nova aba no grupo lateral");
+  function newTabButton(seat:GroupId) {
+    const name=t(seat===primarySeat ? "Nova aba" : "Nova aba no grupo lateral");
     return <button type="button" title={name} aria-label={name} className="add-tab"
       onClick={()=>addGroupFile(seat)}><Plus size={15} aria-hidden="true"/></button>;
   }
-  function renderEditorGroup(seat:EditorSeat) {
-    const side=seat==="side", doc=side ? sideDoc : current;
+  function renderEditorGroup(seat:GroupId) {
+    const side=seat!==primarySeat, doc=currentIn(seat), index=groupIds.indexOf(seat);
     const folder=groups.focus===seat ? folderLocation : null;
     const mode=doc?.hexView ? "hex" : doc?.readonlyMode;
     const canPreview=!!doc && isMd(doc.name) && !mode;
@@ -2131,21 +2194,25 @@ export function App() {
     const trail=folder ? trailFor(folder.entry,folder.workspace) : doc?.id
       ? trailFor({id:doc.id,name:doc.name,kind:"file",ancestors:doc.ancestors}, doc.workspace || null)
       : trailFor(null,null);
-    const button=(text:string, action:()=>void, icon:React.ReactNode, on=false) =>
-      <button type="button" title={t(text)} aria-label={t(text)} className={on ? "on" : undefined} onClick={action}>{icon}</button>;
+    const button=(text:string, action:()=>void, icon:React.ReactNode, on=false, disabled=false) =>
+      <button type="button" title={t(text)} aria-label={t(text)} className={on ? "on" : undefined} disabled={disabled} onClick={action}>{icon}</button>;
     const groupTools=<>
       {newTabButton(seat)}
-      {!side && button("Dividir à direita",()=>splitGroups("columns"),<Columns2 size={14}/>)}
-      {!side && button("Dividir abaixo",()=>splitGroups("rows"),<Rows2 size={14}/>)}
-      {doc && button("Mover aba para outro grupo",()=>moveGroupTab(doc.uid,otherEditorSeat(seat)),<ArrowLeftRight size={14}/>)}
-      {groups.split && button(side ? "Fechar divisão" : "Mesclar grupo principal",()=>closeGroup(seat),<X size={14}/>)}
+      {groupIds.length>1 && <button type="button" data-editor-group-grip
+        aria-label={t("Arrastar grupo de editores")} title={t("Arrastar grupo de editores")} {...dragGroup(seat)}>
+        <GripVertical size={13} aria-hidden="true"/></button>}
+      {button("Dividir à direita",()=>splitGroups("right",seat),<Columns2 size={14}/>,false,groupIds.length>=MAX_EDITOR_GROUPS)}
+      {button("Dividir abaixo",()=>splitGroups("bottom",seat),<Rows2 size={14}/>,false,groupIds.length>=MAX_EDITOR_GROUPS)}
+      {doc && button("Mover aba para outro grupo",()=>moveGroupTab(doc.uid,editorMoveDestination(seat)),<ArrowLeftRight size={14}/>)}
+      {groupIds.length>1 && button(side ? "Fechar divisão" : "Mesclar grupo principal",()=>closeEditorGroup(seat),<X size={14}/>)}
     </>;
     return <section className={"editor-group " + (side ? "split-side" : "editor-primary")}
-      aria-label={t(side ? "Editor lateral" : "Grupo principal de editores")}
+      aria-label={side && groupIds.length>2 ? t("Grupo de editores {number}", {number:index+1}) : t(side ? "Editor lateral" : "Grupo principal de editores")}
       data-editor-group={seat} data-active-group={groups.focus===seat || undefined}
-      data-group-drop={dropSeat===seat || undefined}
-      onFocusCapture={()=>setSideFocused(side)}>
-      {(tabs.length>0 || groups.split || terminalInEditor) &&
+      data-group-drop={drop?.target===seat || undefined}
+      data-group-drop-zone={drop?.target===seat ? drop.zone : undefined}
+      onFocusCapture={()=>changeGrid(state=>focusGroup(state,seat))}>
+      {(tabs.length>0 || groupIds.length>1 || terminalInEditor) &&
         <EditorGroupTabStrip tabs={listedIn(seat)} active={doc?.uid || ""}
           label={t(side ? "Abas do grupo lateral" : terminalInEditor ? "Editores abertos" : "Arquivos abertos")}
           activate={activateFileTab} close={closeFileTab} trailing={side ? undefined : terminalTab()}
@@ -2167,14 +2234,14 @@ export function App() {
       {doc ? <div className={side ? "side-edit-area" : "edit-area"}>
         {mode && doc.id ? <PreviewViewer key={doc.uid+"|"+mode} id={doc.id} name={doc.name}
           mode={mode} showHex={()=>toggleHex(doc)}/> : <>
-          <Editor key={doc.uid+"|"+renderEpoch} ref={side ? sideEditor : editor} tab={doc}
+          <Editor key={doc.uid+"|"+renderEpoch} ref={value=>{if(value)codeEditors.current.set(doc.uid,value);else codeEditors.current.delete(doc.uid);}} tab={doc}
             focusOnMount={groups.focus===seat} onCodeContextMenu={event=>showCodeContext(event,doc)}
             settings={editorScope(doc)} cache={cache.current}
-            onCursor={(line,col)=>(side ? setSideCursor : setCursor)([line,col])}
-            onEdit={(uid,text)=>setTabs(rows=>rows.map(tab=>tab.uid===uid ? {...tab,text} : tab))}/>
+            onCursor={(line,col)=>setCursors(old=>old[doc.uid]?.[0]===line && old[doc.uid]?.[1]===col ? old : {...old,[doc.uid]:[line,col]})}
+            onEdit={editGroupDocument}/>
           {showing && <Preview key={doc.uid} text={doc.text} close={()=>setMarkdownPreview(doc.uid,false)}/>}
         </>}
-      </div> : groups.split ? <div className="editor-group-empty"><span>{t("Grupo vazio")}</span>
+      </div> : groupIds.length>1 ? <div className="editor-group-empty"><span>{t("Grupo vazio")}</span>
         <button type="button" className="secondary sm" onClick={()=>addGroupFile(seat)}>{t("Novo arquivo")}</button>
       </div> : <Welcome folder={run(openFolder)} file={run(openFiles)} newFile={newFile} commands={showPalette}/>}
     </section>;
@@ -2463,7 +2530,7 @@ export function App() {
                                     active={
                                       movedSelection ||
                                       folderLocation?.entry.id ||
-                                      current?.id ||
+                                      focused?.id ||
                                       null
                                     }
                                     open={(entry) =>
@@ -2681,14 +2748,13 @@ export function App() {
             <EditorGroupTabStrip tabs={orderedTabs} active={terminalEditorVisible ? "" : focused?.uid || ""}
               label={terminalInEditor ? t("Editores abertos") : t("Arquivos abertos")}
               activate={activateFileTab} close={closeFileTab} trailing={terminalTab()}
-              tools={newTabButton("main")}/>
+              tools={newTabButton(groups.focus)}/>
           )}
           {comparison ? (
             <ComparePanel diff={comparison} close={() => setComparison(null)} />
           ) : (
-            <div className="editor-split editor-group-layout" data-split={groups.split ? groups.axis : undefined}>
-              {renderEditorGroup("main")}
-              {groups.split && renderEditorGroup("side")}
+            <div className="editor-split editor-group-layout" data-split={groups.root.kind==="split" ? groups.root.axis : undefined}>
+              <EditorGrid node={groups.root} renderGroup={renderEditorGroup} resize={resizeEditorGroups} persist={()=>persistEditorGrid()}/>
             </div>
           )}
           <div className="terminal-slot" data-terminal-slot="editor" ref={terminalSlots.editor} hidden={!terminalEditorVisible} />
@@ -2810,7 +2876,7 @@ export function App() {
         )}
         {focused && !viewMode && (
           <>
-            <span>{t("Ln {line}, Col {column}", {line:(sideFocused ? sideCursor : cursor)[0],column:(sideFocused ? sideCursor : cursor)[1]})}
+            <span>{t("Ln {line}, Col {column}", {line:cursor[0],column:cursor[1]})}
             </span>
             <span>{focused.encoding?.toUpperCase()}</span>
             <span>

@@ -1,5 +1,10 @@
 // Product-owned editor/workbench text; EN, FR, IT, RU.
 export const appLabels = {
+  "Dividir à esquerda":["Split left","Diviser à gauche","Dividi a sinistra","Разделить влево"],
+  "Dividir acima":["Split up","Diviser vers le haut","Dividi in alto","Разделить вверх"],
+  "Grupo de editores {number}":["Editor group {number}","Groupe d’éditeurs {number}","Gruppo editor {number}","Группа редакторов {number}"],
+  "Arrastar grupo de editores":["Drag editor group","Déplacer le groupe d’éditeurs","Trascina gruppo editor","Перетащить группу редакторов"],
+  "Redimensionar grupos de editores":["Resize editor groups","Redimensionner les groupes d’éditeurs","Ridimensiona gruppi editor","Изменить размер групп редакторов"],
   "Dividir à direita":["Split right","Diviser à droite","Dividi a destra","Разделить вправо"],
   "Dividir abaixo":["Split down","Diviser vers le bas","Dividi in basso","Разделить вниз"],
   "Mover aba para outro grupo":["Move tab to other group","Déplacer l’onglet vers l’autre groupe","Sposta scheda nell’altro gruppo","Переместить вкладку в другую группу"],

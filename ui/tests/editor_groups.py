@@ -1,96 +1,139 @@
-"""Independent working editor groups, including same-buffer tab moves and merge."""
+"""Exercise the recursive editor grid with real mouse Pointer Events."""
 import os
 from playwright.sync_api import expect, sync_playwright
 from smoke import served
 from workspace import FIXTURE
 
+PREFS = r"""
+window.editorLayouts=[];
+window.pywebview.api.load_preferences=()=>ok(JSON.parse(sessionStorage.getItem('group-prefs')||'null')||prefs);
+window.pywebview.api.save_preferences=(value,revision)=>{
+  const next={...value,revision:revision+1};
+  window.editorLayouts.push(next.profiles[next.activeProfile].settings.editorLayout||null);
+  sessionStorage.setItem('group-prefs',JSON.stringify(next));
+  return ok(next);
+};
+"""
 def run():
-    with served() as url, sync_playwright() as playwright:
-        browser=playwright.chromium.launch(executable_path=os.environ.get("CHROME_PATH","/usr/bin/chromium"),
-            headless=True,args=["--no-sandbox","--disable-dev-shm-usage"])
-        page=browser.new_page(viewport={"width":1350,"height":850})
-        page.set_default_timeout(6000)
+    with served() as url, sync_playwright() as p:
+        b=p.chromium.launch(executable_path=os.environ.get('CHROME_PATH','/usr/bin/chromium'),
+            headless=True,args=['--no-sandbox','--disable-dev-shm-usage'])
+        page=b.new_page(viewport={'width':1530,'height':910})
         errors=[]
         page.on('pageerror',lambda e:errors.append(str(e)))
-        page.add_init_script(FIXTURE)
+        page.set_default_timeout(5500)
+        page.add_init_script(FIXTURE+PREFS)
         page.goto(url)
         page.get_by_role('button',name='Abrir pasta',exact=True).first.click()
         tree=page.locator('.workspace-roots')
+        all_groups=page.locator('[data-editor-group]')
         main=page.locator('[data-editor-group="main"]')
-        side=page.locator('[data-editor-group="side"]')
-        doc=lambda seat:seat.locator('.cm-content')
-        tab=lambda seat,name:seat.get_by_role('tab',name=name,exact=True)
+        doc=lambda group:group.locator('.cm-content')
+        tab=lambda group,name:group.get_by_role('tab',name=name,exact=True)
+        def group(id): return page.locator(f'[data-editor-group="{id}"]')
+        def ids(): return all_groups.evaluate_all('nodes=>nodes.map(n=>n.dataset.editorGroup)')
+        def xy(box,x=.5,y=.5):return box['x']+box['width']*x,box['y']+box['height']*y
+        events=[]
+        page.expose_function('recordHTML5Drag',lambda event:events.append(event))
+        page.evaluate("()=>{for(const n of ['dragstart','drop'])document.addEventListener(n,e=>window.recordHTML5Drag(e.type),true)}")
+        def start_drag(src,dst,x=.5,y=.5,zone='center'):
+            src.scroll_into_view_if_needed()
+            a,z=src.bounding_box(),dst.bounding_box()
+            page.mouse.move(*xy(a));page.mouse.down()
+            page.mouse.move(*xy(z,x,y),steps=12)
+            expect(dst).to_have_attribute('data-group-drop-zone',zone)
+        def drop(src,dst,x=.5,y=.5,zone='center'):
+            start_drag(src,dst,x,y,zone)
+            page.mouse.up()
+        def shape():
+            return page.evaluate("()=>JSON.parse(sessionStorage.getItem('group-prefs')).profiles['Padrão'].settings.editorLayout")
+
         tree.get_by_role('button',name='alpha.txt',exact=True).click()
         tree.get_by_role('button',name='beta.txt',exact=True).click()
         tab(main,'alpha.txt').click()
         main.get_by_role('button',name='Dividir à direita',exact=True).click()
-        expect(side).to_be_visible()
-        a,b=main.bounding_box(),side.bounding_box()
-        assert min(a['width'],b['width'])>=200,(a,b)
-        assert abs(a['x']+a['width']-b['x'])<=1 and abs(a['y']-b['y'])<=1,(a,b)
-        # A dirty tab moves; the group on the left keeps its own selected file.
-        doc(main).press('Control+End');page.keyboard.type(' local draft')
-        main.get_by_role('button',name='Mover aba para outro grupo',exact=True).click()
-        expect(tab(main,'alpha.txt')).to_have_count(0)
-        expect(tab(main,'beta.txt')).to_have_attribute('aria-selected','true')
+        expect(all_groups).to_have_count(2)
+        side=group(ids()[1]); side_id=side.get_attribute('data-editor-group')
+        a,z=main.bounding_box(),side.bounding_box()
+        assert min(a['width'],z['width'])>200 and abs(a['x']+a['width']-z['x'])<2,(a,z)
+        doc(main).press('Control+End');page.keyboard.type(' draft keeps history')
+        start_drag(tab(main,'alpha.txt'),side)
+        page.keyboard.press('Escape')
+        expect(side).not_to_have_attribute('data-group-drop','true')
+        page.mouse.up()
+        expect(tab(main,'alpha.txt')).to_be_visible()
+        writes=page.evaluate('()=>window.editorLayouts.length')
+        drop(tab(main,'alpha.txt'),side)
         expect(tab(side,'alpha.txt')).to_have_attribute('aria-selected','true')
-        expect(doc(side)).to_contain_text('local draft')
-        expect(side).to_have_attribute('data-active-group','true')
-        # Undo after a move still acts on the same CodeMirror document and history.
-        doc(side).press('Control+z');expect(doc(side)).not_to_contain_text('local draft')
-        doc(side).press('Control+Shift+z');expect(doc(side)).to_contain_text('local draft')
+        expect(tab(main,'beta.txt')).to_have_attribute('aria-selected','true')
+        expect(tab(main,'alpha.txt')).to_have_count(0)
+        expect(doc(side)).to_contain_text('draft keeps history')
+        assert page.evaluate('()=>window.editorLayouts.length')==writes
+        doc(side).press('Control+z');expect(doc(side)).not_to_contain_text('draft keeps history')
+        doc(side).press('Control+Shift+z');expect(doc(side)).to_contain_text('draft keeps history')
         side.get_by_role('button',name='Nova aba no grupo lateral').click()
         expect(tab(side,'Sem título 1')).to_have_attribute('aria-selected','true')
         doc(side).press('Control+Tab')
         expect(tab(side,'alpha.txt')).to_have_attribute('aria-selected','true')
-        expect(tab(main,'beta.txt')).to_have_attribute('aria-selected','true')
-        expect(doc(side)).to_contain_text('local draft')
-        doc(main).click()
-        page.keyboard.press('Control+f')
+        doc(main).press('Control+f')
         expect(main.locator('input[name=search]')).to_be_visible()
         expect(side.locator('input[name=search]')).to_have_count(0)
         page.keyboard.press('Escape')
-        main.get_by_role('button',name='Dividir abaixo',exact=True).click()
-        a,b=main.bounding_box(),side.bounding_box()
-        assert abs(a['y']+a['height']-b['y'])<=1 and abs(a['x']-b['x'])<=1,(a,b)
-        # A real mouse/pointer gesture, with no HTML5 drag/drop transfer.
-        events=[]
-        page.expose_function('logExternalTabDrag',lambda event:events.append(event))
-        page.evaluate("()=>{for(const type of ['dragstart','drop'])document.addEventListener(type,e=>window.logExternalTabDrag(e.type),true)}")
-        source=tab(side,'Sem título 1')
-        destination=main.locator('.tabs')
-        start,dest=source.bounding_box(),destination.bounding_box()
-        xy=lambda box:(box['x']+box['width']/2,box['y']+box['height']/2)
-        def start_drag():
-            page.mouse.move(*xy(start))
-            page.mouse.down()
-            page.mouse.move(*xy(dest),steps=9)
-            expect(main).to_have_attribute('data-group-drop','true')
-        start_drag()
-        page.keyboard.press('Escape')
-        expect(main).not_to_have_attribute('data-group-drop','true')
-        page.mouse.up()
-        expect(source).to_be_visible();expect(tab(main,'Sem título 1')).to_have_count(0)
-        start_drag()
-        page.mouse.up()
-        expect(tab(main,'Sem título 1')).to_have_attribute('aria-selected','true')
-        expect(tab(side,'Sem título 1')).to_have_count(0)
-        assert not events,events
-        # Group close merges editor tabs rather than discarding either group's work.
-        side.get_by_role('button',name='Fechar divisão',exact=True).click()
+
+        # Split a second leaf independently; main remains full-height.
+        side.get_by_role('button',name='Dividir abaixo',exact=True).click()
+        expect(all_groups).to_have_count(3)
+        lower=group(ids()[2]); lower_id=lower.get_attribute('data-editor-group')
+        a,z,l=main.bounding_box(),side.bounding_box(),lower.bounding_box()
+        assert abs(z['x']-l['x'])<1 and abs(z['y']+z['height']-l['y'])<2
+        assert abs(a['height']-z['height']-l['height'])<2
+        root_branch=page.locator('.editor-group-layout > .editor-grid-branch')
+        root_sash=root_branch.locator(':scope > .editor-grid-sash').first
+        sash=root_sash.bounding_box()
+        before=main.bounding_box()['width']
+        page.mouse.move(*xy(sash));page.mouse.down();page.mouse.move(xy(sash)[0]+60,xy(sash)[1],steps=12);page.mouse.up()
+        assert main.bounding_box()['width']>before+35
+        current=main.bounding_box()['width'];root_sash.press('ArrowLeft')
+        assert main.bounding_box()['width']<current-6
+
+        # Drop a tab against the left edge of a third group, creating a fourth.
+        drop(tab(side,'Sem título 1'),lower,.08,.5,'left')
+        expect(all_groups).to_have_count(4)
+        moved=all_groups.filter(has=page.get_by_role('tab',name='Sem título 1',exact=True))
+        moved_id=moved.get_attribute('data-editor-group')
+        assert moved_id not in {'main',side_id,lower_id}
+        assert moved.bounding_box()['x']<lower.bounding_box()['x']
+        # Whole-group edge relocation preserves identity and untitled tab.
+        drop(moved.locator('[data-editor-group-grip]'),main,.5,.92,'bottom')
+        expect(group(moved_id).get_by_role('tab',name='Sem título 1')).to_be_visible()
+        assert group(moved_id).bounding_box()['y']>main.bounding_box()['y']
+        # Whole-group center drop merges; open drafts and their undo remain.
+        drop(side.locator('[data-editor-group-grip]'),main)
         expect(side).to_have_count(0)
-        assert main.get_by_role('tab').count()==3
+        expect(tab(main,'alpha.txt')).to_be_visible()
         tab(main,'alpha.txt').click()
-        expect(doc(main)).to_contain_text('local draft')
+        expect(doc(main)).to_contain_text('draft keeps history')
+        doc(main).press('Control+z');expect(doc(main)).not_to_contain_text('draft keeps history')
+        doc(main).press('Control+Shift+z');expect(doc(main)).to_contain_text('draft keeps history')
         main.get_by_role('button',name='Fechar alpha.txt',exact=True).click()
-        dialog=page.get_by_role('alertdialog')
-        expect(dialog).to_be_visible()
-        dialog.get_by_role('button',name='Cancelar').click()
-        expect(doc(main)).to_contain_text('local draft')
+        alert=page.get_by_role('alertdialog')
+        expect(alert).to_be_visible()
+        alert.get_by_role('button',name='Cancelar').click()
+        expect(doc(main)).to_contain_text('draft keeps history')
         page.keyboard.press('Control+s')
         page.wait_for_function("()=>window.calls.some(x=>x[0]==='save'&&x[1]==='a1')")
-        assert not errors,errors
-        browser.close()
-    print('PASS: editor groups left/right/top/bottom, active group search, tab drag, move + undo/redo, merge and dirty close guard.')
+
+        expected=ids()
+        def geometry_leaves(node): return [node['id']] if node['kind']=='group' else sum(map(geometry_leaves,node['children']),[])
+        page.wait_for_function("()=>JSON.parse(sessionStorage.getItem('group-prefs')).profiles['Padrão'].settings.editorLayout?.root")
+        value=shape()
+        assert geometry_leaves(value['root'])==expected,(value,expected)
+        assert 'alpha.txt' not in str(value) and 'draft keeps history' not in str(value) and 'tabs' not in str(value),value
+        assert not errors and not events,(errors,events)
+        page.reload()
+        expect(all_groups).to_have_count(len(expected))
+        assert ids()==expected and page.get_by_role('tab').count()==0
+        b.close()
+    print('PASS: 4 independent recursive groups, center/edge pointer docking, group moves and merge, sash mouse/key, dirty undo/redo/save, geometry-only restore, zero HTML5 drag.')
 
 if __name__=='__main__': run()

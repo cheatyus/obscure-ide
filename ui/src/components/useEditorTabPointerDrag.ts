@@ -1,94 +1,103 @@
 import { useCallback, useEffect, useRef, useState, type ComponentProps } from "react";
-import type { EditorSeat } from "../editor-groups";
+import type { DropEdge, GroupId } from "../editor-layout-tree";
 
-type TabEvents = Pick<ComponentProps<"button">, "onPointerDown" | "onPointerMove" | "onPointerUp" |
+type Handle = Pick<ComponentProps<"button">, "onPointerDown" | "onPointerMove" | "onPointerUp" |
   "onPointerCancel" | "onLostPointerCapture" | "onKeyDown" | "onClickCapture">;
-export type EditorTabDrag = (uid:string)=>TabEvents;
+export type EditorDragSource={kind:"tab";id:string}|{kind:"group";id:GroupId};
+export type EditorDropZone="center"|DropEdge;
+export type EditorDrop={target:GroupId;zone:EditorDropZone};
+export type EditorTabDrag = (uid:string)=>Handle;
 type Gesture = {
-  uid:string;
-  id:number;
-  x:number;
-  y:number;
-  button:HTMLButtonElement;
-  destination:HTMLElement;
-  seat:EditorSeat;
-  active:boolean;
+  source:EditorDragSource; pointerId:number; x:number; y:number;
+  button:HTMLButtonElement; layout:HTMLElement;
+  sourceGroup:HTMLElement; targets:Map<HTMLElement,GroupId>; active:boolean;
 };
 const threshold = 6;
 
-/** Internal tab moves work with WebView2 native drops disabled. No text/path payload
- * is published, and only the other group from this editor can receive a move. */
-export function useEditorTabPointerDrag(enabled:boolean, move:(uid:string,seat:EditorSeat)=>void) {
+/** Native Pointer Events only: WebView2 keeps external drops disabled. */
+export function useEditorTabPointerDrag(enabled:boolean, move:(source:EditorDragSource,drop:EditorDrop)=>void) {
   const pending = useRef<Gesture|null>(null);
-  const suppressClick = useRef("");
+  const suppressClick = useRef<HTMLButtonElement|null>(null);
   const onMove = useRef(move);
   onMove.current = move;
-  const [dropSeat, setDropSeat] = useState<EditorSeat|null>(null);
+  const [drop,setDrop] = useState<EditorDrop|null>(null);
 
   const clear = useCallback((id?:number) => {
     const drag = pending.current;
-    if (!drag || (id !== undefined && drag.id !== id)) return;
-    pending.current = null;
-    setDropSeat(null);
-    if (drag.button.hasPointerCapture(drag.id)) drag.button.releasePointerCapture(drag.id);
+    if (!drag || (id!==undefined && drag.pointerId!==id)) return;
+    pending.current=null;
+    setDrop(null);
+    if (drag.button.hasPointerCapture(drag.pointerId)) drag.button.releasePointerCapture(drag.pointerId);
   },[]);
-  useEffect(()=>{if(!enabled) clear();},[enabled,clear]);
+  useEffect(()=>{if(!enabled)clear();},[enabled,clear]);
 
-  const dragTab = useCallback<EditorTabDrag>((uid)=>({
+  const bind=useCallback((source:EditorDragSource):Handle=>({
     onPointerDown(event) {
-      if (!event.isPrimary || event.button !== 0 || event.pointerType==="touch") return;
+      if (!event.isPrimary || event.button!==0 || event.pointerType==="touch") return;
       clear();
-      suppressClick.current = "";
+      suppressClick.current=null;
       const button=event.currentTarget;
-      const group=button.closest<HTMLElement>("[data-editor-group]");
-      const layout=group?.parentElement;
-      if (!layout?.classList.contains("editor-group-layout")) return;
-      const seat=group?.dataset.editorGroup==="main" ? "side" : "main";
-      const destination=layout.querySelector<HTMLElement>(`:scope > [data-editor-group="${seat}"]`);
-      if (!destination) return;
-      try { button.setPointerCapture(event.pointerId); } catch { return; }
-      pending.current={uid,id:event.pointerId,x:event.clientX,y:event.clientY,button,destination,seat,active:false};
+      const sourceGroup=button.closest<HTMLElement>("[data-editor-group]");
+      const layout=sourceGroup?.closest<HTMLElement>(".editor-group-layout");
+      if(!layout || !sourceGroup) return;
+      const targets=new Map<HTMLElement,GroupId>();
+      for(const node of layout.querySelectorAll<HTMLElement>("[data-editor-group]"))
+        if(node.dataset.editorGroup && node.closest(".editor-group-layout")===layout)
+          targets.set(node,node.dataset.editorGroup);
+      if(!targets.has(sourceGroup))return;
+      try {button.setPointerCapture(event.pointerId);} catch {return;}
+      pending.current={source,pointerId:event.pointerId,x:event.clientX,y:event.clientY,
+        button,layout,sourceGroup,targets,active:false};
     },
     onPointerMove(event) {
       const drag=pending.current;
-      if (!drag || drag.id!==event.pointerId || drag.uid!==uid) return;
-      if (event.pointerType==="mouse" && !(event.buttons&1)) {clear(event.pointerId);return;}
-      if (!drag.active && Math.hypot(event.clientX-drag.x,event.clientY-drag.y)<threshold) return;
+      if(!drag || drag.pointerId!==event.pointerId || drag.button!==event.currentTarget) return;
+      if(event.pointerType==="mouse" && !(event.buttons&1)) {clear(event.pointerId);return;}
+      if(!drag.active && Math.hypot(event.clientX-drag.x,event.clientY-drag.y)<threshold) return;
       drag.active=true;
-      suppressClick.current=uid;
+      suppressClick.current=drag.button;
       event.preventDefault();
-      setDropSeat(atDestination(drag,event.clientX,event.clientY) ? drag.seat : null);
+      const next=destination(drag,event.clientX,event.clientY);
+      setDrop(prev=>prev?.target===next?.target && prev?.zone===next?.zone ? prev : next);
     },
     onPointerUp(event) {
       const drag=pending.current;
-      if (!drag || drag.id!==event.pointerId || drag.uid!==uid) return;
-      const moved=drag.active && atDestination(drag,event.clientX,event.clientY);
+      if(!drag || drag.pointerId!==event.pointerId || drag.button!==event.currentTarget) return;
+      const result=drag.active ? destination(drag,event.clientX,event.clientY) : null;
       clear(event.pointerId);
-      if (drag.active) event.preventDefault();
-      if (moved) onMove.current(drag.uid,drag.seat);
+      if(drag.active)event.preventDefault();
+      if(result)onMove.current(drag.source,result);
     },
     onPointerCancel:event=>clear(event.pointerId),
     onLostPointerCapture:event=>clear(event.pointerId),
     onKeyDown(event) {
       const drag=pending.current;
-      if (event.key==="Escape" && drag?.uid===uid) {
+      if(event.key==="Escape" && drag?.button===event.currentTarget){
         event.preventDefault();
-        clear(drag.id);
+        clear(drag.pointerId);
       }
     },
     onClickCapture(event) {
-      if (event.detail!==0 && suppressClick.current===uid) {
-        suppressClick.current="";
-        event.preventDefault();
-        event.stopPropagation();
+      if(event.detail!==0 && suppressClick.current===event.currentTarget){
+        suppressClick.current=null;
+        event.preventDefault();event.stopPropagation();
       }
     },
   }),[clear]);
-
-  return {dropSeat, dragTab:enabled ? dragTab : undefined};
+  const dragTab=useCallback<EditorTabDrag>(id=>bind({kind:"tab",id}),[bind]);
+  return {drop,dragTab:enabled?dragTab:undefined,dragGroup:(id:GroupId)=>bind({kind:"group",id})};
 }
-
-function atDestination(drag:Gesture,x:number,y:number) {
-  const node=drag.button.ownerDocument.elementFromPoint(x,y);
-  return drag.button.isConnected && drag.destination.isConnected && !!node && drag.destination.contains(node);
+function destination(drag:Gesture,x:number,y:number):EditorDrop|null {
+  if(!drag.button.isConnected || !drag.layout.isConnected)return null;
+  const group=drag.button.ownerDocument.elementFromPoint(x,y)?.closest<HTMLElement>("[data-editor-group]");
+  if(!group || !drag.layout.contains(group))return null;
+  const id=drag.targets.get(group);
+  if(!id || group.dataset.editorGroup!==id)return null;
+  const r=group.getBoundingClientRect();
+  if(!r.width || !r.height)return null;
+  const fx=(x-r.left)/r.width, fy=(y-r.top)/r.height;
+  const d=Math.min(fx,1-fx,fy,1-fy);
+  const zone=d>.22 ? "center" : d===fx ? "left" : d===1-fx ? "right" : d===fy ? "top" : "bottom";
+  if(group===drag.sourceGroup && (zone==="center" || drag.source.kind==="group"))return null;
+  return {target:id,zone};
 }
