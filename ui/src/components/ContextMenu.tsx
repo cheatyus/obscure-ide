@@ -1,7 +1,7 @@
-import { useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
+import { useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
 import { createPortal } from "react-dom";
 import {
-  ArrowLeft, Check, ChevronRight, Columns2, Copy, FilePlus2, FileText,
+  Check, ChevronRight, Columns2, Copy, FilePlus2, FileText,
   Folder, FolderOpen, FolderPlus, History, Image, ListTree, MessageSquare,
   Pencil, Pin, Scissors, Settings2, SquareArrowOutUpRight, SquarePlus,
   Trash2, Workflow, type LucideIcon,
@@ -22,7 +22,10 @@ export type MenuAction = MenuItemBase & (
   | { children: readonly MenuAction[]; run?: never; key?: never; checked?: never }
 );
 
-const GAP = 6, WIDTH = 252, MAX_HEIGHT = 348;
+const GAP = 6, FLYOUT_GAP = 3;
+const OPEN_DELAY = 135, TRAVERSE_GRACE = 280;
+type Branch = { index: number; label: string; trigger: HTMLButtonElement };
+type FocusRequest = { depth: number; trigger?: HTMLButtonElement };
 const ROW_SELECTOR = "button[data-menu-row]:not(:disabled)";
 
 function iconFor(label: string): LucideIcon {
@@ -54,156 +57,298 @@ export function ContextMenu({ title, position, actions, dismiss, kind }: {
   dismiss: () => void;
   kind: "top" | "tree" | "overflow" | "terminal" | "editor";
 }) {
-  const menu = useRef<HTMLDivElement>(null);
+  const id = useId();
+  const surfaces = useRef(new Map<number, HTMLDivElement>());
   const origin = useRef<HTMLElement | null>(null);
-  const focusLabel = useRef<string | null>(null);
-  const [path, setPath] = useState<string[]>([]);
+  const focusRequest = useRef<FocusRequest | null>({ depth: 0 });
+  const dismissRef = useRef(dismiss);
+  dismissRef.current = dismiss;
+  const openTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const closeTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const [path, setPath] = useState<Branch[]>([]);
+  const pathRef = useRef(path);
+  pathRef.current = path;
   const anchor = "anchor" in position ? position.anchor : null;
   const x = "x" in position ? position.x : 0, y = "y" in position ? position.y : 0;
-  let current = actions;
-  for (const label of path) current = current.find(a => a.label === label)?.children ?? actions;
 
-  const sections: { group: string; rows: MenuAction[] }[] = [];
-  for (const action of current) {
-    const group = action.group ?? "";
-    if (sections.at(-1)?.group !== group) sections.push({ group, rows: [] });
-    sections[sections.length - 1].rows.push(action);
+  const levels: { actions: readonly MenuAction[]; label: string; key: string; branch?: Branch }[] = [
+    { actions, label: title, key: "root" },
+  ];
+  for (const branch of path) {
+    const parent = levels.at(-1)!;
+    const item = parent.actions[branch.index];
+    if (!item?.children || item.disabled || item.label !== branch.label) break;
+    levels.push({ actions: item.children, label: parent.label + " · " + item.label,
+      key: parent.key + ":" + branch.index + ":" + branch.label, branch });
   }
 
+  function clearOpen() {
+    clearTimeout(openTimer.current);
+    openTimer.current = undefined;
+  }
+  function clearTimers() {
+    clearOpen();
+    clearTimeout(closeTimer.current);
+    closeTimer.current = undefined;
+  }
+  function updatePath(next: Branch[]) {
+    pathRef.current = next;
+    setPath(next);
+  }
+  function focusLevel(depth: number, trigger?: HTMLButtonElement) {
+    const target = trigger?.isConnected ? trigger :
+      surfaces.current.get(depth)?.querySelector<HTMLButtonElement>(ROW_SELECTOR) ?? surfaces.current.get(depth);
+    if (!target) return false;
+    target.focus({ preventScroll: true });
+    return true;
+  }
   function exit(restore: boolean) {
-    const target = anchor ?? origin.current;
-    if (restore && target?.isConnected) target.focus({ preventScroll: true });
-    dismiss();
+    clearTimers();
+    if (restore) {
+      const target = anchor ?? origin.current;
+      if (target?.isConnected) target.focus({ preventScroll: true });
+    }
+    dismissRef.current();
   }
-  function back() {
-    focusLabel.current = path.at(-1) ?? null;
-    setPath(path.slice(0, -1));
+  function closeAfter(depth: number, restore?: HTMLButtonElement) {
+    const previous = pathRef.current;
+    if (previous.length <= depth) return;
+    let target = restore;
+    if (!target && [...surfaces.current].some(([level, surface]) =>
+      level > depth && surface.contains(document.activeElement))) {
+      target = previous[depth]?.trigger;
+    }
+    if (target && !focusLevel(depth, target)) focusRequest.current = { depth, trigger: target };
+    updatePath(previous.slice(0, depth));
   }
+  function openChild(depth: number, index: number, item: MenuAction, trigger: HTMLButtonElement, focus: boolean) {
+    clearTimers();
+    if (!item.children?.length || item.disabled || !trigger.isConnected) return;
+    const previous = pathRef.current;
+    if (previous[depth]?.trigger === trigger) {
+      if (focus && !focusLevel(depth + 1)) focusRequest.current = { depth: depth + 1 };
+      return;
+    }
+    if (focus) focusRequest.current = { depth: depth + 1 };
+    else if ([...surfaces.current].some(([level, panel]) => level > depth && panel.contains(document.activeElement)))
+      focusLevel(depth, trigger);
+    updatePath([...previous.slice(0, depth), { index, label: item.label, trigger }]);
+  }
+
+  function pointerRow(event: PointerEvent<HTMLButtonElement>, depth: number, index: number, item: MenuAction) {
+    if (event.pointerType !== "mouse") return;
+    clearTimers();
+    const trigger = event.currentTarget;
+    const sameBranch = pathRef.current[depth]?.trigger === trigger;
+    if (sameBranch) return;
+    const switching = pathRef.current.length > depth;
+    if (item.children?.length && !item.disabled) {
+      openTimer.current = setTimeout(() => openChild(depth, index, item, trigger, false),
+        switching ? TRAVERSE_GRACE : OPEN_DELAY);
+    } else if (switching) {
+      closeTimer.current = setTimeout(() => closeAfter(depth), TRAVERSE_GRACE);
+    }
+  }
+  function pointerLeave(event: PointerEvent) {
+    if (event.pointerType !== "mouse") return;
+    const next = event.relatedTarget;
+    if (next instanceof Node && (anchor?.contains(next) ||
+      [...surfaces.current.values()].some(panel => panel.contains(next)))) return;
+    clearTimers();
+    // Keep the main context menu open. Just fold the branch if the pointer
+    // leaves the whole cascade, allowing travel through the small physical gap.
+    closeTimer.current = setTimeout(() => closeAfter(0), TRAVERSE_GRACE);
+  }
+
+  function placeMenus() {
+    const visual = window.visualViewport;
+    const vx = visual?.offsetLeft ?? 0, vy = visual?.offsetTop ?? 0;
+    const layoutWidth = document.documentElement.clientWidth, layoutHeight = document.documentElement.clientHeight;
+    const vw = Math.min(visual?.width ?? layoutWidth, layoutWidth);
+    const vh = Math.min(visual?.height ?? layoutHeight, layoutHeight);
+    const leftEdge = vx + GAP, rightEdge = vx + vw - GAP;
+    const topEdge = vy + GAP, bottomEdge = vy + vh - GAP;
+    for (let depth = 0; depth < levels.length; depth++) {
+      const panel = surfaces.current.get(depth);
+      if (!panel) continue;
+      panel.style.setProperty("--menu-viewport-width", Math.max(1, vw - GAP * 2) + "px");
+      panel.style.setProperty("--menu-viewport-height", Math.max(1, vh - GAP * 2) + "px");
+      const { width, height } = panel.getBoundingClientRect();
+      let left: number, top: number;
+      if (depth === 0) {
+        const bounds = anchor?.getBoundingClientRect();
+        left = bounds?.left ?? (x + width + 1 <= rightEdge ? x + 1 : x - width);
+        const below = bounds ? bounds.bottom + 4 : y + 1;
+        top = below + height <= bottomEdge ? below : (bounds?.top ?? y) - height - (bounds ? 4 : 0);
+      } else {
+        const parent = surfaces.current.get(depth - 1);
+        const trigger = levels[depth].branch?.trigger;
+        if (!parent || !trigger) continue;
+        const bounds = parent.getBoundingClientRect(), row = trigger.getBoundingClientRect();
+        const right = bounds.right + FLYOUT_GAP, leftward = bounds.left - FLYOUT_GAP - width;
+        const fitsRight = right + width <= rightEdge, fitsLeft = leftward >= leftEdge;
+        const preferLeft = parent.dataset.menuSide === "left";
+        const openedLeft = fitsLeft !== fitsRight ? fitsLeft
+          : fitsLeft ? preferLeft
+          : bounds.left - leftEdge > rightEdge - bounds.right;
+        left = openedLeft ? leftward : right;
+        top = row.top - 5; // Match the first row to its opener, except at screen edges.
+        panel.dataset.menuSide = openedLeft ? "left" : "right";
+      }
+      panel.style.left = Math.max(leftEdge, Math.min(left, rightEdge - width)) + "px";
+      panel.style.top = Math.max(topEdge, Math.min(top, bottomEdge - height)) + "px";
+    }
+  }
+
   useLayoutEffect(() => {
     if (!origin.current && document.activeElement instanceof HTMLElement) origin.current = document.activeElement;
-    const surface = menu.current;
-    if (!surface) return;
-    function place() {
-      if (!surface) return;
-      const visual = window.visualViewport;
-      const vx = visual?.offsetLeft ?? 0, vy = visual?.offsetTop ?? 0;
-      const vw = visual?.width ?? document.documentElement.clientWidth;
-      const vh = visual?.height ?? document.documentElement.clientHeight;
-      surface.style.width = Math.min(WIDTH, Math.max(1, vw - GAP * 2)) + "px";
-      surface.style.maxHeight = Math.min(MAX_HEIGHT, Math.max(1, vh - GAP * 2)) + "px";
-      const { width, height } = surface.getBoundingClientRect();
-      const bounds = anchor?.getBoundingClientRect();
-      const left = bounds?.left ?? (x + width + GAP <= vx + vw ? x + 1 : x - width);
-      const below = bounds ? bounds.bottom + 4 : y + 1;
-      const top = below + height + GAP <= vy + vh ? below : (bounds?.top ?? y) - height - (bounds ? 4 : 0);
-      surface.style.left = Math.max(vx + GAP, Math.min(left, vx + vw - width - GAP)) + "px";
-      surface.style.top = Math.max(vy + GAP, Math.min(top, vy + vh - height - GAP)) + "px";
-      surface.style.visibility = "visible";
-    }
-    surface.scrollTop = 0;
-    place();
-    const rows = Array.from(surface.querySelectorAll<HTMLButtonElement>(ROW_SELECTOR));
-    const initialFocus = rows.find(row => row.getAttribute("aria-label") === focusLabel.current) ??
-      rows.find(row => !row.hasAttribute("data-menu-back")) ?? rows[0] ?? surface;
-    initialFocus.focus({ preventScroll: true });
-    focusLabel.current = null;
+    placeMenus();
+    const request = focusRequest.current;
+    if (request && focusLevel(request.depth, request.trigger)) focusRequest.current = null;
     const visual = window.visualViewport;
-    window.addEventListener("resize", place);
-    visual?.addEventListener("resize", place);
-    visual?.addEventListener("scroll", place);
-    const observer = new ResizeObserver(place);
+    const observer = new ResizeObserver(placeMenus);
     if (anchor) observer.observe(anchor);
+    for (const panel of surfaces.current.values()) observer.observe(panel);
+    window.addEventListener("resize", placeMenus);
+    visual?.addEventListener("resize", placeMenus);
+    visual?.addEventListener("scroll", placeMenus);
     return () => {
-      window.removeEventListener("resize", place);
-      visual?.removeEventListener("resize", place);
-      visual?.removeEventListener("scroll", place);
       observer.disconnect();
+      window.removeEventListener("resize", placeMenus);
+      visual?.removeEventListener("resize", placeMenus);
+      visual?.removeEventListener("scroll", placeMenus);
     };
-  }, [x, y, anchor, path, current.length, kind]);
+  }, [x, y, anchor, path, levels.map(level => JSON.stringify(level.actions.map(item => item.group ?? ""))).join("|")]);
 
   useLayoutEffect(() => {
-    function outside(e: PointerEvent) {
-      const target = e.target as Node | null;
-      if (!target || menu.current?.contains(target) || anchor?.contains(target)) return;
-      dismiss();
+    function outside(event: globalThis.PointerEvent) {
+      const target = event.target;
+      if (!(target instanceof Node) || anchor?.contains(target) ||
+        [...surfaces.current.values()].some(surface => surface.contains(target))) return;
+      exit(false);
     }
     window.addEventListener("pointerdown", outside, true);
     return () => window.removeEventListener("pointerdown", outside, true);
-  }, [anchor, dismiss]);
+  }, [anchor]);
+  useLayoutEffect(() => clearTimers, []);
 
-  function keydown(e: KeyboardEvent<HTMLDivElement>) {
-    if (e.altKey || e.ctrlKey || e.metaKey) return;
-    if (e.key === "Tab") { exit(true); return }
-    if (e.key === "Escape" || (e.key === "ArrowLeft" && path.length)) {
-      e.preventDefault();
-      e.stopPropagation();
-      if (path.length) back();
+  function panelScrolled(depth: number) {
+    const parent = surfaces.current.get(depth);
+    const opener = pathRef.current[depth]?.trigger;
+    if (parent && opener) {
+      const panel = parent.getBoundingClientRect(), row = opener.getBoundingClientRect();
+      if (row.bottom <= panel.top || row.top >= panel.bottom) {
+        clearTimers();
+        closeAfter(depth);
+        return;
+      }
+    }
+    placeMenus();
+  }
+
+  function switchTop(direction: number) {
+    const bar = kind === "top" ? anchor?.closest(".menus") : null;
+    if (!bar) return false;
+    const buttons = Array.from(bar.querySelectorAll<HTMLButtonElement>('button[aria-haspopup="menu"]:not(:disabled)'));
+    if (!anchor || !buttons.length) return false;
+    const index = buttons.indexOf(anchor as HTMLButtonElement);
+    if (index < 0) return false;
+    buttons[(index + direction + buttons.length) % buttons.length].click();
+    return true;
+  }
+  function keydown(event: KeyboardEvent<HTMLDivElement>, depth: number) {
+    if (event.altKey || event.ctrlKey || event.metaKey) return;
+    if (event.key === "Tab") { exit(true); return }
+    if (event.key === "Escape") {
+      event.preventDefault(); event.stopPropagation();
+      clearTimers();
+      const current = pathRef.current;
+      if (current.length) closeAfter(current.length - 1, current.at(-1)?.trigger);
       else exit(true);
       return;
     }
-    const active = document.activeElement as HTMLButtonElement;
-    if (e.key === "ArrowRight" && active?.getAttribute("aria-haspopup") === "menu") {
-      e.preventDefault();
-      active.click();
+    if (event.key === "ArrowLeft") {
+      if (depth > 0) closeAfter(depth - 1, pathRef.current[depth - 1]?.trigger);
+      else if (pathRef.current.length) closeAfter(0, pathRef.current[0]?.trigger);
+      else if (!switchTop(-1)) return;
+      clearTimers(); event.preventDefault(); event.stopPropagation();
       return;
     }
-    if (!["ArrowDown", "ArrowUp", "Home", "End"].includes(e.key)) return;
-    const rows = Array.from(menu.current?.querySelectorAll<HTMLButtonElement>(ROW_SELECTOR) ?? []);
+    const active = document.activeElement as HTMLButtonElement;
+    if (event.key === "ArrowRight") {
+      const index = Number(active?.dataset.menuIndex ?? -1);
+      const item = levels[depth]?.actions[index];
+      if (item?.children?.length && !item.disabled) openChild(depth, index, item, active, true);
+      else if (depth !== 0 || !switchTop(1)) return;
+      event.preventDefault(); event.stopPropagation();
+      return;
+    }
+    if (!["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key)) return;
+    const rows = Array.from(surfaces.current.get(depth)?.querySelectorAll<HTMLButtonElement>(ROW_SELECTOR) ?? []);
     if (!rows.length) return;
-    e.preventDefault();
+    event.preventDefault();
     const i = rows.indexOf(active);
-    const next = e.key === "Home" ? 0 : e.key === "End" ? rows.length - 1 :
-      i < 0 ? (e.key === "ArrowDown" ? 0 : rows.length - 1) :
-      (i + (e.key === "ArrowDown" ? 1 : -1) + rows.length) % rows.length;
-    rows[next].focus({ preventScroll: true });
-    rows[next].scrollIntoView({ block: "nearest", inline: "nearest" });
+    const next = event.key === "Home" ? 0 : event.key === "End" ? rows.length - 1 :
+      i < 0 ? (event.key === "ArrowDown" ? 0 : rows.length - 1) :
+      (i + (event.key === "ArrowDown" ? 1 : -1) + rows.length) % rows.length;
+    const target = rows[next];
+    clearTimers();
+    if (pathRef.current[depth]?.trigger !== target) closeAfter(depth);
+    target.focus({ preventScroll: true });
+    target.scrollIntoView({ block: "nearest", inline: "nearest" });
   }
 
-  // Editor menus start focusable; the layout effect positions them before paint.
-  return createPortal(
-    <div className="obscure-context-menu" role="menu" aria-label={[title, ...path].join(" · ")}
-      style={kind === "editor" ? { visibility: "visible" } : undefined}
-      data-context-menu data-menu-kind={kind} data-menu-depth={path.length}
-      ref={menu} tabIndex={-1} onKeyDown={keydown}>
-      {path.length > 0 && (
-        <>
-          <button className="context-menu-row context-menu-back" type="button" role="menuitem"
-            aria-label="Voltar" title="Voltar ao menu anterior (←)" data-menu-row data-menu-back tabIndex={-1}
-            onClick={back}>
-            <span className="context-menu-icon"><ArrowLeft size={14} aria-hidden="true" /></span>
-            <span className="context-menu-label">Voltar</span>
-            <span className="context-menu-current" aria-hidden="true">{path.at(-1)}</span>
-          </button>
-          <div className="context-menu-divider" role="separator" />
-        </>
-      )}
-      {sections.map(({group,rows},i)=>(
-        <div role="group" key={i} aria-label={group || undefined}>
-          {i > 0 && <div className="context-menu-divider" role="separator" />}
-          {rows.map(a=>{
-            const Icon = a.icon ?? iconFor(a.label);
-            return (
-              <button key={a.label} type="button" data-menu-row
-                className={a.danger ? "context-menu-row is-destructive" : "context-menu-row"}
-                title={a.title || a.label} aria-label={a.label}
-                role={a.checked === undefined ? "menuitem" : "menuitemcheckbox"} aria-checked={a.checked}
-                aria-haspopup={a.children ? "menu" : undefined} disabled={a.disabled} tabIndex={-1}
-                onClick={()=>{
-                  if (a.children) setPath([...path, a.label]);
-                  else { exit(true); a.run(); }
+  return createPortal(<>
+    {levels.map(({ actions: rows, label, key }, depth) => {
+      const groups: {group: string; rows: { item: MenuAction; index: number }[]}[] = [];
+      for (const [index, item] of rows.entries()) {
+        const group = item.group ?? "";
+        if (groups.at(-1)?.group !== group) groups.push({ group, rows: [] });
+        groups[groups.length - 1].rows.push({ item, index });
+      }
+      return <div className="obscure-context-menu" key={key} id={id + "-" + depth} role="menu" aria-label={label}
+        data-context-menu data-menu-kind={kind} data-menu-depth={depth}
+        style={{ zIndex: 100 + depth }}
+        ref={node => { if (node) surfaces.current.set(depth, node); else surfaces.current.delete(depth); }}
+        tabIndex={-1}
+        onKeyDown={event => keydown(event, depth)}
+        onScroll={() => panelScrolled(depth)}
+        onPointerEnter={event => { if (event.pointerType === "mouse") clearTimers(); }}
+        onPointerLeave={pointerLeave}>
+        {groups.map(({group, rows}, sectionIndex) => (
+          <div role="group" key={sectionIndex} aria-label={group || undefined}>
+            {sectionIndex > 0 && <div className="context-menu-divider" role="separator" />}
+            {rows.map(({item, index}) => {
+              const Icon = item.icon ?? iconFor(item.label);
+              const name = item.label;
+              const hasKids = !!item.children?.length;
+              const expanded = levels[depth + 1]?.branch?.index === index;
+              return <button key={item.label + ":" + index} type="button" data-menu-row data-menu-index={index}
+                className={item.danger ? "context-menu-row is-destructive" : "context-menu-row"}
+                title={item.title || name} aria-label={name}
+                role={item.checked === undefined ? "menuitem" : "menuitemcheckbox"} aria-checked={item.checked}
+                aria-haspopup={hasKids ? "menu" : undefined}
+                aria-expanded={hasKids ? expanded : undefined}
+                aria-controls={expanded ? id + "-" + (depth + 1) : undefined}
+                disabled={item.disabled} tabIndex={-1}
+                onPointerEnter={event => pointerRow(event, depth, index, item)}
+                onPointerLeave={event => { if (event.pointerType === "mouse") clearOpen(); }}
+                onClick={event => {
+                  if (hasKids) openChild(depth, index, item, event.currentTarget, true);
+                  else if (item.run) { exit(true); item.run(); }
                 }}>
-                <span className={"context-menu-icon" + (a.checked ? " is-checked" : "")}>
-                  {a.checked === undefined ? <Icon size={14} aria-hidden="true" /> :
-                    a.checked && <Check size={14} strokeWidth={2.8} aria-hidden="true" />}
+                <span className={"context-menu-icon" + (item.checked ? " is-checked" : "")}>
+                  {item.checked === undefined ? <Icon size={14} aria-hidden="true" /> :
+                    item.checked && <Check size={14} strokeWidth={2.8} aria-hidden="true" />}
                 </span>
-                <span className="context-menu-label">{a.label}</span>
-                {a.children && <ChevronRight className="context-menu-chevron" size={14} aria-hidden="true" />}
-                {a.key && <kbd aria-hidden="true">{a.key}</kbd>}
-              </button>
-            );
-          })}
-        </div>
-      ))}
-    </div>, document.body
-  );
+                <span className="context-menu-label">{name}</span>
+                {hasKids && <ChevronRight className="context-menu-chevron" size={14} aria-hidden="true" />}
+                {item.key && <kbd aria-hidden="true">{item.key}</kbd>}
+              </button>;
+            })}
+          </div>
+        ))}
+      </div>;
+    })}
+  </>, document.body);
 }

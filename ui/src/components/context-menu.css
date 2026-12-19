@@ -2,9 +2,8 @@
 .obscure-context-menu {
   position: fixed;
   z-index: 100;
-  visibility: hidden;
-  width: 252px;
-  max-height: 348px;
+  width: min(252px, max(1px, calc(100vw - 12px)), var(--menu-viewport-width, 252px));
+  max-height: min(348px, max(1px, calc(100dvh - 12px)), var(--menu-viewport-height, 348px));
   box-sizing: border-box;
   overflow: auto;
   overflow-x: hidden;
@@ -48,7 +47,7 @@
   font: 11px/1.15 var(--font-mono);
   white-space: nowrap;
 }
-.obscure-context-menu .context-menu-row:is(:hover,:focus-visible):not(:disabled) {
+.obscure-context-menu .context-menu-row:is(:hover,:focus-visible,[aria-expanded="true"]):not(:disabled) {
   background: var(--menu-focus);
   color: var(--menu-focus-text, var(--menu-text, var(--text)));
   outline: none;
@@ -59,15 +58,7 @@
 .context-menu-divider {height:1px;margin:3px 4px;background:var(--menu-separator)}
 .context-menu-icon.is-checked {color:var(--menu-check)}
 .context-menu-chevron {color:var(--menu-muted)}
-.context-menu-current {
-  max-width: 105px;
-  overflow: hidden;
-  color: var(--menu-muted);
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-size: 10px;
-}
- .obscure-context-menu:focus {outline:none}
-.obscure-context-menu .context-menu-row:is(:hover,:focus-visible) :is(.context-menu-icon, .context-menu-chevron, kbd) {
+.obscure-context-menu:focus {outline:none}
+.obscure-context-menu .context-menu-row:is(:hover,:focus-visible,[aria-expanded="true"]) :is(.context-menu-icon, .context-menu-chevron, kbd) {
   color: var(--menu-focus-text, var(--menu-text, var(--text)));
 }

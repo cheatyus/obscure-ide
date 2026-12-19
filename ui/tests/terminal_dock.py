@@ -83,7 +83,7 @@ def test():
         assert page.evaluate("panelFixture.started.length")==1
         panel.get_by_role("button",name="Opções de nova sessão",exact=True).click()
         page.get_by_role("menuitem",name="Nova janela de terminal",exact=True).click()
-        page.get_by_role("menuitem",name="Node.js",exact=True).click()
+        page.locator("[data-context-menu][data-menu-depth='1']").get_by_role("menuitem",name="Node.js",exact=True).click()
         page.wait_for_function("()=>panelFixture.windows.length===1")
         assert page.evaluate("panelFixture.windows")==[{"profile":"node","folder":"workspace"}]
         assert page.evaluate("panelFixture.started.length")==1

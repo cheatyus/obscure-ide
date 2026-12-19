@@ -52,7 +52,8 @@ def run():
         page.get_by_role("button",name="Abrir pasta",exact=True).first.click()
         tree=page.locator(".tree")
         area=page.locator(".stage .editor-split .cm-content").first
-        menu=page.locator("[data-menu-kind=editor][role=menu]")
+        menu=page.locator("[data-menu-kind=editor][data-menu-depth='0'][role=menu]")
+        submenu=page.locator("[data-menu-kind=editor][data-menu-depth='1'][role=menu]")
         def doc(name):
             tree.get_by_role("button",name=name,exact=True).click()
             page.get_by_role("tab",name=name,exact=True).wait_for()
@@ -134,7 +135,7 @@ def run():
         doc("flow-start.ts");doc("flow-core.ts")
         center=area.get_by_text("center",exact=True)
         center.dblclick();center.click(button="right")
-        menu_action("Ir para…");menu_action("Hierarquia de chamadas")
+        menu_action("Ir para…");submenu.get_by_role("menuitem",name="Hierarquia de chamadas",exact=True).click()
         hierarchy=page.get_by_role("dialog",name="Hierarquia de chamadas",exact=True)
         expect(hierarchy.get_by_text("Chamadas recebidas · center")).to_be_visible()
         expect(hierarchy.get_by_text("Chamadas realizadas · center")).to_be_visible()
