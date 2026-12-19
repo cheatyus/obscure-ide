@@ -570,6 +570,48 @@ export const panelLabels: Record<string, readonly [string,string,string,string]>
     "Esegui file attivo",
     "Запустить активный файл"
   ],
+  "Compilar projeto ativo": [
+    "Build active project",
+    "Compiler le projet actif",
+    "Compila progetto attivo",
+    "Собрать активный проект"
+  ],
+  "Executar com {tool}": [
+    "Run with {tool}", "Exécuter avec {tool}", "Esegui con {tool}", "Запустить с помощью {tool}"
+  ],
+  "Compilar com {tool}": [
+    "Build with {tool}", "Compiler avec {tool}", "Compila con {tool}", "Собрать с помощью {tool}"
+  ],
+  "Salve o projeto antes de compilar.": [
+    "Save the project before building.",
+    "Enregistrez le projet avant de le compiler.",
+    "Salva il progetto prima di compilarlo.",
+    "Сохраните проект перед сборкой."
+  ],
+  "A ferramenta para compilar este projeto não está disponível.": [
+    "The tool required to build this project is not available.",
+    "L’outil nécessaire à la compilation de ce projet n’est pas disponible.",
+    "Lo strumento necessario per compilare il progetto non è disponibile.",
+    "Инструмент для сборки этого проекта недоступен."
+  ],
+  "Salve o arquivo antes de executar.": [
+    "Save the file before running it.",
+    "Enregistrez le fichier avant de l’exécuter.",
+    "Salva il file prima di eseguirlo.",
+    "Сохраните файл перед запуском."
+  ],
+  "A ferramenta para executar este arquivo não está disponível.": [
+    "The tool required to run this file is not available.",
+    "L’outil nécessaire à l’exécution de ce fichier n’est pas disponible.",
+    "Lo strumento necessario per eseguire il file non è disponibile.",
+    "Инструмент для запуска этого файла недоступен."
+  ],
+  "Aguarde a operação atual do terminal.": [
+    "Wait for the current terminal operation.",
+    "Attendez la fin de l’opération en cours dans le terminal.",
+    "Attendi il completamento dell’operazione in corso nel terminale.",
+    "Дождитесь завершения текущей операции терминала."
+  ],
   "Executar seleção": [
     "Run selection",
     "Exécuter la sélection",

@@ -1,0 +1,57 @@
+import { useEffect, useState } from "react";
+import { result, type RunCapability, type Tab } from "./bridge";
+
+type Targets = Array<[id: string, name: string, workspace: string | null]>;
+type Capabilities = Map<string, RunCapability>;
+type FileTarget = Pick<Tab, "id" | "name" | "workspace">;
+
+const fileKey = (id: string, name: string, workspace: string | null) =>
+  JSON.stringify([id, name, workspace]);
+
+export function runCapability(caps: Capabilities, file: FileTarget) {
+  return file.id ? caps.get(fileKey(file.id, file.name, file.workspace?.id ?? null)) : undefined;
+}
+
+/** Only request capabilities for the visible text documents. Never send editor text, paths, or settings. */
+export function useRunCapabilities(ready: boolean, files: readonly (Tab | undefined)[]) {
+  const targets: Targets = files.flatMap(doc => doc?.id && !doc.readonlyMode && !doc.hexView
+    ? [[doc.id, doc.name, doc.workspace?.id ?? null]] : []);
+  const key = JSON.stringify(targets);
+  const [caps, setCaps] = useState<Capabilities>(() => new Map());
+  const [session, wake] = useState(0);
+  useEffect(() => {
+    const refresh = () => wake(value => value + 1);
+    window.addEventListener("focus", refresh);
+    return () => window.removeEventListener("focus", refresh);
+  }, []);
+  useEffect(() => {
+    const api = window.pywebview?.api;
+    const query = api?.session_run_capability;
+    if (!ready || !api?.session_run_file) return;
+    let live = true;
+    const requested: Targets = JSON.parse(key);
+    if (!requested.length) {
+      setCaps(old => old.size ? new Map() : old);
+      return;
+    }
+    // Keep actions stable while changing editors or rechecking installed tools.
+    // Evict results for documents no longer rendered or with different handles.
+    const used = new Set(requested.map(([id,name,ws]) => fileKey(id,name,ws)));
+    setCaps(old => new Map([...old].filter(([id]) => used.has(id))));
+    for (const [id, name, ws] of requested) {
+      const row = fileKey(id, name, ws);
+      const apply = (cap: RunCapability) => {
+        if (live) setCaps(old => new Map(old).set(row, cap));
+      };
+      if (query) {
+        void result(query(id)).then(apply, () => apply({ supported: false, available: false }));
+      } else {
+        // Older hosts only know the original script extensions.
+        const supported = /\.(?:[cm]?js|py|ps1|cmd|bat)$/i.test(name);
+        apply({ supported, available: supported });
+      }
+    }
+    return () => { live = false; };
+  }, [ready, key, session]);
+  return caps;
+}

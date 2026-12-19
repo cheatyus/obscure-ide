@@ -178,6 +178,7 @@ export function useWorkbenchSessions(open: boolean, ready: boolean) {
     key: string,
     channel: WorkbenchEvent["channel"],
     work: () => Promise<T>,
+    onError?: (message: string) => void,
   ): Promise<T | undefined> => {
     if (actionLock.current) return undefined;
     actionLock.current = true;
@@ -189,6 +190,7 @@ export function useWorkbenchSessions(open: boolean, ready: boolean) {
       const msg = failText(e);
       setError(msg);
       emit(channel, msg, "error");
+      onError?.(msg);
       return undefined;
     } finally {
       actionLock.current = false;
@@ -221,12 +223,12 @@ export function useWorkbenchSessions(open: boolean, ready: boolean) {
     const session = await result(api.session_debug_start(id));
     return session ? add(session) : null;
   });
-  const runFile = (file: string) => perform("run-file", "terminal", async () => {
+  const runFile = useCallback((file: string, onError?: (message: string) => void) => perform("run-file", "terminal", async () => {
     const api = bridge();
     if (!api.session_run_file) throw Error(t("Execução de arquivo indisponível."));
     const session = await result(api.session_run_file(null, file));
     return session ? add(session) : null;
-  });
+  }, onError), [perform, add, t]);
   const runSelected = (id: string, text: string) => perform("run-selected", "terminal", async () => {
     const api = bridge();
     if (!api.session_run_selected) throw Error(t("Execução de seleção indisponível."));

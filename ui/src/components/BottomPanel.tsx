@@ -2,8 +2,9 @@ import { LayoutDivider, type LayoutResize } from "./LayoutDivider";
 import type { PanelDockDrag } from "./PanelDockDrop";
 import type { PanelPosition } from "../workbench-layout";
 import { useI18n } from "../i18n";
-import { useEffect, useRef, useState } from "react";
-import type { ReactNode } from "react";
+import { useEffect, useImperativeHandle, useRef, useState } from "react";
+import type { ReactNode, Ref } from "react";
+import type { RunAction } from "../bridge";
 import {
   Activity, AlertCircle, ArrowDownToLine, ArrowRight, ArrowUpFromLine, Bug,
   ChevronRight, CircleHelp, Filter, GripVertical, Maximize2, Minimize2, PanelBottom, Pause, Play, Plug2,
@@ -17,6 +18,10 @@ import { TerminalPane, terminalMemory } from "./TerminalPane";
 import { ToolSurface, ToolTabs, ToolTree, type ToolWorkbench } from "./ToolWorkspace";
 import type { ToolGroup, ToolViewId } from "../tool-layout";
 import "./bottom-panel.css";
+
+export type FileRunHandle = {
+  run: (id: string, onError: (message: string) => void) => Promise<boolean>;
+};
 
 export type WorkbenchDiagnostic = {
   line: number;
@@ -35,6 +40,8 @@ type Props = {
   onShowPanelGroups?: () => void;
   onDockBelowEditor: () => void;
   sideToolVisible?: boolean;
+  fileRunRef: Ref<FileRunHandle>;
+  onSessionBusy: (busy: boolean) => void;
   onToggle: () => void;
   ready?: boolean;
   folderId?: string | null;
@@ -49,7 +56,8 @@ type Props = {
   maximized?: boolean;
   onToggleMaximized?: () => void;
   onOpenTerminalSettings?: () => void;
-  activeFile?: DebugFile | null;
+  onRunActiveFile?: () => void;
+  activeFileAction?: RunAction;
   getSelectedText?: () => string;
   workingFolders?: readonly { id: string; name: string }[];
   defaultProfile?: string;
@@ -283,9 +291,9 @@ function PortsPane({ sessions }: {sessions: readonly WorkbenchSession[]}) {
 }
 
 export function BottomPanel({
-  onTab, open, tools, terminalSolo, onShowPanelGroups, onDockBelowEditor, sideToolVisible, onToggle, ready = true, folderId = null,
+  onTab, open, tools, terminalSolo, onShowPanelGroups, onDockBelowEditor, sideToolVisible, fileRunRef, onSessionBusy, onToggle, ready = true, folderId = null,
   diagnostics, diagnosticsBusy, fileLabel, onJump, debugFile, position, resize, drag,
-  maximized, onToggleMaximized, onOpenTerminalSettings, activeFile, getSelectedText,
+  maximized, onToggleMaximized, onOpenTerminalSettings, onRunActiveFile, activeFileAction, getSelectedText,
   workingFolders = [], defaultProfile, onSetDefaultProfile, onOpenInEditor,
   dockedInEditor, onOpenNewWindow, launchRequest,
 }: Props) {
@@ -296,6 +304,17 @@ export function BottomPanel({
   const [terminalSelected, setTerminalSelected] = useState("");
   const [debugSelected, setDebugSelected] = useState("");
   const shell = useWorkbenchSessions(open || !!sideToolVisible, ready);
+  const runFile = shell.runFile;
+  useImperativeHandle(fileRunRef, () => ({
+    async run(id, onError) {
+      const session = await runFile(id, onError);
+      if (!session) return false;
+      setTerminalSelected(session.id);
+      return true;
+    },
+  }), [runFile]);
+  const busy = !!shell.pending;
+  useEffect(() => { onSessionBusy(busy); }, [busy, onSessionBusy]);
   const [memory] = useState(terminalMemory);
   const launched = useRef<number|null>(null);
   useEffect(() => {
@@ -356,7 +375,7 @@ export function BottomPanel({
           defaultProfile={defaultProfile} onSetDefaultProfile={onSetDefaultProfile} onOpenInEditor={onOpenInEditor}
           onDockBelowEditor={onDockBelowEditor}
           dockedInEditor={dockedInEditor} onOpenNewWindow={onOpenNewWindow}
-          onOpenTerminalSettings={onOpenTerminalSettings} activeFile={activeFile} getSelectedText={getSelectedText}
+          onOpenTerminalSettings={onOpenTerminalSettings} onRunActiveFile={onRunActiveFile} activeFileAction={activeFileAction} getSelectedText={getSelectedText}
           workingFolders={workingFolders} launchDebug={canLaunchDebug && debugFile ? () => {
             void shell.startDebug(debugFile.id).then(session=>{if(session){setDebugSelected(session.id);onTab("debug");}});
           } : undefined}/>

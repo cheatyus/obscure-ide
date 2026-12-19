@@ -3,12 +3,13 @@ import { useEffect, useReducer, useRef, useState } from "react";
 import type { CSSProperties, FormEvent, KeyboardEvent, MouseEvent } from "react";
 import {
   ArrowDown, ArrowUp, Bug, ChevronDown, ChevronRight, Code2, Columns2, Ellipsis,
-  Folder, History, Play, Plus, RefreshCw, Search, Terminal, X, Square,
+  Folder, Hammer, History, Play, Plus, RefreshCw, Search, Terminal, X, Square,
   SquareArrowOutUpRight, Settings2, Trash2,
 } from "lucide-react";
 import { ContextMenu, type ContextPosition, type MenuAction } from "./ContextMenu";
 import { WorkbenchPicker } from "./WorkbenchPicker";
 import { TerminalLog } from "./TerminalLog";
+import type { RunAction } from "../bridge";
 import { shellDisplayName, type SessionTools, type WorkbenchSession } from "../workbenchSessions";
 
 type FolderChoice = { id: string; name: string };
@@ -16,13 +17,14 @@ type CommandHistory = { items: string[]; index: number; draft: string };
 type Meta = { name?: string; color?: "theme"|"ok"|"notice"; icon?: "terminal"|"code"|"folder" };
 export type TerminalMemory = {
   recall: Map<string, CommandHistory>;
+  drafts: Map<string, string>;
   meta: Map<string, Meta>;
   split: [string, string] | null;
   ratio: 35 | 50 | 65;
   recentFolders: string[];
 };
 export function terminalMemory(): TerminalMemory {
-  return { recall: new Map(), meta: new Map(), split: null, ratio: 50, recentFolders: [] };
+  return { recall: new Map(), drafts: new Map(), meta: new Map(), split: null, ratio: 50, recentFolders: [] };
 }
 type MenuKind = "launch" | "actions" | "session" | "tasks";
 type Props = {
@@ -39,7 +41,8 @@ type Props = {
   dockedInEditor?: boolean;
   onOpenNewWindow?: (profile: string, folderId: string|null) => void;
   onOpenTerminalSettings?: () => void;
-  activeFile?: { id: string; name: string } | null;
+  onRunActiveFile?: () => void;
+  activeFileAction?: RunAction;
   getSelectedText?: () => string;
   workingFolders: readonly FolderChoice[];
   launchDebug?: () => void;
@@ -47,7 +50,7 @@ type Props = {
 
 export function TerminalPane({
   shell, folderId, ready, selected, select, memory, defaultProfile, onSetDefaultProfile,
-  onOpenInEditor, onDockBelowEditor, dockedInEditor, onOpenNewWindow, onOpenTerminalSettings, activeFile,
+  onOpenInEditor, onDockBelowEditor, dockedInEditor, onOpenNewWindow, onOpenTerminalSettings, onRunActiveFile, activeFileAction,
   getSelectedText, workingFolders, launchDebug,
 }: Props) {
   const { t } = useI18n();
@@ -56,7 +59,7 @@ export function TerminalPane({
   const current = sessions.find(s => s.id === selected) ?? sessions.at(-1);
   const available = shell.profiles.find(p => p.id === (defaultProfile ?? "cmd") && p.available)
     ?? shell.profiles.find(p => p.available);
-  const [input, setInput] = useState("");
+  const input = (current && memory.drafts.get(current.id)) ?? "";
   const [feedback, setFeedback] = useState("");
   const [search, showSearch] = useState(false);
   const [rename, setRename] = useState<string | null>(null);
@@ -73,11 +76,24 @@ export function TerminalPane({
   const rendered = split ? splitSessions : current ? [current] : [];
 
   useEffect(() => {
-    setInput("");
     setFeedback("");
     setRename(null);
     if (isInteractive(current)) command.current?.focus({ preventScroll: true });
   }, [current?.id]);
+
+  function setInput(value: string | ((previous: string) => string)) {
+    if (!current) return;
+    const next = typeof value === "function" ? value(memory.drafts.get(current.id) ?? "") : value;
+    if (next) memory.drafts.set(current.id, next);
+    else memory.drafts.delete(current.id);
+    refresh();
+  }
+  function removeSession(id: string) {
+    shell.remove(id);
+    memory.meta.delete(id);
+    memory.recall.delete(id);
+    memory.drafts.delete(id);
+  }
 
   function patch(id: string, value: Meta) {
     memory.meta.set(id, { ...memory.meta.get(id), ...value });
@@ -144,11 +160,6 @@ export function TerminalPane({
     const row = await shell.runTask(taskFolder, id);
     if (row) select(row.id);
   }
-  async function executeFile() {
-    if (!activeFile) return;
-    const row = await shell.runFile(activeFile.id);
-    if (row) select(row.id);
-  }
   async function executeSelected() {
     if (!current || !isInteractive(current)) return;
     const text = getSelectedText?.();
@@ -205,7 +216,7 @@ export function TerminalPane({
     ...(split ? [{label:t("Desfazer divisão"),icon:Columns2,group:t("Sessão"),run:()=>{memory.split=null;refresh();}}] : []),
     current.running
       ? {label:t("Encerrar sessão"),icon:Square,group:t("Encerramento"),danger:true,disabled:busy,run:()=>void shell.stop(current)}
-      : {label:t("Remover sessão encerrada"),icon:X,group:t("Encerramento"),disabled:current.draining,run:()=>{shell.remove(current.id);memory.meta.delete(current.id);memory.recall.delete(current.id);}},
+      : {label:t("Remover sessão encerrada"),icon:X,group:t("Encerramento"),disabled:current.draining,run:()=>{removeSession(current.id);}},
   ] : [];
   const actions: MenuAction[] = [
     {label:t("Acoplar abaixo do editor"),icon:SquareArrowOutUpRight,group:t("Painel"),run:onDockBelowEditor},
@@ -213,7 +224,8 @@ export function TerminalPane({
     {label:t("Comando anterior"),icon:ArrowUp,group:t("Saída"),disabled:!isInteractive(current)||!h?.items.length,key:"↑",run:()=>stepHistory(-1)},
     {label:t("Próximo comando"),icon:ArrowDown,group:t("Saída"),disabled:!isInteractive(current)||!h?.items.length,key:"↓",run:()=>stepHistory(1)},
     {label:t("Limpar saída da sessão"),icon:Trash2,group:t("Saída"),disabled:!current||(!current.logs.length&&!current.clipped),run:()=>{if(current) shell.clearLog(current.id)}},
-    ...(api?.session_run_file ? [{label:t("Executar arquivo ativo"),icon:Play,group:t("Executar"),disabled:busy||!activeFile,run:()=>void executeFile()}] : []),
+    ...(api?.session_run_file ? [{label:t(activeFileAction==="build" ? "Compilar projeto ativo" : "Executar arquivo ativo"),
+      icon:activeFileAction==="build" ? Hammer : Play,group:t("Executar"),disabled:busy||!onRunActiveFile,run:()=>onRunActiveFile?.()}] : []),
     ...(api?.session_run_selected && getSelectedText ? [{label:t("Executar seleção"),icon:Play,group:t("Executar"),disabled:busy||!isInteractive(current),run:()=>void executeSelected()}] : []),
     {label:t("Comandos recentes"),icon:History,group:t("Executar"),disabled:!isInteractive(current)||!h?.items.length,
       children:(h?.items.slice(-20).reverse()??[]).map((text,index)=>({
@@ -265,7 +277,7 @@ export function TerminalPane({
       {current?.running && <button type="button" className="wb-icon-button" aria-label={t("Encerrar sessão")} title={t("Encerrar sessão")}
         disabled={busy} onClick={()=>void shell.stop(current)}><Square size={13}/></button>}
       {current && !current.running && <button type="button" className="wb-icon-button" aria-label={t("Remover sessão encerrada")} title={t("Remover sessão encerrada")}
-        disabled={current.draining} onClick={()=>{shell.remove(current.id);memory.meta.delete(current.id);memory.recall.delete(current.id);}}><X size={14}/></button>}
+        disabled={current.draining} onClick={()=>{removeSession(current.id);}}><X size={14}/></button>}
     </div>
     {rename !== null && current && <form className="wb-toolbar wb-rename-session" onSubmit={event=>{
       event.preventDefault();const value=rename.trim();if(value) patch(current.id,{name:value});setRename(null);

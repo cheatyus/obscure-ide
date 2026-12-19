@@ -683,6 +683,14 @@ kbd {
 .crumb > button {
   flex: 0 0 24px;
 }
+.crumb > .editor-run-file:not([aria-disabled="true"]) {
+  color: var(--text);
+}
+.crumb > .editor-run-file[aria-disabled="true"] {
+  color: var(--muted);
+  opacity: .65;
+  cursor: default;
+}
 .crumb strong {
   font-weight: 500;
   color: var(--text);
