@@ -50,7 +50,8 @@ export class RunProblemMatcher {
   private streams = {stdout:streamState(),stderr:streamState()};
   private keys = new Set<string>();
   private rows: readonly RunProblem[] = [];
-  constructor(private readonly profile: string) {}
+  private readonly profile: string;
+  constructor(profile: string) { this.profile = profile; }
   get problems(): readonly RunProblem[] { return this.rows; }
   breakGap() { this.streams = {stdout:streamState(true),stderr:streamState(true)}; }
   push(text: string, stream: RunProblemStream) {
