@@ -1,4 +1,5 @@
-import {useId,useState,type KeyboardEvent} from "react";
+import {useEffect,useId,useRef,useState,type KeyboardEvent} from "react";
+import {Bookmark,Terminal} from "lucide-react";
 import {useI18n} from "../i18n";
 import type {AgentSkill} from "../agent-chat-state";
 
@@ -10,6 +11,7 @@ export function useChatSlashMenu({
 }) {
   const {t}=useI18n();
   const uid=useId();
+  const list=useRef<HTMLDivElement>(null);
   const [dismissed,setDismissed]=useState<string>();
   const [selection,setSelection]=useState<{draft:string;index:number}>({draft:"",index:0});
   const raw=draft.trimStart();
@@ -17,11 +19,23 @@ export function useChatSlashMenu({
   const filtered=take ? skills.filter(row=>row.label.normalize("NFC").toLocaleLowerCase()
     .includes(take[1].trim().normalize("NFC").toLocaleLowerCase())).slice(0,8) : [];
   const choices:{value:string;label:string;detail?:string}[]=take
-    ? filtered.map(row=>({value:row.id,label:row.label}))
+    ? filtered.map(row=>({value:row.id,label:row.label,detail:row.description?.trim()}))
     : "/skill".startsWith(raw.toLowerCase()) && raw.startsWith("/") && !raw.includes("\n")
       ? [{value:"",label:"/skill",detail:t("Selecionar uma skill local")}] : [];
   const open=!busy && dismissed!==draft && choices.length>0;
   const index=selection.draft===draft ? Math.min(choices.length-1,selection.index) : 0;
+  useEffect(()=>{
+    if (dismissed!==undefined && dismissed!==draft) setDismissed(undefined);
+  },[draft,dismissed]);
+  useEffect(()=>{
+    if (!open || !list.current) return;
+    const menu=list.current;
+    const item=menu.children[index];
+    if (!item) return;
+    const bounds=menu.getBoundingClientRect(), active=item.getBoundingClientRect();
+    if (active.top<bounds.top) menu.scrollTop+=active.top-bounds.top;
+    else if (active.bottom>bounds.bottom) menu.scrollTop+=active.bottom-bounds.bottom;
+  },[draft,index,open]);
   function choose(value:string) {
     if (value) {
       pickSkill(value);
@@ -50,10 +64,15 @@ export function useChatSlashMenu({
     onKey,
     props:{"aria-controls":open ? uid:undefined,"aria-activedescendant":open?uid+"-"+index:undefined,
       "aria-autocomplete":"list" as const},
-    menu:open ? <div id={uid} className="agent-chat-slash-menu" role="listbox" aria-label={t("Comandos disponíveis")}>
+    menu:open ? <div id={uid} ref={list} className="agent-chat-slash-menu" role="listbox" aria-label={t("Comandos disponíveis")}>
       {choices.map((row,i)=><button key={row.value} id={uid+"-"+i} role="option" type="button"
         tabIndex={-1} aria-selected={i===index} onPointerDown={event=>event.preventDefault()}
-        onClick={()=>choose(row.value)}><bdi>{row.label}</bdi>{row.detail&&<small>{row.detail}</small>}</button>)}
+        onClick={()=>choose(row.value)}>
+        {row.value
+          ? <Bookmark size={14} strokeWidth={1.65} style={{flexShrink:0}} aria-hidden="true"/>
+          : <Terminal size={14} strokeWidth={1.65} style={{flexShrink:0}} aria-hidden="true"/>}
+        <bdi>{row.label}</bdi>{row.detail&&<small title={row.detail}>{row.detail}</small>}
+      </button>)}
     </div> : null,
   };
 }
