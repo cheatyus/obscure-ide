@@ -610,9 +610,11 @@ class _Session:
     def stop(self):
         self.stop_event.set()
         with self.lock:
-            if self.job:
+            if self.job is not None:
                 self.job.close()
-            if self.process.poll() is None:
+            # Kill-on-close may signal the job before the ConPTY provider
+            # observes process exit. Its direct handle is the fallback only.
+            if (self.job is None or not self.conpty) and self.process.poll() is None:
                 self.process.terminate()
         return {"stopped": True}
 

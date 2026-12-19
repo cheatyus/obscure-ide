@@ -8,7 +8,7 @@ import sys
 import tempfile
 import time
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 from sessions import LocalSessions, _Session
 from test_sessions import ScriptedProcess
@@ -137,6 +137,30 @@ class RawTerminalTests(unittest.TestCase):
         for session in (manual,build):
             with self.assertRaises(ValueError):
                 app.terminal_write(session["id"],"should not enqueue")
+
+    def test_stop_conpty_job_does_not_signal_process_twice(self):
+        child = Mock()
+        # Windows can advertise the PTY as live until job termination drains.
+        child.poll.return_value = None
+        child.terminate.side_effect = OSError("TerminateProcess reports Win32 access denied")
+        job = Mock()
+        session = _Session(child, job, "cmd", "terminal", self.cwd, "terminal", "utf-8", True)
+        self.assertEqual(session.stop(), {"stopped": True})
+        self.assertTrue(session.stop_event.is_set())
+        job.close.assert_called_once_with()
+        child.terminate.assert_not_called()
+
+    def test_stop_conpty_without_job_uses_provider_handle_and_keeps_errors(self):
+        child = Mock()
+        child.poll.return_value = None
+        session = _Session(child, None, "cmd", "terminal", self.cwd, "terminal", "utf-8", True)
+        self.assertEqual(session.stop(), {"stopped": True})
+        child.terminate.assert_called_once_with()
+
+        child.terminate.side_effect = OSError("provider could not terminate")
+        with self.assertRaisesRegex(OSError, "provider could not terminate"):
+            session.stop()
+        self.assertEqual(child.terminate.call_count, 2)
 
     @unittest.skipUnless(os.name == "nt", "Real Windows ConPTY required")
     def test_native_cmd_uses_raw_enter_and_supports_resize(self):
