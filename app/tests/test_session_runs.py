@@ -4,6 +4,7 @@ import json
 from pathlib import Path, PureWindowsPath
 import subprocess
 import tempfile
+from time import monotonic, sleep
 import unittest
 from unittest.mock import patch
 
@@ -146,3 +147,37 @@ class RunTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+    def test_named_tasks_keep_one_task_slot_with_fresh_ids_and_bounded_predecessor(self):
+        (self.workspace / "package.json").write_text('{"scripts":{"first":"node one","second":"node two"}}')
+        cli = self.bin / "node_modules" / "npm" / "bin" / "npm-cli.js"
+        cli.parent.mkdir(parents=True)
+        cli.write_text("fixture only")
+
+        def stop_and_drain(session):
+            self.assertTrue(self.manager.stop(session["id"])["stopped"])
+            deadline = monotonic() + 2
+            while monotonic() < deadline:
+                if not self.manager.poll(session["id"])["running"]:
+                    return
+                sleep(.005)
+            self.fail("Task did not drain")
+
+        first = self.manager.start_task(self.workspace, "first")
+        self.assertEqual(first["slot"], "task")
+        with self.assertRaisesRegex(ValueError, "Use Parar"):
+            self.manager.start_task(self.workspace, "second")
+        self.assertEqual(len(self.calls), 1)
+        stop_and_drain(first)
+        second = self.manager.start_task(self.workspace, "second")
+        self.assertEqual(second["replacesId"], first["id"])
+        self.assertNotEqual(second["id"], first["id"])
+        self.assertFalse(self.manager.poll(first["id"])["running"])
+        stop_and_drain(second)
+        third = self.manager.start_task(self.workspace, "first")
+        self.assertEqual(third["replacesId"], second["id"])
+        with self.assertRaises(ValueError):
+            self.manager.poll(first["id"])
+        self.assertTrue(self.manager.poll(third["id"])["running"])
+        stop_and_drain(third)

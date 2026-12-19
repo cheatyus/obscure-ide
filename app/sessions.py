@@ -545,6 +545,10 @@ class _Session:
             raise RuntimeError("O terminal ainda está processando entradas. Tente de novo.") from None
         return {"written": len(raw)}
 
+    def finished(self):
+        with self.lock:
+            return self.exit_code is not None and self.ended_readers == 2
+
     def poll(self, after):
         if type(after) is not int or not 0 <= after <= MAX_CURSOR:
             raise ValueError("Cursor de saída inválido.")
@@ -600,6 +604,8 @@ class LocalSessions:
         self._spawn = spawn
         self._spawn_conpty = spawn_conpty
         self._sessions = {}
+        self._action_ids = {}
+        self._retired_actions = {}
         self._game_artifacts = {}
         self._lock = threading.RLock()
         self._closed = False
@@ -668,7 +674,8 @@ class LocalSessions:
         return self._start(plan.profile, cwd, kind="run", label=source.name, exe=plan.tool.path,
                            flags=plan.flags, tool_env=plan.tool.env,
                            compiled=plan if plan.compiler else None,
-                           output_root=output_root, locale=locale)
+                           output_root=output_root, locale=locale,
+                           slot="build" if plan.action in ("build", "release") else "run")
 
     def start_game_build(self, project, workspace, selection, engine, *, private_root,
                          source_checksum, source_is_current, locale=None):
@@ -680,7 +687,7 @@ class LocalSessions:
         if private_root.is_relative_to(workspace):
             raise LocalizedValueError("A área temporária de compilação precisa ficar fora do projeto.")
         with self._lock:
-            self._reserve_session()
+            previous = self._reserve_session("run")
             remembered = (project, workspace, selection, source_checksum)
             scratch = tempfile.TemporaryDirectory(prefix="obscure-game-", dir=private_root)
             def remember(artifact):
@@ -700,9 +707,7 @@ class LocalSessions:
                     creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0), spawn=self._spawn,
                     job_factory=_WindowsJob if os.name == "nt" else None, locale=locale)
                 session = _Session(process, None, "msbuild", project.name, project.parent, "run", "utf-8")
-                self._sessions[session.id] = session
-                session.begin()
-                return session.describe()
+                return self._register_session(session, "run", previous)
             except BaseException:
                 scratch.cleanup()
                 raise
@@ -718,7 +723,7 @@ class LocalSessions:
         private_root.mkdir(parents=True, exist_ok=True)
         private_root = _local_directory(private_root)
         with self._lock:
-            self._reserve_session()
+            previous = self._reserve_session("run")
             scratch = tempfile.TemporaryDirectory(prefix="obscure-project-run-", dir=private_root)
             try:
                 process = GameSequence(project=project, workspace=workspace, selection=selection, engine=engine,
@@ -728,9 +733,7 @@ class LocalSessions:
                     spawn=self._spawn, job_factory=_WindowsJob if os.name == "nt" else None, locale=locale,
                     evaluation_only=True, solution=solution)
                 session = _Session(process, None, "msbuild", project.name, project.parent, "run", "utf-8")
-                self._sessions[session.id] = session
-                session.begin()
-                return session.describe()
+                return self._register_session(session, "run", previous)
             except BaseException:
                 scratch.cleanup()
                 raise
@@ -740,23 +743,20 @@ class LocalSessions:
         from executable_run import start_verified_executable
 
         with self._lock:
-            self._reserve_session()
+            previous = self._reserve_session("run")
             process = start_verified_executable(approved, still_granted=still_granted,
                 env=_child_environment(), job_factory=_WindowsJob,
                 creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
             path = approved.artifact.path
             session = _Session(process, None, "executable", path.name, path.parent, "run", "utf-8")
-            self._sessions[session.id] = session
             try:
-                session.begin()
+                return self._register_session(session, "run", previous)
             except BaseException:
-                self._sessions.pop(session.id, None)
                 process.terminate()
                 process.wait()
                 process.stdout.close()
                 process.stderr.close()
                 raise
-            return session.describe()
 
     def list_tasks(self, workspace):
         return [{"id": name, "label": name} for name in _task_names(_local_directory(workspace))]
@@ -791,23 +791,63 @@ class LocalSessions:
             raise ValueError("Esse executável não foi encontrado nos locais de instalação padrão.")
         return exe
 
-    def _reserve_session(self):
-        # Caller holds _lock. Both simple children and managed staged jobs
-        # occupy one slot from start until the terminal reports exit.
+    def _previous_action(self, slot):
+        previous = self._sessions.get(self._action_ids.get(slot)) if slot is not None else None
+        if previous is not None and not previous.finished():
+            raise LocalizedValueError("Há uma ação em andamento: {name}. Use Parar antes de iniciar outra.",
+                                      name=previous.label)
+        return previous
+
+    def ensure_action_available(self, slot):
+        # Check before showing a second native consent dialog. The actual
+        # start checks again under the registry lock before any new spawn.
+        with self._lock:
+            if self._closed:
+                raise RuntimeError("O editor está fechando.")
+            self._previous_action(slot)
+
+    def _reserve_session(self, slot=None):
+        # One console per automatic purpose, but each invocation owns a fresh
+        # opaque id and process tree. Never displace a still-running action.
         if self._closed:
             raise RuntimeError("O editor está fechando.")
+        previous = self._previous_action(slot)
         if sum(s.process.poll() is None for s in self._sessions.values()) >= MAX_RUNNING:
             raise LocalizedValueError("Há {count} sessões ativas. Encerre uma antes de continuar.", count=MAX_RUNNING)
-        while len(self._sessions) >= MAX_RETAINED:
-            expired = next((key for key, s in self._sessions.items() if s.process.poll() is not None), None)
+        while len(self._sessions) - int(previous is not None) >= MAX_RETAINED:
+            protected = set(self._action_ids.values())
+            expired = next((key for key, s in self._sessions.items() if key not in protected and s.finished()), None)
             if expired is None:
                 raise RuntimeError("Limite de sessões atingido.")
             self._sessions.pop(expired)
+        return previous
+
+    def _register_session(self, session, slot, previous):
+        # Start before retiring history. If starting fails the prior console
+        # remains available and the caller handles disposal of the newcomer.
+        self._sessions[session.id] = session
+        try:
+            session.begin()
+        except BaseException:
+            self._sessions.pop(session.id, None)
+            raise
+        result = session.describe()
+        if slot is not None:
+            result["slot"] = slot
+            self._action_ids[slot] = session.id
+            if previous is not None:
+                self._sessions.pop(previous.id, None)
+                # At most one finished predecessor per slot can finish a slow
+                # poll. Retired IDs no longer accept any process-control call.
+                self._retired_actions[slot] = previous
+                result["replacesId"] = previous.id
+        return result
 
     def _start(self, profile, cwd, *, kind="terminal", label=None, exe=None, flags=None,
-               commandline=None, tool_env=(), compiled=None, output_root=None, locale=None):
+               commandline=None, tool_env=(), compiled=None, output_root=None, locale=None, slot=None):
+        slot = slot or {"run": "run", "task": "task"}.get(kind)
         with self._lock:
-            self._reserve_session()
+            previous = self._reserve_session(slot)
             exe = exe or self._executable(profile)
             flags = _PROFILES[profile].flags if flags is None else flags
             label = label or _PROFILES[profile].label
@@ -872,13 +912,13 @@ class LocalSessions:
                 # A host job can forbid nesting. Still control the exact direct child handle.
                 job = None
             session = _Session(proc, job, profile, label, cwd, kind, encoding, conpty)
-            self._sessions[session.id] = session
-            session.begin()
-            return session.describe()
+            return self._register_session(session, slot, previous)
 
-    def _get(self, key):
+    def _get(self, key, *, allow_retired=False):
         with self._lock:
             session = self._sessions.get(key) if isinstance(key, str) else None
+            if session is None and allow_retired and isinstance(key, str):
+                session = next((row for row in self._retired_actions.values() if row.id == key), None)
             if session is None:
                 raise ValueError("Sessão de terminal inválida ou encerrada.")
             return session
@@ -890,7 +930,7 @@ class LocalSessions:
         return self._get(key).terminal_write(data)
 
     def poll(self, key, after=0):
-        return self._get(key).poll(after)
+        return self._get(key, allow_retired=True).poll(after)
 
     def stop(self, key):
         return self._get(key).stop()
@@ -906,7 +946,7 @@ class LocalSessions:
         return self._get(key).inspector_endpoint()
 
     def inspector_ending(self, key):
-        session = self._get(key)
+        session = self._get(key, allow_retired=True)
         with session.lock:
             return session.inspector_ending
 
@@ -914,6 +954,8 @@ class LocalSessions:
         with self._lock:
             self._closed = True
             self._game_artifacts.clear()
+            self._action_ids.clear()
+            self._retired_actions.clear()
             sessions, self._sessions = tuple(self._sessions.values()), {}
         for session in sessions:
             try:

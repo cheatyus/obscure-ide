@@ -313,3 +313,71 @@ class ProjectRun(unittest.TestCase):
         for label in ("x64,Other=1", "x64 %40 property", "x64;Another=1", " x64"):
             with self.subTest(label=label), self.assertRaises(ValueError):
                 configured_msbuild_command(self.project, self.engine, "Debug", label)
+
+    def test_play_and_build_keep_independent_slots_and_old_stop_is_rejected(self):
+        from test_sessions import ScriptedProcess
+
+        make_pe(self.target)
+        self.hold = True
+        normal_spawn = self.api._sessions._spawn
+        builds = []
+        manual = []
+        self.api._sessions._resolve_executable = lambda profile: self.engine
+        self.api._sessions._spawn_conpty = lambda *_: None
+
+        def spawn(argv, **kwargs):
+            if "-target:Build" in argv:
+                process = ScriptedProcess((b"compiler output",))
+                builds.append(process)
+                return process
+            if "-i" in argv:
+                process = ScriptedProcess((b"manual prompt",))
+                manual.append(process)
+                return process
+            return normal_spawn(argv, **kwargs)
+
+        self.api._sessions._spawn = spawn
+        with patch("sessions._WindowsJob", return_value=None):
+            manual_session = self.api.session_start("node")["data"]
+            self.assertNotIn("slot", manual_session)
+            first = self.run_target()["data"]
+            self.assertTrue(self.running.wait(3))
+            self.assertEqual(first["slot"], "run")
+            original_confirmations = self.dialogs.confirm.call_count
+
+            repeated = self.run_target()
+            self.assertFalse(repeated["ok"])
+            self.assertIn("Stop it before starting another", repeated["error"])
+            self.assertEqual(self.dialogs.confirm.call_count, original_confirmations)
+            self.assertEqual(len(self.calls), 3)
+
+            build = self.api.session_project_build(self.solution_id, "Debug", "x64")["data"]
+            self.assertEqual(build["slot"], "build")
+            self.assertEqual(len(builds), 1)
+            self.assertTrue(self.api.session_poll(first["id"])["data"]["running"])
+            self.assertIsNone(manual[0].poll())
+            self.assertTrue(self.api.session_stop(build["id"])["ok"])
+            self.finished(build["id"])
+            self.assertTrue(self.api.session_poll(first["id"])["data"]["running"])
+
+            second_build = self.api.session_project_build(self.solution_id, "Debug", "x64")["data"]
+            self.assertEqual(second_build["replacesId"], build["id"])
+            self.assertNotEqual(second_build["id"], build["id"])
+            self.assertTrue(self.api.session_stop(first["id"])["ok"])
+            self.assertEqual(self.finished(first["id"])[0], 130)
+
+            self.running.clear()
+            second = self.run_target()["data"]
+            self.assertTrue(self.running.wait(3))
+            self.assertEqual(second["slot"], "run")
+            self.assertEqual(second["replacesId"], first["id"])
+            self.assertNotEqual(second["id"], first["id"])
+            self.assertFalse(self.api.session_stop(first["id"])["ok"])
+            self.assertFalse(self.api.session_poll(first["id"])["data"]["running"])
+            self.assertTrue(self.api.session_poll(second["id"])["data"]["running"])
+            self.assertTrue(self.api.session_poll(second_build["id"])["data"]["running"])
+            self.assertIsNone(manual[0].poll())
+            self.assertTrue(self.api.session_stop(second["id"])["ok"])
+            self.assertEqual(self.finished(second["id"])[0], 130)
+            self.assertTrue(self.api.session_stop(second_build["id"])["ok"])
+            self.assertTrue(self.api.session_stop(manual_session["id"])["ok"])

@@ -190,6 +190,8 @@ class WorkbenchServices:
         confirmed_artifact = plan.manifest or path
         manifest_hash = (sha256(self._native.bytes_of(confirmed_artifact)).digest()
                          if plan.manifest else current_hash)
+        if plan.action != "debug":
+            self._sessions.ensure_action_available("build" if plan.action in ("build", "release") else "run")
         if not confirm(dialogs, title, question, name=confirmed_artifact.name, profile=tool):
             return None
         latest = self._native.entry(file_id, "file")
@@ -212,6 +214,7 @@ class WorkbenchServices:
 
         def launch():
             require_windows()
+            self._sessions.ensure_action_available("run")
             dialogs = self._native.dialogs
             if file_id is None:
                 selected = dialogs.pick_executable()
@@ -322,6 +325,7 @@ class WorkbenchServices:
             if entry.original_hash is not None and original != entry.original_hash:
                 raise LocalizedValueError("O projeto mudou no disco. Reabra antes de executar.")
             dialogs = self._native.dialogs
+            self._sessions.ensure_action_available("run")
             if not confirm(dialogs, "Executar projeto C++",
                            "Executar o resultado existente de {name} em {configuration}|{platform}, sem compilar? O MSBuild vai ler a configuração. Prossiga só se confiar neste projeto.",
                            name=project.name, configuration=actual.configuration, platform=actual.platform,
@@ -382,6 +386,7 @@ class WorkbenchServices:
             if entry.original_hash is not None and entry.original_hash != checksum:
                 raise LocalizedValueError("O projeto mudou no disco. Reabra antes de executar.")
             solution = path.suffix.casefold() in (".sln", ".slnx")
+            self._sessions.ensure_action_available("build")
             if not confirm(self._native.dialogs, "Compilar solução" if solution else "Compilar projeto",
                            "Compilar {name} em {configuration}|{platform}? O Obscure não vai iniciar o resultado. O projeto pode executar etapas próprias de compilação.",
                            name=path.name, configuration=configuration, platform=platform,
@@ -424,6 +429,7 @@ class WorkbenchServices:
             if entry.original_hash is not None and checksum != entry.original_hash:
                 raise LocalizedValueError("O projeto mudou no disco. Reabra antes de executar.")
             dialogs = self._native.dialogs
+            self._sessions.ensure_action_available("run")
             if not confirm(dialogs, "Compilar e abrir jogo",
                            "Compilar {name} em {configuration}|{platform} e abrir somente o executável confirmado? O projeto pode executar etapas próprias de compilação.",
                            name=path.name, configuration=configuration, platform=platform):
@@ -467,6 +473,7 @@ class WorkbenchServices:
             if not isinstance(script_name, str) or not any(
                     item["id"] == script_name for item in self._sessions.list_tasks(path)):
                 raise ValueError("O script não consta no package.json dessa pasta.")
+            self._sessions.ensure_action_available("task")
             if not confirm(self._native.dialogs, "Executar tarefa NPM",
                     "Executar npm run {script} em {folder}?", script=script_name, folder=path.name):
                 return None
