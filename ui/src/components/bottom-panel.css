@@ -9,7 +9,7 @@
   --wb-error: var(--theme-error);
   display: grid;
   flex: none;
-  grid-template-rows: 6px 33px minmax(0, 1fr);
+  grid-template: "head" 33px "content" minmax(0,1fr) / minmax(0,1fr);
   min-width: 0;
   min-height: 0;
   overflow: hidden;
@@ -18,7 +18,20 @@
   background: var(--wb-background);
   color: var(--panel-text);
 }
+.workbench-bottom[data-dock="bottom"] {
+  grid-template: "grip" 6px "head" 33px "content" minmax(0,1fr) / minmax(0,1fr);
+}
+.workbench-bottom[data-dock="top"] {
+  grid-template: "head" 33px "content" minmax(0,1fr) "grip" 6px / minmax(0,1fr);
+}
+.workbench-bottom[data-dock="left"] {
+  grid-template: "head grip" 33px "content grip" minmax(0,1fr) / minmax(0,1fr) 8px;
+}
+.workbench-bottom[data-dock="right"] {
+  grid-template: "grip head" 33px "grip content" minmax(0,1fr) / 8px minmax(0,1fr);
+}
 .wb-divider {
+  grid-area: grip;
   position: relative;
   cursor: row-resize;
   touch-action: none;
@@ -37,7 +50,15 @@
   height: 2px;
   background: var(--accent-bold);
 }
+.wb-divider[aria-orientation="vertical"] { cursor: col-resize; }
+.wb-divider[aria-orientation="vertical"]::before {
+  inset: 0 auto 0 0;
+  width: 1px;
+  height: auto;
+}
+.wb-divider[aria-orientation="vertical"]:is(:hover,:focus-visible,[data-dragging])::before { width: 2px; }
 .wb-head {
+  grid-area: head;
   display: flex;
   align-items: center;
   min-width: 0;
@@ -46,6 +67,8 @@
   background: var(--wb-bar);
   border-bottom: 1px solid var(--line);
 }
+.wb-dock-grip.wb-icon-button { cursor: grab; inline-size: 23px; }
+.wb-dock-grip.wb-icon-button:active { cursor: grabbing; }
 .wb-tabs {
   display: flex;
   flex: 1;
@@ -89,6 +112,7 @@
   color: var(--menu-focus-text, var(--text));
 }
 .wb-content {
+  grid-area: content;
   display: flex;
   flex-direction: column;
   min-width: 0;

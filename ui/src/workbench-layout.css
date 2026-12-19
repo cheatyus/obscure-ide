@@ -1,5 +1,4 @@
-/* Workbench regions: title bar + bounded body + status bar. The center alone
-   owns the editor and its bottom panel; sidebars never become panel columns. */
+/* A stable DOM for editor/terminal state, with named tracks for docking. */
 .workbench[data-obscure-version] {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
@@ -8,74 +7,178 @@
   min-inline-size: 0;
   min-block-size: 0;
 }
-.workbench[data-obscure-version] > .topbar {
+.workbench > .topbar {
   grid-area: topbar;
   min-inline-size: 0;
 }
-.workbench[data-obscure-version] > .body {
-  grid-area: workarea;
-  min-inline-size: 0;
-  min-block-size: 0;
-  display: flex;
-  align-items: stretch;
-  overflow: hidden;
-}
-.workbench[data-obscure-version] > .statusbar {
+.workbench > .statusbar {
   grid-area: status;
   min-inline-size: 0;
   min-block-size: 0;
   overflow: hidden;
 }
-.workbench[data-obscure-version] > .body > .rail,
-.workbench[data-obscure-version] > .body > .explorer-divider,
-.workbench[data-obscure-version] > .body > .primary-side,
-.workbench[data-obscure-version] > .body > .secondary-side {
-  min-block-size: 0;
-  flex: 0 0 auto;
-}
-.workbench[data-obscure-version] > .body > .primary-side {
-  min-inline-size: 0;
-  max-inline-size: 48%;
-}
-.workbench[data-obscure-version] > .body.has-secondary > .primary-side {
-  max-inline-size: 35%;
-}
-.workbench[data-obscure-version] > .body > .secondary-side {
-  min-inline-size: 0;
-  max-inline-size: 28%;
-  overflow: auto;
-  border-left: 1px solid var(--line);
-}
-.workbench[data-obscure-version] .body > .stage {
-  flex: 1 1 0;
+.workbench > .statusbar[hidden],
+.workbench .rail[hidden] { display: none; }
+.workbench > .body {
+  grid-area: workarea;
   min-inline-size: 0;
   min-block-size: 0;
+  overflow: hidden;
+  display: grid;
+  grid-template-columns: auto auto auto minmax(0,1fr) auto auto auto;
+  grid-template-rows: auto minmax(0,1fr) auto;
+  --body-parts: "rail primary primary-handle center secondary-handle secondary .";
+  grid-template-areas: ". . . . . . ." var(--body-parts) ". . . . . . .";
+}
+.workbench > .body[data-primary-side="right"] {
+  --body-parts: ". secondary secondary-handle center primary-handle primary rail";
+}
+.workbench > .body[data-activity-position="top"] {
+  grid-template-areas: "activity activity activity activity activity activity activity" var(--body-parts) ". . . . . . .";
+}
+.workbench > .body[data-activity-position="bottom"] {
+  grid-template-areas: ". . . . . . ." var(--body-parts) "activity activity activity activity activity activity activity";
+}
+.body > .rail { grid-area: rail; }
+.body:is([data-activity-position="top"],[data-activity-position="bottom"]) > .rail {
+  grid-area: activity;
+  flex-direction: row;
+  padding: 0 4px;
+  min-inline-size: 0;
+  inline-size: auto;
+  block-size: max(29px, calc(32px * var(--obs-ui-scale)));
+  border-inline-end: none;
+  border-block-end: 1px solid var(--line);
+}
+.body[data-activity-position="bottom"] > .rail {
+  border-block-start: 1px solid var(--line);
+  border-block-end: none;
+}
+.body:is([data-activity-position="top"],[data-activity-position="bottom"]) > .rail button {
+  inline-size: max(29px, calc(33px * var(--obs-ui-scale)));
+  block-size: 100%;
+  flex: none;
+}
+.body:is([data-activity-position="top"],[data-activity-position="bottom"]) > .rail button.active::before {
+  inset: auto 6px 0;
+  inline-size: auto;
+  block-size: 2px;
+  border-radius: 2px 2px 0 0;
+}
+.body > .primary-side { grid-area: primary; container-type: inline-size; }
+.body > .primary-divider { grid-area: primary-handle; inline-size: 8px; }
+.body > .secondary-divider { grid-area: secondary-handle; inline-size: 8px; }
+.body > .secondary-side { grid-area: secondary; overflow: auto; }
+.workbench .body > .side {
+  min-inline-size: 0;
+  max-inline-size: none;
+  min-block-size: 0;
+}
+.body[data-primary-side="right"][data-activity-position="side"] > .rail {
+  border-inline-start: 1px solid var(--line);
+  border-inline-end: none;
+}
+.body[data-primary-side="right"][data-activity-position="side"] > .rail button.active::before {
+  inset-inline: auto 0;
+  border-radius: 2px 0 0 2px;
+}
+.body[data-primary-side="right"] > .primary-divider::before,
+.body[data-primary-side="left"] > .secondary-divider::before {
+  inset-inline: auto 2px;
+}
+@container (max-width: 208px) {
+  .primary-side > .side-title {
+    height: auto;
+    padding-block: 4px 2px;
+    padding-inline: 8px 4px;
+    flex-wrap: wrap;
+  }
+  .primary-side .explorer-tools {
+    margin-inline-start: 0;
+    flex-wrap: wrap;
+    max-inline-size: 100%;
+  }
+}
+
+.body > .stage {
+  grid-area: center;
+  min-inline-size: 0;
+  min-block-size: 0;
+  display: grid;
+  grid-template: "editors" minmax(0,1fr) / minmax(0,1fr);
+  overflow: hidden;
+}
+.stage > .editor-workspace {
+  grid-area: editors;
   display: flex;
   flex-direction: column;
+  min-inline-size: 0;
+  min-block-size: 0;
   overflow: hidden;
 }
-.stage > .editor-split,
-.stage > .compare-panel,
-.stage > .edit-area {
+.editor-workspace > :is(.editor-split,.compare-panel,.edit-area) {
   flex: 1 1 0;
   min-inline-size: 0;
   min-block-size: 0;
   overflow: hidden;
 }
-.stage > .tab-strip,
-.stage > .crumb {
+.editor-workspace > :is(.tab-strip,.crumb) {
   flex: 0 0 auto;
   min-inline-size: 0;
 }
-.workbench[data-obscure-version] .stage > .workbench-bottom {
-  flex: 0 0 auto;
-  min-inline-size: 0;
-  min-block-size: 0;
-  max-block-size: 45%;
-  inline-size: 100%;
-  box-sizing: border-box;
-  overflow: hidden;
+.body > .stage[data-panel-visible][data-panel-position="bottom"] {
+  grid-template: "editors" minmax(0,1fr) "panel" auto / minmax(0,1fr);
 }
-.stage > .workbench-bottom[hidden] {
+.body > .stage[data-panel-visible][data-panel-position="top"] {
+  grid-template: "panel" auto "editors" minmax(0,1fr) / minmax(0,1fr);
+}
+.body > .stage[data-panel-visible][data-panel-position="left"] {
+  grid-template: "panel editors" minmax(0,1fr) / auto minmax(0,1fr);
+}
+.body > .stage[data-panel-visible][data-panel-position="right"] {
+  grid-template: "editors panel" minmax(0,1fr) / minmax(0,1fr) auto;
+}
+.stage > [data-terminal-slot="dock"] { grid-area: panel; }
+.body > .stage[data-panel-visible][data-terminal-full]:not([data-terminal-editor]) {
+  grid-template: "panel" minmax(0,1fr) / minmax(0,1fr);
+}
+.stage[data-panel-visible][data-terminal-full]:not([data-terminal-editor]) > .editor-workspace {
   display: none;
 }
+/* Only exists during a drag originating from this window's panel grip. */
+.panel-dock-targets {
+  position: absolute;
+  z-index: 15;
+  inset: 7px;
+  pointer-events: none;
+}
+.panel-dock-targets > div {
+  position: absolute;
+  display: grid;
+  place-items: center;
+  pointer-events: auto;
+  border: 1px dashed var(--menu-focus-border, var(--theme-focus));
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--menu-surface) 91%, transparent);
+  color: var(--menu-text);
+  font: 550 11px var(--font-sans);
+}
+.panel-dock-targets > div[data-hovered] {
+  border-style: solid;
+  background: var(--menu-focus);
+  color: var(--menu-focus-text);
+}
+.panel-dock-targets > :is([data-dock-target="top"],[data-dock-target="bottom"]) {
+  inset-inline: 25%;
+  min-block-size: 26px;
+  block-size: 18%;
+}
+.panel-dock-targets > [data-dock-target="top"] { inset-block-start: 0; }
+.panel-dock-targets > [data-dock-target="bottom"] { inset-block-end: 0; }
+.panel-dock-targets > :is([data-dock-target="left"],[data-dock-target="right"]) {
+  inset-block: 25%;
+  min-inline-size: 58px;
+  inline-size: 22%;
+}
+.panel-dock-targets > [data-dock-target="left"] { inset-inline-start: 0; }
+.panel-dock-targets > [data-dock-target="right"] { inset-inline-end: 0; }

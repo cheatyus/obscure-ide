@@ -1,10 +1,12 @@
-import { useFrameValue } from "./useFrameValue";
+import { LayoutDivider, type LayoutResize } from "./LayoutDivider";
+import type { PanelDockDrag } from "./PanelDockDrop";
+import type { PanelPosition } from "../workbench-layout";
 import { useI18n } from "../i18n";
 import { useEffect, useId, useRef, useState } from "react";
-import type { KeyboardEvent, PointerEvent, ReactNode } from "react";
+import type { KeyboardEvent, ReactNode } from "react";
 import {
   Activity, AlertCircle, ArrowDownToLine, ArrowRight, ArrowUpFromLine, Bug,
-  ChevronRight, CircleHelp, Filter, Maximize2, Minimize2, PanelBottom, Pause, Play, Plug2,
+  ChevronRight, CircleHelp, Filter, GripVertical, Maximize2, Minimize2, PanelBottom, Pause, Play, Plug2,
   Search, Square, Trash2, X, Terminal as TerminalIcon,
 } from "lucide-react";
 import { shellDisplayName, useWorkbenchSessions } from "../workbenchSessions";
@@ -41,7 +43,10 @@ type Props = {
   fileLabel?: string;
   onJump?: (line: number, column: number) => void;
   debugFile?: DebugFile | null;
-  maxHeight?: number;
+  position: PanelPosition;
+  resize: LayoutResize;
+  drag: PanelDockDrag;
+  onLayoutSettings: () => void;
   maximized?: boolean;
   onToggleMaximized?: () => void;
   onOpenTerminalSettings?: () => void;
@@ -55,59 +60,6 @@ type Props = {
   onOpenNewWindow?: (profile: string, folderId: string | null) => void;
   launchRequest?: { profile: string; folderId: string | null; seq: number } | null;
 };
-
-const preferredMinHeight = 106;
-const viewportHeightLimit = () => Math.floor(Math.min(360, window.innerHeight * 0.46));
-
-function PanelDivider({ height, min, max, setHeight }: {
-  height: number;
-  min: number;
-  max: number;
-  setHeight: (n: number) => void;
-}) {
-  const { t } = useI18n();
-  const drag = useRef<{ id: number; y: number; h: number } | null>(null);
-  const [held, setHeld] = useState(false);
-  const set = (n: number) => setHeight(Math.max(min, Math.min(max, Math.round(n))));
-
-  const size = useFrameValue(set);
-
-  function start(event: PointerEvent<HTMLDivElement>) {
-    if (event.button !== 0 || !event.isPrimary) return;
-    drag.current = { id: event.pointerId, y: event.clientY, h: height };
-    event.currentTarget.setPointerCapture(event.pointerId);
-    setHeld(true);
-    event.preventDefault();
-  }
-  function move(event: PointerEvent<HTMLDivElement>) {
-    const value = drag.current;
-    if (value?.id === event.pointerId) size.queue(value.h + value.y - event.clientY);
-  }
-  function stop(event: PointerEvent<HTMLDivElement>) {
-    if (event.pointerId !== drag.current?.id) return;
-    if (event.type === "pointerup") move(event);
-    size.flush();
-    drag.current = null;
-    setHeld(false);
-  }
-  function key(event: KeyboardEvent<HTMLDivElement>) {
-    const step = event.shiftKey ? 56 : 16;
-    if (event.key === "ArrowUp") set(height + step);
-    else if (event.key === "ArrowDown") set(height - step);
-    else if (event.key === "Home") set(min);
-    else if (event.key === "End") set(max);
-    else return;
-    event.preventDefault();
-  }
-  return <div
-    role="separator" tabIndex={0} aria-label={t("Altura do painel inferior")}
-    aria-orientation="horizontal" aria-valuemin={min} aria-valuemax={max}
-    aria-valuenow={height} aria-valuetext={t("{height} pixels", { height })}
-    title={t("Arraste para ajustar a altura")} className="wb-divider" data-dragging={held || undefined}
-    onPointerDown={start} onPointerMove={move} onPointerUp={stop}
-    onLostPointerCapture={stop} onPointerCancel={stop} onKeyDown={key}
-  />;
-}
 
 function Empty({ icon, children }: { icon: ReactNode; children: ReactNode }) {
   return <div className="wb-empty">{icon}<div>{children}</div></div>;
@@ -331,23 +283,15 @@ function PortsPane({ sessions }: {sessions: readonly WorkbenchSession[]}) {
 
 export function BottomPanel({
   active, onTab, open, onToggle, ready = true, folderId = null,
-  diagnostics, diagnosticsBusy, fileLabel, onJump, debugFile, maxHeight,
+  diagnostics, diagnosticsBusy, fileLabel, onJump, debugFile, position, resize, drag, onLayoutSettings,
   maximized, onToggleMaximized, onOpenTerminalSettings, activeFile, getSelectedText,
   workingFolders = [], defaultProfile, onSetDefaultProfile, onOpenInEditor,
   dockedInEditor, onOpenNewWindow, launchRequest,
 }: Props) {
   const { t } = useI18n();
-  const [height, setHeight] = useState(195);
-  const [viewportLimit, setViewportLimit] = useState(viewportHeightLimit);
-  useEffect(() => {
-    const measure = () => setViewportLimit(viewportHeightLimit());
-    window.addEventListener("resize", measure);
-    return () => window.removeEventListener("resize", measure);
-  }, []);
   const fill = maximized || dockedInEditor;
-  const max = Math.max(1, fill ? maxHeight ?? viewportLimit : Math.min(viewportLimit, maxHeight ?? viewportLimit));
-  const min = Math.min(max, preferredMinHeight);
-  const actualHeight = fill ? max : Math.max(min, Math.min(height, max));
+  const effectiveDock = fill ? undefined : position;
+  const vertical = effectiveDock === "left" || effectiveDock === "right";
   const [terminalSelected, setTerminalSelected] = useState("");
   const [debugSelected, setDebugSelected] = useState("");
   const shell = useWorkbenchSessions(open, ready);
@@ -379,11 +323,19 @@ export function BottomPanel({
     onTab(TABS[next][0]);
     tabs.current?.querySelectorAll("button")[next]?.focus();
   }
-  return <section aria-label={t("Painel inferior")} className="workbench-bottom" hidden={!open}
-    style={{ height: dockedInEditor ? "100%" : actualHeight }}>
+  return <section aria-label={t(position === "bottom" || dockedInEditor ? "Painel inferior" : "Painel de ferramentas")} className="workbench-bottom" hidden={!open} data-dock={effectiveDock}
+    style={fill ? undefined : vertical ? { width: resize.value } : { height: resize.value }}>
     {open && <>
-      {fill ? <div aria-hidden="true"/> : <PanelDivider height={actualHeight} min={min} max={max} setHeight={setHeight} />}
+      {!fill && <LayoutDivider className="wb-divider" key={position}
+        direction={vertical ? "vertical" : "horizontal"} sign={position === "left" || position === "top" ? 1 : -1}
+        label={t(vertical ? "Largura do painel" : position === "top" ? "Altura do painel" : "Altura do painel inferior")}
+        title={t("Arraste para ajustar o tamanho do painel")} {...resize} />}
       <header className="wb-head">
+        {!dockedInEditor && <button type="button" className="wb-icon-button wb-dock-grip"
+          aria-label={t("Mover painel")} title={t("Arraste para encaixar o painel; clique para configurar")}
+          draggable={true} onDragStart={drag.start} onDragEnd={drag.end} onClick={onLayoutSettings}>
+          <GripVertical size={14} aria-hidden="true" />
+        </button>}
         <div className="wb-tabs" role="tablist" ref={tabs} onKeyDown={navigate} aria-label={t("Ferramentas do painel")}>
           {TABS.map(([key, label]) => {
             const count = key === "problems" ? diagnosticCount : key === "ports" ? portCount

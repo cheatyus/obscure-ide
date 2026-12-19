@@ -68,7 +68,9 @@ import {
   type TreeAction,
   type TreeMenu,
 } from "./components/TreeActions";
-import { ExplorerDivider } from "./components/ExplorerDivider";
+import { LayoutDivider, type LayoutResize } from "./components/LayoutDivider";
+import { fitWorkbenchShell, type LayoutDimension } from "./components/workbench-fit";
+import { PanelDockDrop, usePanelDockDrop } from "./components/PanelDockDrop";
 import { WindowControls } from "./components/WindowControls";
 import {
   asDirectory,
@@ -310,8 +312,8 @@ export function App() {
     [saving, setSaving] = useState(false);
   const [snippetDialog, setSnippetDialog] = useState(false),
     [themeNames, setThemeNames] = useState<Record<string, string>>({});
-  const [sidebarWidth, setSidebarWidth] = useState(260),
-    [maximized, setMaximized] = useState(false),
+  const [layoutPreview, setLayoutPreview] = useState<{field: LayoutDimension;value: number} | null>(null);
+  const [maximized, setMaximized] = useState(false),
     [folderLocation, setFolderLocation] = useState<Visit | null>(null),
     [expanded, setExpanded] = useState<Set<string>>(new Set()),
     [treeFocus, setTreeFocus] = useState<{ id: string; nonce: number }>(),
@@ -336,8 +338,8 @@ export function App() {
     shellBody = useRef<HTMLDivElement>(null),
     centerStage = useRef<HTMLElement>(null),
     inMutation = useRef(false);
-  const [layoutBox, setLayoutBox] = useState({ width: 1000, height: 0 });
-  useEffect(() => {
+  const [layoutBox, setLayoutBox] = useState(() => ({ width: window.innerWidth, height: window.innerHeight }));
+  useLayoutEffect(() => {
     const body = shellBody.current, stage = centerStage.current;
     if (!body || !stage) return;
     const measure = () => {
@@ -351,16 +353,33 @@ export function App() {
     measure();
     return () => observer.disconnect();
   }, []);
-  const narrowLayout = layoutBox.width < 620;
-  const primaryRatio = prefs.settings.secondarySidebar
-    ? (narrowLayout ? .31 : .35)
-    : (narrowLayout ? .42 : .48);
-  const primaryCap = Math.max(64, Math.floor(layoutBox.width * primaryRatio));
-  const primaryActual = Math.min(sidebarWidth, primaryCap);
-  const secondaryActual = Math.min(220, Math.floor(layoutBox.width * (narrowLayout ? .24 : .28)));
-  const centerPanelCap = layoutBox.height > 0
-    ? Math.floor(layoutBox.height * .45)
-    : undefined;
+  const layout = prefs.settings.layout;
+  const activePreview = layoutPreview ? { [layoutPreview.field]: layoutPreview.value } : {};
+  const fitted = fitWorkbenchShell(layout, { ...layout, ...activePreview }, {
+    ...layoutBox,
+    primary: sidebar,
+    secondary: prefs.settings.secondarySidebar,
+    panel: panelOpen && !terminalInEditor,
+    rail: layout.activityPosition === "side"
+      ? (prefs.settings.density === "compact" ? 41 : 48) * prefs.settings.uiZoom / 100 : 0,
+  });
+  function resizeLayout(field: LayoutDimension, bounds: Pick<LayoutResize, "value" | "min" | "max">): LayoutResize {
+    return {
+      ...bounds,
+      preview: (value) => setLayoutPreview({ field, value }),
+      finish: (value) => {
+        if (value !== undefined && prefs.ready)
+          run(() => prefs.setLayout({ [field]: value }))();
+        setLayoutPreview(null);
+      },
+    };
+  }
+  const panelDrag = usePanelDockDrop((position) => {
+    if (!prefs.ready) return;
+    if (position !== layout.panelPosition)
+      run(() => prefs.setLayout({ panelPosition: position }))();
+    setDockMaximized(false);
+  });
   const openBridge = useRef<(e: Entry) => Promise<void>>(async () => {});
   const focusSequence = useRef(0);
   const docs = useRef<Tab[]>([]);
@@ -2281,8 +2300,9 @@ export function App() {
           })}
         />
       </header>
-      <div className={"body"+(prefs.settings.secondarySidebar?" has-secondary":"")} ref={shellBody}>
-        <nav className="rail" aria-label={t("Atividades")}>
+      <div className="body" ref={shellBody}
+        data-primary-side={layout.primarySide} data-activity-position={layout.activityPosition}>
+        <nav className="rail" aria-label={t("Atividades")} hidden={layout.activityPosition === "hidden"}>
           <button
             aria-label={t("Explorador")}
             title={t("Explorador")}
@@ -2322,7 +2342,7 @@ export function App() {
           </button>
         </nav>
         {sidebar && (
-          <aside className="side primary-side" style={{ width: primaryActual }} aria-label={t("Barra lateral principal")}
+          <aside className="side primary-side" style={{ width: fitted.primarySize.value }} aria-label={t("Barra lateral principal")}
             onDragOverCapture={explorerDrop.preventExternalFiles} onDropCapture={explorerDrop.preventExternalFiles}>
             <div className="side-title">
               {panel === "explorer" ? t("EXPLORADOR") : t("EXTENSÕES")}
@@ -2672,16 +2692,17 @@ export function App() {
           </aside>
         )}
         {sidebar && (
-          <ExplorerDivider
-            width={primaryActual}
-            setWidth={setSidebarWidth}
-            min={Math.min(145, primaryCap)}
-            max={primaryCap}
-          />
+          <LayoutDivider className="explorer-divider primary-divider"
+            direction="vertical" sign={layout.primarySide === "left" ? 1 : -1}
+            label={t("Largura da barra lateral")} title={t("Arraste para redimensionar a barra lateral")}
+            {...resizeLayout("primaryWidth", fitted.primarySize)} />
         )}
         <section className="stage" ref={centerStage} aria-label={t("Coluna central")}
           data-terminal-full={terminalExpanded || undefined}
-          data-terminal-editor={terminalEditorVisible || undefined}>
+          data-terminal-editor={terminalEditorVisible || undefined}
+          data-panel-position={fitted.panelPosition}
+          data-panel-visible={(panelOpen && !terminalInEditor) || undefined}>
+          <div className="editor-workspace">
           {(comparison || terminalExpanded) && (tabs.length > 0 || terminalInEditor) && (
             <EditorGroupTabStrip tabs={orderedTabs} active={terminalEditorVisible ? "" : focused?.uid || ""}
               label={terminalInEditor ? t("Editores abertos") : t("Arquivos abertos")}
@@ -2697,10 +2718,14 @@ export function App() {
             </div>
           )}
           <div className="terminal-slot" data-terminal-slot="editor" ref={terminalSlots.editor} hidden={!terminalEditorVisible} />
-          <div className="terminal-slot" data-terminal-slot="dock" ref={terminalSlots.dock} hidden={terminalInEditor} />
+          </div>
+          <div className="terminal-slot" data-terminal-slot="dock" ref={terminalSlots.dock} hidden={terminalInEditor || !panelOpen} />
           <TerminalDock dock={terminalSlots.dock} editor={terminalSlots.editor} inEditor={terminalInEditor}>
             <BottomPanel
-              maxHeight={terminalExpanded ? layoutBox.height : centerPanelCap}
+              position={fitted.panelPosition}
+              resize={resizeLayout(fitted.panelPosition === "left" || fitted.panelPosition === "right" ? "panelWidth" : "panelHeight", fitted.panelSize)}
+              onLayoutSettings={() => setPreferenceSection("layout")}
+              drag={panelDrag}
               active={bottomTab}
               onTab={chooseBottom}
               open={terminalInEditor ? terminalEditorVisible : panelOpen}
@@ -2740,11 +2765,12 @@ export function App() {
               }
             />
           </TerminalDock>
+          <PanelDockDrop drag={panelDrag} />
         </section>
         {prefs.settings.secondarySidebar && (
           <aside
             className="side secondary-side"
-            style={{ width: secondaryActual }}
+            style={{ width: fitted.secondarySize.value }}
             aria-label={t("Barra lateral secundária")}
           >
             <ExplorerSectionBox
@@ -2775,8 +2801,14 @@ export function App() {
             </ExplorerSectionBox>
           </aside>
         )}
+        {prefs.settings.secondarySidebar && (
+          <LayoutDivider className="explorer-divider secondary-divider"
+            direction="vertical" sign={layout.primarySide === "left" ? -1 : 1}
+            label={t("Largura da barra lateral secundária")} title={t("Arraste para redimensionar a barra lateral")}
+            {...resizeLayout("secondaryWidth", fitted.secondarySize)} />
+        )}
       </div>
-      <footer className="statusbar">
+      <footer className="statusbar" hidden={!layout.statusBarVisible}>
         <span className="status-logo">
           <SquareTerminal size={13} />
         </span>

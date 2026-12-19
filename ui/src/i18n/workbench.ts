@@ -1,4 +1,10 @@
 export const workbenchLabels: Record<string, readonly [string, string, string, string]> = {
+  "Painel de ferramentas": ["Tool panel", "Panneau d’outils", "Pannello strumenti", "Панель инструментов"],
+  "Mover painel": ["Move panel", "Déplacer le panneau", "Sposta pannello", "Переместить панель"],
+  "Arraste para encaixar o painel; clique para configurar": ["Drag to dock the panel; click for settings", "Faire glisser pour ancrer le panneau ; cliquer pour les réglages", "Trascina per agganciare il pannello; fai clic per configurare", "Перетащите для закрепления панели или нажмите для настройки"],
+  "Altura do painel": ["Panel height", "Hauteur du panneau", "Altezza del pannello", "Высота панели"],
+  "Largura do painel": ["Panel width", "Largeur du panneau", "Larghezza del pannello", "Ширина панели"],
+  "Largura da barra lateral secundária": ["Secondary sidebar width", "Largeur de la barre latérale secondaire", "Larghezza della barra laterale secondaria", "Ширина дополнительной боковой панели"],
   "Movido para {folder}: {name}": ["Moved to {folder}: {name}", "Déplacé vers {folder} : {name}", "Spostato in {folder}: {name}", "Перемещено в папку «{folder}»: {name}"],
   "PROJETOS E ARQUIVOS": ["PROJECTS AND FILES","PROJETS ET FICHIERS","PROGETTI E FILE","ПРОЕКТЫ И ФАЙЛЫ"],
   "Espaço de trabalho": ["Workspace","Espace de travail","Area di lavoro","Рабочая область"],

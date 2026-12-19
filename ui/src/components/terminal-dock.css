@@ -1,15 +1,16 @@
-.terminal-portal-host, .terminal-slot:not([hidden]) { display: contents; }
+.terminal-portal-host { display: contents; }
 .terminal-slot[hidden] { display: none; }
-.stage[data-terminal-full] > :is(.editor-split,.compare-panel,.edit-area) { display: none; }
-.stage[data-terminal-editor] > .crumb { display: none; }
-.stage .terminal-slot .workbench-bottom:not([hidden]) {
-  flex: 0 0 auto;
+.terminal-slot:not([hidden]) {
+  display: flex;
   min-width: 0;
   min-height: 0;
-  max-block-size: 45%;
+  overflow: hidden;
 }
-.stage[data-terminal-full] .terminal-slot .workbench-bottom:not([hidden]) {
-  flex: 1 1 auto;
-  max-block-size: none;
+.terminal-slot > .terminal-portal-host > .workbench-bottom:not([hidden]) {
+  width: 100%;
 }
+.stage[data-terminal-editor] .editor-workspace > :is(.crumb,.editor-split,.compare-panel,.edit-area) {
+  display: none;
+}
+.editor-workspace > [data-terminal-slot="editor"]:not([hidden]) { flex: 1 1 0; }
 .stage .terminal-filetab .lucide { flex: none; color: var(--accent); }
