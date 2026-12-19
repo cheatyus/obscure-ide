@@ -6,7 +6,6 @@ import {
   useRef,
   useState,
   type MouseEvent as ReactMouseEvent,
-  type DragEvent as ReactDragEvent,
 } from "react";
 import {
   ArrowLeft,
@@ -85,8 +84,9 @@ import {
 } from "./navigation";
 import { FileGlyph } from "./components/FileIcon";
 import { EditorGroupTabStrip } from "./components/EditorGroupTabStrip";
+import { useEditorTabPointerDrag } from "./components/useEditorTabPointerDrag";
 import { emptyEditorGroups, focusEditorSeat, joinEditorGroups, keepGroupedTabs, otherEditorSeat,
-  seatOf, selectGroupedTab, splitEditorGroups, type EditorSeat, type SplitAxis } from "./editor-groups";
+  selectGroupedTab, splitEditorGroups, type EditorSeat, type SplitAxis } from "./editor-groups";
 import "./components/editor-groups.css";
 import { PreviewViewer } from "./components/PreviewViewer";
 import { MarkdownPreview as Preview } from "./components/MarkdownPreview";
@@ -246,8 +246,7 @@ export function App() {
   }, []);
   const [groups, setGroups] = useState(emptyEditorGroups);
   const sideFocused = groups.focus === "side";
-  const [dropSeat, setDropSeat] = useState<EditorSeat | null>(null);
-  const draggedTab = useRef<string | null>(null);
+  const {dropSeat,dragTab} = useEditorTabPointerDrag(groups.split,moveGroupTab);
   const [sideCursor, setSideCursor] = useState<[number,number]>([1,1]);
   const sideEditor = useRef<EditAPI>(null);
   const [renderEpoch, bumpEditor] = useState(0);
@@ -1607,17 +1606,6 @@ export function App() {
     const tab=docs.current.find(item=>item.uid===uid);
     if(tab) activateTab(tab,{record:false,seat:destination});
   }
-  const tabDragType="application/x-obscure-editor-tab";
-  function groupTabDrag(event:ReactDragEvent,uid:string|null) {
-    draggedTab.current=uid;
-    if(!uid) {setDropSeat(null);return;}
-    event.dataTransfer.effectAllowed="move";
-    event.dataTransfer.setData(tabDragType,"move");
-  }
-  function canDropGroupTab(event:ReactDragEvent,dest:EditorSeat) {
-    const uid=draggedTab.current;
-    return !!uid && seatOf(groups,uid)!==dest && event.dataTransfer.types.includes(tabDragType);
-  }
   const commands: Cmd[] = [
     { label:"Dividir à direita",run:()=>splitGroups("columns") },
     { label:"Dividir abaixo",run:()=>splitGroups("rows") },
@@ -2156,27 +2144,12 @@ export function App() {
       aria-label={t(side ? "Editor lateral" : "Grupo principal de editores")}
       data-editor-group={seat} data-active-group={groups.focus===seat || undefined}
       data-group-drop={dropSeat===seat || undefined}
-      onFocusCapture={()=>setSideFocused(side)}
-      onDragOver={groups.split ? event=>{
-        if (!canDropGroupTab(event,seat)) return;
-        event.preventDefault();event.dataTransfer.dropEffect="move";setDropSeat(seat);
-      } : undefined}
-      onDragLeave={groups.split ? event=>{
-        if (!(event.relatedTarget instanceof Node && event.currentTarget.contains(event.relatedTarget)))
-          setDropSeat(before=>before===seat ? null : before);
-      } : undefined}
-      onDrop={groups.split ? event=>{
-        if(!canDropGroupTab(event,seat)) return;
-        event.preventDefault();event.stopPropagation();
-        const uid=draggedTab.current;
-        draggedTab.current=null;setDropSeat(null);
-        if(uid) moveGroupTab(uid,seat);
-      } : undefined}>
+      onFocusCapture={()=>setSideFocused(side)}>
       {(tabs.length>0 || groups.split || terminalInEditor) &&
         <EditorGroupTabStrip tabs={listedIn(seat)} active={doc?.uid || ""}
           label={t(side ? "Abas do grupo lateral" : terminalInEditor ? "Editores abertos" : "Arquivos abertos")}
           activate={activateFileTab} close={closeFileTab} trailing={side ? undefined : terminalTab()}
-          tools={groupTools} drag={groups.split ? groupTabDrag : undefined}/>}
+          tools={groupTools} drag={dragTab}/>}
       {(doc || folder) && <div className="crumb">
         <Breadcrumb trail={trail} reveal={entry=>revealFolder(entry,folder?.workspace || doc?.workspace || null)}/>
         {doc && !doc.id && !folder && <strong>{doc.name}</strong>}

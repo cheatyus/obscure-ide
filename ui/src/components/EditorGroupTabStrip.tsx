@@ -1,6 +1,7 @@
-import { useLayoutEffect, useRef, type ReactNode, type DragEvent } from "react";
+import { useLayoutEffect, useRef, type ReactNode } from "react";
 import { EditorFileTab } from "./EditorFileTab";
 import type { Tab } from "../bridge";
+import type { EditorTabDrag } from "./useEditorTabPointerDrag";
 
 export function EditorGroupTabStrip({tabs, active, label, activate, close, trailing, tools, drag}: {
   tabs: readonly Tab[];
@@ -10,7 +11,7 @@ export function EditorGroupTabStrip({tabs, active, label, activate, close, trail
   close: (uid:string)=>void;
   trailing?: ReactNode;
   tools: ReactNode;
-  drag?: (e:DragEvent,uid:string|null)=>void;
+  drag?: EditorTabDrag;
 }) {
   const scroller=useRef<HTMLDivElement>(null);
   const membership=tabs.map(tab=>tab.uid).join("|");

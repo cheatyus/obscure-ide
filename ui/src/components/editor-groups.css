@@ -37,3 +37,5 @@
     border-inline-start:0; border-block-start:1px solid var(--line);
   }
 }
+
+.editor-group button[data-group-tab-draggable] { user-select:none; }
