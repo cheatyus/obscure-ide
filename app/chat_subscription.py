@@ -26,6 +26,9 @@ ERRORS = {
     "subscription_sharing_invalid_user": "O ChatGPT não conseguiu validar esta sessão. Confira a conexão nas Configurações.",
     "chatpass_v2_scope_not_authorized": "O ChatGPT não autorizou o uso desta função para o Obscure.",
     "chatpass_v2_invalid_authorization_context": "O ChatGPT recusou a autorização para esta conexão.",
+    "workspace_tools_unavailable": "Este modelo ou conta nao anuncia ferramentas do workspace.",
+    "workspace_tool_invalid": "O provedor retornou uma ferramenta ou argumentos invalidos.",
+    "workspace_tool_limit": "O assistente chegou ao limite de operacoes desta mensagem.",
     "unsupported_reasoning_effort": "O esforço selecionado não está disponível para esta combinação de modelo e provedor.",
     "sharing_required": "A conta não concedeu permissão para usar o plano no Obscure.",
     "provider_unreachable": "Não foi possível conectar aos servidores do ChatGPT.",
@@ -134,13 +137,19 @@ class SubscriptionAdapter:
         return self._run(lambda: self._sessions.validate_options(
             model, account_id, reasoning_effort=reasoning_effort, service_tier=service_tier))
 
-    def stream(self, history, model, emit, cancel, account_id=None, *, reasoning_effort=None, service_tier=None):
+    def validate_workspace(self, model, account_id=None):
+        return self._run(lambda: self._sessions.validate_workspace(model, account_id))
+
+    def stream(self, history, model, emit, cancel, account_id=None, *, reasoning_effort=None, service_tier=None,
+               workspace_handler=None):
         turns = [{"role": row["role"], "content": row["text"]} for row in history]
         options = {}
         if reasoning_effort is not None:
             options["reasoning_effort"] = reasoning_effort
         if service_tier is not None:
             options["service_tier"] = service_tier
+        if workspace_handler is not None:
+            options["workspace_handler"] = workspace_handler
         return self._run(lambda: self._sessions.stream(model, turns, emit, cancel, account_id, **options))
 
 
@@ -158,6 +167,11 @@ class _BoundSubscription:
         return self._adapter.validate_options(model, self._account_id,
                                               reasoning_effort=reasoning_effort, service_tier=service_tier)
 
-    def stream(self, history, model, emit, cancel, *, reasoning_effort=None, service_tier=None):
-        return self._adapter.stream(history, model, emit, cancel, self._account_id,
-                                     reasoning_effort=reasoning_effort, service_tier=service_tier)
+    def validate_workspace(self, model):
+        return self._adapter.validate_workspace(model, self._account_id)
+
+    def stream(self, history, model, emit, cancel, *, reasoning_effort=None, service_tier=None, workspace_handler=None):
+        options = {"reasoning_effort": reasoning_effort, "service_tier": service_tier}
+        if workspace_handler is not None:
+            options["workspace_handler"] = workspace_handler
+        return self._adapter.stream(history, model, emit, cancel, self._account_id, **options)

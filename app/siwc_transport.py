@@ -8,8 +8,10 @@ from urllib.request import HTTPRedirectHandler, HTTPSHandler, ProxyHandler, Requ
 
 try:
     from .siwc_oidc import DISCOVERY, ISSUER, JWKS, RESOURCE, SCOPE, TOKEN, SignInError
+    from .chat_workspace_tools import DOCUMENTED_FUNCTION_MODELS, stream_workspace, workspace_tools
 except ImportError:
     from siwc_oidc import DISCOVERY, ISSUER, JWKS, RESOURCE, SCOPE, TOKEN, SignInError
+    from chat_workspace_tools import DOCUMENTED_FUNCTION_MODELS, stream_workspace, workspace_tools
 
 
 # Fixed efforts documented for this exact Responses model, not all Astra
@@ -32,14 +34,12 @@ def _visible_model(m):
         efforts = [entry.get("effort") for entry in raw if isinstance(entry, dict)] if isinstance(raw, list) else []
         model["reasoningEfforts"] = list(dict.fromkeys(
             effort for effort in efforts if isinstance(effort, str) and effort in RESPONSES_EFFORTS))
-    elif slug == ASTRA_MODEL:
-        # Legacy SIWC catalogs can omit effort metadata. Do not override an
-        # explicitly empty/invalid field, or assume an Astra variant matches.
-        model["reasoningEfforts"] = list(ASTRA_EFFORTS)
     tiers = m.get("service_tiers")
     if isinstance(tiers, list) and any(
             isinstance(tier, dict) and tier.get("id") in ("priority", "fast") for tier in tiers):
         model["supportsFast"] = True
+    if slug in DOCUMENTED_FUNCTION_MODELS:
+        model["supportsWorkspaceTools"] = True
     return model
 
 
@@ -164,7 +164,8 @@ class PlanTransport:
         # Duplicated slugs are ambiguous for authorization, even if visible.
         return [row for ident, row in models.items() if ident not in duplicates][:256]
 
-    def stream(self, bearer, model, history, emit, cancel, *, reasoning_effort=None, service_tier=None):
+    def stream(self, bearer, model, history, emit, cancel, *, reasoning_effort=None, service_tier=None,
+               workspace_handler=None, workspace_guard=None):
         if cancel.is_set():
             raise SignInError("cancelled")
         payload = {"model": model, "input": history, "store": False, "stream": True}
@@ -176,6 +177,20 @@ class PlanTransport:
             if service_tier != "fast":
                 raise SignInError("unsupported_service_tier")
             payload["service_tier"] = "priority"
+        if workspace_handler is not None:
+            if model not in DOCUMENTED_FUNCTION_MODELS or not callable(workspace_guard):
+                raise SignInError("workspace_tools_unavailable")
+
+            def request_round(items, allow_tools, check):
+                return self._stream_response(
+                    bearer, {**payload, "input": items, "tools": workspace_tools(),
+                             "parallel_tool_calls": False, "tool_choice": "auto" if allow_tools else "none"},
+                    emit, cancel, check=check)
+
+            return stream_workspace(history, request_round, cancel, workspace_handler, guard=workspace_guard)
+        return self._stream_response(bearer, payload, emit, cancel)
+
+    def _stream_response(self, bearer, payload, emit, cancel, *, check=None):
         body = json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
         if len(body) > 128 * 1024:
             raise SignInError("bad_input")
@@ -184,7 +199,11 @@ class PlanTransport:
             data = bytearray()
             output_bytes = 0
             while not cancel.is_set():
+                if check is not None:
+                    check()
                 line = response.readline(_LIMIT + 1)
+                if check is not None:
+                    check()
                 if not line:
                     break
                 if len(line) > _LIMIT:
@@ -204,7 +223,12 @@ class PlanTransport:
                         raise SignInError("provider_reply_invalid")
                     kind = event.get("type")
                     if kind == "response.completed":
-                        return
+                        if check is None:
+                            return
+                        result = event.get("response")
+                        if not isinstance(result, dict) or not isinstance(result.get("output"), list):
+                            raise SignInError("provider_reply_invalid")
+                        return result["output"]
                     if kind in ("response.failed", "response.incomplete", "error"):
                         reply = event.get("response", event)
                         raise SignInError(_remote_error(reply))

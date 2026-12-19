@@ -78,7 +78,7 @@ class PlanTransportTest(unittest.TestCase):
             row("duplicate", service_tiers=[{"id":"fast"}]), row("duplicate"),
         ]})
         self.assertEqual(self.transport.models("fixture-token"),[
-            {"id":"gpt-6.3-astra", "label":"gpt-6.3-astra", "reasoningEfforts":["low","medium","high","xhigh","max"]},
+            {"id":"gpt-6.3-astra", "label":"gpt-6.3-astra", "supportsWorkspaceTools":True},
             {"id":"gpt-6.3-astra-2026-12-15", "label":"gpt-6.3-astra-2026-12-15"},
             {"id":"with_metadata", "label":"with_metadata", "reasoningEfforts":["none","minimal","low","max"], "supportsFast":True},
             {"id":"only_legacy_speed", "label":"only_legacy_speed"},

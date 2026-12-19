@@ -1,13 +1,18 @@
 """Allowlisted native-only credential and chat surface for the bundled UI."""
 from __future__ import annotations
 
+from dataclasses import replace
 from pathlib import Path
+import secrets
 import threading
 
 from agent_chat import ChatHub, valid_model
 from chat_config import MAX_SKILL_BYTES, protect_key, safe_name
 from chat_catalog import ChatCatalogError
 from chat_attachments import ChatAttachments
+from chat_workspace import ChatWorkspace
+from chat_workspace_run import WorkspaceRun
+from chat_subscription import ID as PLAN_ID
 from host_locale import confirm, for_dialog
 from preview import open_regular_readonly
 from workspace import linklike
@@ -18,9 +23,12 @@ class AgentChatServices:
         self._agent_hub = None
         self._chat_attachments = ChatAttachments()
         self._agent_init_lock = threading.Lock()
+        self._workspace_grant_lock = threading.RLock()
+        self._workspace_grant = None
 
     def _close_agent_chat(self):
         self._chat_attachments.clear()
+        self._revoke_workspace()
         if self._agent_hub is not None:
             self._agent_hub.close()
 
@@ -53,17 +61,99 @@ class AgentChatServices:
         return self._chat(lambda hub,d:self._chat_attachments.remove(id))
 
     def agent_chat_start(self,provider,model,history,skillIds=None,agentId=None,attachmentIds=None,
-                         expectedScope=None,reasoningEffort=None,serviceTier=None):
+                         expectedScope=None,reasoningEffort=None,serviceTier=None,workspaceGrant=None):
         def start(hub,d):
             attachments=self._chat_attachments.select(attachmentIds if attachmentIds is not None else [])
             # A deliberate send in the trusted local composer is the consent;
             # the selected destination, model and attachments are visible there.
             plan=hub.plan(provider,model,history,skillIds,agentId,attachments,expectedScope,reasoningEffort,serviceTier)
+            if workspaceGrant is not None:
+                grant = self._active_workspace(workspaceGrant,provider,expectedScope)
+                if not any(row.get("id")==plan.model and row.get("supportsWorkspaceTools") is True
+                           for row in grant["models"]):
+                    raise ValueError("Este modelo não anunciou suporte a ferramentas do workspace.")
+                check = getattr(plan.adapter,"validate_workspace",None)
+                if callable(check):
+                    check(plan.model)
+                plan = replace(plan, workspace=WorkspaceRun(grant["broker"],grant["mode"],
+                    lambda: self._workspace_still_valid(grant)))
             started = hub.start(plan)
             for item in attachments:
                 self._chat_attachments.remove(item.id)
             return started
         return self._chat(start)
+
+    def _revoke_workspace(self):
+        with self._workspace_grant_lock:
+            old,self._workspace_grant = self._workspace_grant,None
+        if old is not None:
+            old["broker"].close()
+
+    def _workspace_still_valid(self, grant):
+        try:
+            with self._workspace_grant_lock:
+                if self._workspace_grant is not grant:
+                    return False
+                root=self._native.entry(grant["handle"],"dir")
+                return root.path==grant["path"] and root.path in self._native.roots and root.workspace==root.path
+        except (ValueError,OSError):
+            return False
+
+    def _active_workspace(self, token, provider=None, scope=None):
+        with self._workspace_grant_lock:
+            grant=self._workspace_grant
+            if (grant is None or not isinstance(token,str) or token!=grant["token"]
+                or (provider is not None and (grant["provider"]!=provider or grant["scope"]!=scope))
+                or not self._workspace_still_valid(grant)):
+                raise ValueError("O acesso expirou. Autorize novamente uma pasta aberta.")
+            return grant
+
+    def agent_chat_workspace_enable(self, root_id, provider, expected_scope, mode):
+        def enable(hub,d):
+            if (provider!=PLAN_ID or not isinstance(expected_scope,str) or not expected_scope
+                    or mode not in {"request","automatic","turbo"}):
+                raise ValueError("Escolha uma conexão ChatGPT e um modo válido.")
+            root=self._native.entry(root_id,"dir")
+            if root.workspace!=root.path or root.path not in self._native.roots:
+                raise ValueError("Escolha uma pasta aberta como raiz do workspace.")
+            broker=ChatWorkspace(root.path)
+            try:
+                models=hub.models(provider,expected_scope)
+                if not any(row.get("supportsWorkspaceTools") is True for row in models):
+                    raise ValueError("A conexão não informou modelos com ferramentas do workspace.")
+                label={"request":"Request View","automatic":"Automático","turbo":"Turbo restrito"}[mode]
+                note={"request":"As operações pedem aprovação.","automatic":"Consultas elegíveis são automáticas; edições pedem aprovação.",
+                      "turbo":"Consultas e criação de novos arquivos elegíveis são automáticas; edições existentes pedem aprovação."}[mode]
+                if not confirm(d,"Autorizar acesso ao workspace",
+                    "Permitir que o ChatGPT trabalhe só na pasta {folder}, em modo {mode}? Conteúdo de arquivos lidos poderá ser enviado para esta conta. {details} Não há acesso irrestrito nem execução de shell livre.",
+                    folder=root.path.name,mode=label,details=note):
+                    broker.close()
+                    return None
+                token=secrets.token_urlsafe(24)
+                grant={"broker":broker,"token":token,"provider":provider,"scope":expected_scope,
+                       "mode":mode,"models":models,"handle":root_id,"path":root.path}
+                with self._workspace_grant_lock:
+                    previous,self._workspace_grant=self._workspace_grant,grant
+                if previous is not None:
+                    previous["broker"].close()
+                return {"token":token,"mode":mode,"root":root.path.name}
+            except BaseException:
+                broker.close()
+                raise
+        return self._chat(enable)
+
+    def agent_chat_workspace_disable(self):
+        return self._chat(lambda hub,d:self._revoke_workspace())
+
+    def agent_chat_workspace_decide(self,id,approval,allow):
+        return self._chat(lambda hub,d:hub.workspace_decide(id,approval,allow))
+
+    def agent_chat_workspace_open_change(self,token,change):
+        def open_change(hub,d):
+            grant=self._active_workspace(token)
+            path=grant["broker"].change_path(change)
+            return self._native.grant(path,grant["path"],"file",grant["path"])
+        return self._chat(open_change)
 
     def agent_chat_poll(self,id,after=0):
         return self._chat(lambda hub,d:hub.poll(id,after))

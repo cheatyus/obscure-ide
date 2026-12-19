@@ -216,14 +216,15 @@ class PlanSessions:
         if binding != _catalog_binding(*self._bearer(active, refresh=False)):
             raise SignInError("account_changed")
         capabilities = {
-            row["id"]: (tuple(row.get("reasoningEfforts", ())), row.get("supportsFast") is True)
+            row["id"]: (tuple(row.get("reasoningEfforts", ())), row.get("supportsFast") is True,
+                        row.get("supportsWorkspaceTools") is True)
             for row in rows
         }
         with self._catalog_lock:
             self._catalog = binding, time.monotonic() + _CATALOG_TTL_SECONDS, capabilities
         return rows
 
-    def _validate_catalog(self, binding, model, reasoning_effort, service_tier):
+    def _validate_catalog(self, binding, model, reasoning_effort, service_tier, *, workspace_tools=False):
         with self._catalog_lock:
             if self._catalog is None:
                 raise SignInError("model_catalog_stale")
@@ -234,7 +235,9 @@ class PlanSessions:
             item = models.get(model)
             if item is None:
                 raise SignInError("model_not_in_catalog")
-            efforts, fast = item
+            efforts, fast, workspace = item
+            if workspace_tools and not workspace:
+                raise SignInError("workspace_tools_unavailable")
             if reasoning_effort is not None and reasoning_effort not in efforts:
                 raise SignInError("unsupported_reasoning_effort")
             if service_tier is not None and (service_tier != "fast" or not fast):
@@ -245,7 +248,12 @@ class PlanSessions:
             self._validate_catalog(_catalog_binding(*self._bearer(account_id, refresh=False)),
                                    model, reasoning_effort, service_tier)
 
-    def stream(self, model, history, emit, cancel, account_id=None, *, reasoning_effort=None, service_tier=None):
+    def validate_workspace(self, model, account_id=None):
+        self._validate_catalog(_catalog_binding(*self._bearer(account_id, refresh=False)),
+                               model, None, None, workspace_tools=True)
+
+    def stream(self, model, history, emit, cancel, account_id=None, *, reasoning_effort=None, service_tier=None,
+               workspace_handler=None):
         if cancel.is_set():
             raise SignInError("cancelled")
         active, bearer = self._bearer(account_id)
@@ -258,4 +266,18 @@ class PlanSessions:
                 options["reasoning_effort"] = reasoning_effort
             if service_tier is not None:
                 options["service_tier"] = service_tier
+        if workspace_handler is not None:
+            if not callable(workspace_handler):
+                raise SignInError("workspace_tools_unavailable")
+            binding = _catalog_binding(active, bearer)
+
+            def guard():
+                if cancel.is_set():
+                    raise SignInError("cancelled")
+                if binding != _catalog_binding(*self._bearer(active, refresh=False)):
+                    raise SignInError("account_changed")
+                self._validate_catalog(binding, model, reasoning_effort, service_tier, workspace_tools=True)
+
+            guard()
+            options.update(workspace_handler=workspace_handler, workspace_guard=guard)
         return self._transport.stream(bearer, model, history, emit, cancel, **options)

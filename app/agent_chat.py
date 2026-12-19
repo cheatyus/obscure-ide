@@ -1,4 +1,4 @@
-"""Native controller for chat. No agent command, file, or auto-executing tools."""
+"""Native chat controller with an explicit, scoped workspace tool grant."""
 from __future__ import annotations
 
 from dataclasses import dataclass, field
@@ -101,6 +101,7 @@ class ChatPlan:
     agent_label: str | None = None
     reasoning_effort: str | None = None
     service_tier: str | None = None
+    workspace: object | None = None
 
 
 @dataclass
@@ -111,6 +112,7 @@ class Turn:
     size: int = 0
     status: str = "running"
     message: str | None = None
+    workspace: object | None = None
 
 
 class ChatHub:
@@ -195,6 +197,8 @@ class ChatHub:
                                                         if effort in RESPONSES_EFFORTS]
                         if row.get("supportsFast") is True:
                             item["supportsFast"] = True
+                        if row.get("supportsWorkspaceTools") is True:
+                            item["supportsWorkspaceTools"] = True
                     items.append(item)
                 return items
             except Exception as exc:
@@ -261,7 +265,7 @@ class ChatHub:
                 raise ValueError("Já existe uma resposta em andamento.")
             while len(self._turns)>=MAX_TURNS:
                 del self._turns[next(iter(self._turns))]
-            turn=Turn()
+            turn=Turn(workspace=plan.workspace)
             self._turns[turn.id]=turn
         def receive(text):
             if not isinstance(text,str):
@@ -287,6 +291,8 @@ class ChatHub:
                     options["reasoning_effort"] = plan.reasoning_effort
                 if plan.service_tier is not None:
                     options["service_tier"] = plan.service_tier
+                if turn.workspace is not None:
+                    options["workspace_handler"] = turn.workspace.attach(turn.cancel)
                 plan.adapter.stream(plan.history,plan.model,receive,turn.cancel,**options)
                 with self._lock:
                     if turn.cancel.is_set():
@@ -319,7 +325,15 @@ class ChatHub:
             end=min(after+20,len(t.chunks))
             return {"chunks":[{"seq":i+1,"text":t.chunks[i]} for i in range(after,end)],
                     "next_cursor":end,"status":t.status if end==len(t.chunks) else "running",
-                    "message":t.message if end==len(t.chunks) else None}
+                    "message":t.message if end==len(t.chunks) else None,
+                    **({"workspace":t.workspace.snapshot()} if t.workspace is not None else {})}
+
+    def workspace_decide(self, id, approval, allow):
+        with self._lock:
+            run=self._turn(id).workspace
+        if run is None:
+            raise ValueError("Esta mensagem não usa acesso ao workspace.")
+        return run.decide(approval, allow)
 
     def cancel(self,id):
         with self._lock:
