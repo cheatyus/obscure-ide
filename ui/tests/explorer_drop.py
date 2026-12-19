@@ -75,18 +75,24 @@ def run():
 
         def assert_feedback(entry, hint, allowed):
             expect(ghost).to_be_visible()
-            expect(ghost).to_have_attribute("data-drag-allowed", str(allowed).lower())
             expect(ghost.locator(".obscure-drag-preview-label")).to_have_text(entry)
-            expect(ghost.locator(".obscure-drag-preview-detail")).to_contain_text(hint)
+            expect(ghost.locator(".obscure-drag-preview-detail")).to_have_text(hint)
+            if allowed is None:
+                assert ghost.get_attribute("data-drag-allowed") is None
+            else:
+                expect(ghost).to_have_attribute("data-drag-allowed", str(allowed).lower())
             expect(ghost.locator(".file-icon")).to_be_visible()
             assert ghost.evaluate("(el)=>getComputedStyle(el).pointerEvents") == "none"
 
         def assert_target(row, folder):
             expect(target).to_have_count(1)
             expect(row).to_have_attribute("data-explorer-drop-target", "move")
-            expect(row.locator(".explorer-move-target-badge")).to_have_text("Destino")
+            icon = row.locator(".explorer-move-target-badge")
+            expect(icon).to_have_attribute("aria-hidden", "true")
+            expect(icon.locator("svg")).to_be_visible()
+            expect(icon).to_have_text("")
             assert row.evaluate("""el=>getComputedStyle(el.closest('.explorer-root-header')||el).boxShadow
-                                      .match(/inset/g)?.length===2"""), folder
+                                      .match(/inset/g)?.length===1"""), folder
 
         def item(name):
             return explorer.get_by_role("button", name=name, exact=True)
@@ -123,12 +129,12 @@ def run():
         page.keyboard.press("Control+c")
         page.wait_for_function("calls.some(x=>x[0]==='copy'&&x[1]==='a2')")
         drag_hover(page, alpha, inbox)
-        assert_feedback("alpha.txt", "Texto · Mover para Entrada", True)
+        assert_feedback("alpha.txt", "Mover para Entrada", True)
         assert_target(inbox, "Entrada")
         # Feedback remains visible near the pointer over non-folder UI, even
         # at the viewport corner, without becoming a destination hitbox.
         page.mouse.move(1148, 738, steps=8)
-        assert_feedback("alpha.txt", "Solte sobre uma pasta", False)
+        assert_feedback("alpha.txt", "Escolha uma pasta", None)
         expect(target).to_have_count(0)
         page.wait_for_function("""()=> {
           const el=document.querySelector('[data-drag-preview="explorer"]');
@@ -193,7 +199,7 @@ def run():
         # A descendant is not a valid target, regardless of whether it is expanded.
         drag_hover(page, inbox, nested)
         expect(nested).not_to_have_attribute("data-explorer-drop-target", "move")
-        assert_feedback("Entrada", "Pasta · Não pode mover uma pasta para dentro dela mesma", False)
+        assert_feedback("Entrada", "Dentro da própria pasta", False)
         page.mouse.up()
         assert page.evaluate("calls.filter(x=>x[0]==='move').length") == calls_before
         drag_hover(page, inbox, conflict)

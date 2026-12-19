@@ -3,12 +3,12 @@ import { FolderInput } from "lucide-react";
 import { useI18n } from "../i18n";
 import { DragPreview } from "./DragPreview";
 import type { ExplorerDrop } from "./explorer-drop";
-import { FileGlyph, fileStyle } from "./FileIcon";
+import { FileGlyph } from "./FileIcon";
 
 const invalidLabels = {
-  "choose-folder": "Solte sobre uma pasta",
+  "choose-folder": "Escolha uma pasta",
   "same-folder": "Já está nesta pasta",
-  "inside-itself": "Não pode mover uma pasta para dentro dela mesma",
+  "inside-itself": "Dentro da própria pasta",
 } as const;
 
 /** Only this component tracks the pointer each frame; the tree updates when
@@ -21,15 +21,13 @@ export function ExplorerMoveFeedback({store}: {store: ExplorerDrop["feedback"]})
   const hint = inspection.destination
     ? t("Mover para {folder}", {folder: inspection.destination.entry.name})
     : t(invalidLabels[inspection.reason]);
+  const allowed = inspection.destination ? true : inspection.reason === "choose-folder" ? undefined : false;
   return <DragPreview kind="explorer" point={point} label={entry.name}
-    allowed={Boolean(inspection.destination)}
+    allowed={allowed}
     icon={<FileGlyph name={entry.name} kind={entry.kind}/>}
-    detail={t(fileStyle(entry.name, entry.kind).type) + " · " + hint}/>;
+    detail={hint}/>;
 }
 
 export function ExplorerMoveTargetBadge() {
-  const {t} = useI18n();
-  return <span className="explorer-move-target-badge" aria-hidden="true">
-    <FolderInput size={13} /><span>{t("Destino")}</span>
-  </span>;
+  return <span className="explorer-move-target-badge" aria-hidden="true"><FolderInput size={13} /></span>;
 }
