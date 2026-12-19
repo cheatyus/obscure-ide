@@ -24,7 +24,11 @@ def point(locator):
 
 
 def start_drag(page, source):
+    # Playwright waits for stable geometry before scrolling. The shell first
+    # measures the real sidebar width after a viewport / zoom change.
+    source.scroll_into_view_if_needed()
     x,y=point(source)
+    assert source.evaluate("(el,[x,y])=>el.contains(document.elementFromPoint(x,y))",[x,y])
     page.mouse.move(x,y);page.mouse.down();page.mouse.move(x+16,y+5,steps=6)
 
 
