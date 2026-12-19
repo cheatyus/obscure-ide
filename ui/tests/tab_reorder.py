@@ -89,7 +89,7 @@ def run():
         page.set_viewport_size({"width":890,"height":650})
         assert strip.evaluate("strip=>strip.scrollWidth>strip.clientWidth")
         strip.evaluate("""strip=>{
-          const first=[...strip.querySelectorAll('[role=tab]')].find(b=>b.textContent==='Extra-11.js');
+          const first=[...strip.querySelectorAll('[role=tab]')].find(b=>b.querySelector('.tab-label')?.textContent==='Extra-11.js');
           const item=first.closest('.tab'), rect=strip.getBoundingClientRect();
           strip.scrollLeft+=item.getBoundingClientRect().left-rect.left-22;
         }""")
@@ -97,7 +97,7 @@ def run():
         result=strip.locator(".tab-label").all_inner_texts()
         assert result.index("Extra-12.js")+1==result.index("Extra-11.js"),result
         assert not page.evaluate("window.diskCalls.length") and not all_errors,all_errors
-        print("PASS: same-strip order, insertion marker, manual order crosses dirty state, native undo and an overflowing tab strip; no disk calls.")
+        print("PASS: same-strip pointer and keyboard order, insertion marker, manual order crosses dirty state, native undo and an overflowing tab strip; no disk calls.")
         browser.close()
 
 if __name__=="__main__":
