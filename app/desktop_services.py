@@ -198,6 +198,44 @@ class WorkbenchServices:
             session = self._sessions.start_prepared_file(plan)
         return ({**session, "action": plan.action, "sourceId": file_id} if isinstance(session, dict) else session)
 
+    def session_launch_executable(self, file_id=None):
+        """Open one explicitly chosen local executable without compiling a project."""
+        from executable_run import inspect_executable, require_windows
+
+        def launch():
+            require_windows()
+            dialogs = self._native.dialogs
+            if file_id is None:
+                selected = dialogs.pick_executable()
+                if not selected:
+                    return None
+                if len(selected) != 1:
+                    raise LocalizedValueError("Selecione um .exe local válido do Windows.")
+                path = Path(selected[0])
+                root = path.parent
+            else:
+                entry = self._native.entry(file_id, "file")
+                path, root = entry.path, self._run_root(entry)
+
+            approved = inspect_executable(path, root)
+            if not confirm(dialogs, "Abrir executável",
+                           "Abrir sem compilar? O programa será iniciado com as suas permissões. Prossiga só se confiar neste arquivo.",
+                           suffix="\n\n" + str(path)):
+                return None
+
+            def still_granted():
+                if file_id is None:
+                    return True  # The picker authorized this exact item for this invocation only.
+                try:
+                    latest = self._native.entry(file_id, "file")
+                    return latest.path == path and self._run_root(latest) == root
+                except (OSError, ValueError):
+                    return False
+
+            session = self._sessions.start_existing_executable(approved, still_granted=still_granted)
+            return {**session, "action": "run", **({"sourceId": file_id} if file_id is not None else {})}
+        return self._reply(launch)
+
     def session_game_configurations(self, file_id):
         def choices():
             entry = self._native.entry(file_id, "file")

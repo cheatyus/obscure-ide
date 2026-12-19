@@ -26,11 +26,15 @@ def _image_identity(game):
     return (image.device, image.inode, image.size, image.mtime, image.ctime)
 
 
-@contextmanager
 def _pin_image(game):
+    return pin_image(game.path)
+
+
+@contextmanager
+def pin_image(path):
     """Keep the verified image readable but not replaceable through Windows launch."""
     if os.name != "nt":
-        with game.path.open("rb") as file:  # isolated POSIX fixture only; no native PE spawn
+        with path.open("rb") as file:  # isolated POSIX fixture only; no native PE spawn
             yield file
         return
 
@@ -43,7 +47,7 @@ def _pin_image(game):
     open_file.argtypes = (wintypes.LPCWSTR, wintypes.DWORD, wintypes.DWORD, wintypes.LPVOID,
                           wintypes.DWORD, wintypes.DWORD, wintypes.HANDLE)
     open_file.restype = wintypes.HANDLE
-    raw = open_file(str(game.path), 0x80000000, 1, None, 3, 0x00200000, None)
+    raw = open_file(str(path), 0x80000000, 1, None, 3, 0x00200000, None)
     # GENERIC_READ, FILE_SHARE_READ, OPEN_EXISTING, FILE_FLAG_OPEN_REPARSE_POINT.
     if raw == ctypes.c_void_p(-1).value:
         raise ctypes.WinError(ctypes.get_last_error())

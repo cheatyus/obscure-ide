@@ -47,6 +47,10 @@ class Dialogs:
     def pick_files(self):
         return self.window.create_file_dialog(self.webview.FileDialog.OPEN, allow_multiple=True) or ()
 
+    def pick_executable(self):
+        return self.window.create_file_dialog(self.webview.FileDialog.OPEN, allow_multiple=False,
+            file_types=(for_dialog(self, "Executáveis do Windows") + " (*.exe)",)) or ()
+
     def pick_plugins(self):
         return self.window.create_file_dialog(self.webview.FileDialog.OPEN, file_types=(
             for_dialog(self, "Extensões") + " (*.vsix;*.obscure-plugin;*.json)",

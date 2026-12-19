@@ -292,7 +292,7 @@ def _stat_tuple(info):
     return (info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns)
 
 
-def _check_pe(file, size: int, platform: str):
+def _check_pe(file, size: int, platform: str | None):
     header = file.read(64)
     if len(header) != 64 or header[:2] != b"MZ":
         raise ValueError
@@ -305,12 +305,21 @@ def _check_pe(file, size: int, platform: str):
         raise ValueError
     machine, = unpack("<H", header[4:6])
     optsize, flags, magic = unpack("<HHH", header[20:26])
-    if ((machine, magic) != _MACHINES[platform] or not flags & 0x0002 or flags & 0x2000
+    allowed = _MACHINES.values() if platform is None else (_MACHINES[platform],)
+    if ((machine, magic) not in allowed or not flags & 0x0002 or flags & 0x2000
             or optsize < 2 or offset + 24 + optsize > size):
         raise ValueError
+    if platform is None:
+        # Direct Open EXE accepts Windows user-mode console or GUI images only.
+        if flags & 0x1000 or optsize < 70:
+            raise ValueError
+        file.seek(offset + 24 + 68)
+        subsystem = file.read(2)
+        if subsystem not in (b"\x02\x00", b"\x03\x00"):
+            raise ValueError
 
 
-def _snapshot(path: Path, platform: str) -> Artifact:
+def _snapshot(path: Path, platform: str | None) -> Artifact:
     before = path.lstat()
     if not stat.S_ISREG(before.st_mode) or linklike(path):
         raise ValueError

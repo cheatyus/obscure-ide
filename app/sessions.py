@@ -668,6 +668,29 @@ class LocalSessions:
                 scratch.cleanup()
                 raise
 
+    def start_existing_executable(self, approved, *, still_granted):
+        """Start a verified image under a private Windows Job before it can run."""
+        from executable_run import start_verified_executable
+
+        with self._lock:
+            self._reserve_session()
+            process = start_verified_executable(approved, still_granted=still_granted,
+                env=_child_environment(), job_factory=_WindowsJob,
+                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+            path = approved.artifact.path
+            session = _Session(process, None, "executable", path.name, path.parent, "run", "utf-8")
+            self._sessions[session.id] = session
+            try:
+                session.begin()
+            except BaseException:
+                self._sessions.pop(session.id, None)
+                process.terminate()
+                process.wait()
+                process.stdout.close()
+                process.stderr.close()
+                raise
+            return session.describe()
+
     def list_tasks(self, workspace):
         return [{"id": name, "label": name} for name in _task_names(_local_directory(workspace))]
 
