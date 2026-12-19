@@ -20,7 +20,7 @@ from host_locale import DEFAULT_LOCALE, QUIT_CONFIRMATION, error_text, for_dialo
 from preferences import Preferences
 from win_chrome import WinChrome
 
-VERSION = "0.5.9"
+VERSION = "0.6.0"
 ROOT = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parents[1]))
 
 
