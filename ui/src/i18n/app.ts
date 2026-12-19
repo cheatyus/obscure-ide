@@ -1,5 +1,13 @@
 // Product-owned editor/workbench text; EN, FR, IT, RU.
 export const appLabels = {
+  "Dividir à direita":["Split right","Diviser à droite","Dividi a destra","Разделить вправо"],
+  "Dividir abaixo":["Split down","Diviser vers le bas","Dividi in basso","Разделить вниз"],
+  "Mover aba para outro grupo":["Move tab to other group","Déplacer l’onglet vers l’autre groupe","Sposta scheda nell’altro gruppo","Переместить вкладку в другую группу"],
+  "Mesclar grupo principal":["Merge primary group","Fusionner le groupe principal","Unisci gruppo principale","Объединить основную группу"],
+  "Grupo principal de editores":["Primary editor group","Groupe d’éditeurs principal","Gruppo editor principale","Основная группа редакторов"],
+  "Abas do grupo lateral":["Secondary group tabs","Onglets du groupe secondaire","Schede gruppo secondario","Вкладки второй группы"],
+  "Nova aba no grupo lateral":["New tab in secondary group","Nouvel onglet dans le groupe secondaire","Nuova scheda nel gruppo secondario","Новая вкладка во второй группе"],
+  "Grupo vazio":["Empty group","Groupe vide","Gruppo vuoto","Пустая группа"],
   "A análise não encontrou mudanças a aplicar.": ["Analysis found no changes to apply.", "L’analyse n’a trouvé aucune modification à appliquer.", "L’analisi non ha trovato modifiche da applicare.", "Анализ не выявил изменений для применения."],
   "A análise retornou alterações conflitantes.": ["Analysis returned conflicting changes.", "L’analyse a renvoyé des modifications incompatibles.", "L’analisi ha restituito modifiche in conflitto.", "Анализ вернул конфликтующие изменения."],
   "A ação faria alterações demais em um único arquivo.": ["This action would make too many changes to one file.", "Cette action modifierait trop d’éléments dans un même fichier.", "Questa azione apporterebbe troppe modifiche a un solo file.", "Это действие внесло бы слишком много изменений в один файл."],

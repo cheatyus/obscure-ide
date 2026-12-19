@@ -2,10 +2,10 @@ import { I18nProvider, translate } from "./i18n";
 import {
   useCallback,
   useEffect,
-  useLayoutEffect,
   useRef,
   useState,
   type MouseEvent as ReactMouseEvent,
+  type DragEvent as ReactDragEvent,
 } from "react";
 import {
   ArrowLeft,
@@ -15,6 +15,8 @@ import {
   Settings2,
   Code2,
   Columns2,
+  Rows2,
+  ArrowLeftRight,
   PanelBottom,
   Check,
   Clipboard,
@@ -79,7 +81,10 @@ import {
   type Visit,
 } from "./navigation";
 import { FileGlyph } from "./components/FileIcon";
-import { EditorFileTab } from "./components/EditorFileTab";
+import { EditorGroupTabStrip } from "./components/EditorGroupTabStrip";
+import { emptyEditorGroups, focusEditorSeat, joinEditorGroups, keepGroupedTabs, otherEditorSeat,
+  seatOf, selectGroupedTab, splitEditorGroups, type EditorSeat, type SplitAxis } from "./editor-groups";
+import "./components/editor-groups.css";
 import { PreviewViewer } from "./components/PreviewViewer";
 import { MarkdownPreview as Preview } from "./components/MarkdownPreview";
 import { Welcome } from "./components/Welcome";
@@ -236,8 +241,11 @@ export function App() {
     };
     return () => { delete window.obscureOpenTerminal; };
   }, []);
-  const [sideUid, setSideUid] = useState(""),
-    [sideFocused, setSideFocused] = useState(false);
+  const [groups, setGroups] = useState(emptyEditorGroups);
+  const sideFocused = groups.focus === "side";
+  const [dropSeat, setDropSeat] = useState<EditorSeat | null>(null);
+  const draggedTab = useRef<string | null>(null);
+  const [sideCursor, setSideCursor] = useState<[number,number]>([1,1]);
   const sideEditor = useRef<EditAPI>(null);
   const [renderEpoch, bumpEditor] = useState(0);
   const [sectionSet, setSectionSet] = useState(new Set(defaultSections)),
@@ -289,7 +297,6 @@ export function App() {
   const [movedSelection, setMovedSelection] = useState<string | null>(null);
   const [treeMenuRoot, setTreeMenuRoot] = useState<Workspace | null>(null);
   const [tabs, setTabs] = useState<Tab[]>([]),
-    [active, setActive] = useState(""),
     [panel, setPanel] = useState<Panel>("explorer"),
     [sidebar, showSidebar] = useState(true),
     [previewHidden, setPreviewHidden] = useState<Set<string>>(new Set()),
@@ -326,7 +333,6 @@ export function App() {
   const workspaceRef = useRef<Workspace | null>(null);
   workspaceRef.current = workspace;
   const rootLabel = useRef<HTMLDivElement>(null),
-    tabList = useRef<HTMLDivElement>(null),
     shellBody = useRef<HTMLDivElement>(null),
     centerStage = useRef<HTMLElement>(null),
     inMutation = useRef(false);
@@ -359,9 +365,10 @@ export function App() {
   const focusSequence = useRef(0);
   const docs = useRef<Tab[]>([]);
   docs.current = tabs;
-  const current = tabs.find((d) => d.uid === active);
-  const sideDoc = tabs.find((d) => d.uid === sideUid && d.uid !== active);
-  const focused = sideFocused && sideDoc ? sideDoc : current || sideDoc;
+  const current = tabs.find((d) => d.uid === groups.selected.main);
+  const sideDoc = tabs.find((d) => d.uid === groups.selected.side);
+  const focused = sideFocused ? sideDoc : current;
+  const viewMode = focused?.hexView ? "hex" : focused?.readonlyMode;
   const codeSeats = useRef<{main?:string;side?:string}>({});
   codeSeats.current = { main: isEditable(current) ? current.uid : undefined,
     side: isEditable(sideDoc) ? sideDoc.uid : undefined };
@@ -370,34 +377,27 @@ export function App() {
     ...tabs.filter((d) => d.text !== d.saved),
     ...tabs.filter((d) => d.text === d.saved),
   ];
-  const trail = folderLocation
-    ? trailFor(folderLocation.entry, folderLocation.workspace)
-    : current?.id
-      ? trailFor(
-          {
-            id: current.id,
-            name: current.name,
-            kind: "file",
-            ancestors: current.ancestors,
-          },
-          current.workspace || null,
-        )
-      : trailFor(null, null);
-  const draftTitle = current && !current.id ? current.name : "";
-  const viewMode = current?.hexView ? "hex" : current?.readonlyMode;
-  const preview =
-    !!current && isMd(current.name) && !previewHidden.has(current.uid);
-  function setMarkdownPreview(show: boolean) {
-    if (!current) return;
-    const uid = current.uid;
+  const listedIn = (seat:EditorSeat) => {
+    const byId = new Map(tabs.map(tab=>[tab.uid,tab]));
+    const rows=groups.tabs[seat].map(uid=>byId.get(uid)).filter((tab):tab is Tab=>!!tab);
+    return [...rows.filter(tab=>tab.text!==tab.saved),...rows.filter(tab=>tab.text===tab.saved)];
+  };
+  function setMarkdownPreview(uid: string, show: boolean) {
     setPreviewHidden((prev) => {
       const next = new Set(prev);
       show ? next.delete(uid) : next.add(uid);
       return next;
     });
   }
+  function setSideFocused(on: boolean) {
+    setGroups(state => focusEditorSeat(state,on ? "side" : "main"));
+  }
+  function retainGroupTabs(rows: readonly Tab[]) {
+    const ids = new Set(rows.map(row=>row.uid));
+    setGroups(state=>keepGroupedTabs(state,ids));
+  }
 
-  const selected = useRef(active);
+  const selected = useRef("");
   selected.current = focused?.uid || "";
   const count = useRef(0),
     opening = useRef(new Set<string>()),
@@ -466,14 +466,13 @@ export function App() {
     {
       record = true,
       reveal = false,
-    }: { record?: boolean; reveal?: boolean } = {},
+      seat,
+    }: { record?: boolean; reveal?: boolean; seat?: EditorSeat } = {},
   ) {
     setMovedSelection(null);
     returnToEditor();
-    if (sideUid === tab.uid) setSideUid("");
-    setSideFocused(false);
     setComparison(null);
-    setActive(tab.uid);
+    setGroups(state=>selectGroupedTab(state,tab.uid,seat));
     setFolderLocation(null);
     const visit = visitFromTab(tab);
     if (record && visit) history.record(visit);
@@ -500,16 +499,16 @@ export function App() {
     root: Workspace | null = null,
     record = true,
     reveal = false,
-    placement: "main" | "side" = "main",
+    placement?: EditorSeat,
   ) {
     const hit = docs.current.find((d) => d.id === entry.id);
     if (hit) {
-      if (placement === "side") placeSide(hit);
-      else activateTab(hit, { record, reveal });
+      activateTab(hit, { record, reveal, seat:placement });
       return;
     }
     if (entry.kind !== "file" || opening.current.has(entry.id)) return;
     opening.current.add(entry.id);
+    const seat = placement ?? groups.focus;
     try {
       const uid = rid(),
         stub = {
@@ -540,21 +539,12 @@ export function App() {
         }
       }
       setTabs((ts) => [...ts, newTab]);
-      if (placement === "side") placeSide(newTab);
-      else activateTab(newTab, { record, reveal });
+      activateTab(newTab, { record, reveal, seat });
     } finally {
       opening.current.delete(entry.id);
     }
   }
   openBridge.current = async (e) => openEntry(e);
-  function placeSide(tab: Tab) {
-    returnToEditor();
-    setComparison(null);
-    if (active === tab.uid)
-      setActive(docs.current.find((x) => x.uid !== tab.uid)?.uid || "");
-    setSideUid(tab.uid);
-    setSideFocused(true);
-  }
   async function openFiles() {
     const files = await result(bridge().choose_files());
     for (const item of files || []) await openEntry(item);
@@ -569,7 +559,8 @@ export function App() {
       revealFolder(asDirectory(folder), folder, { focus: false });
     }
   }
-  function newFile() {
+  function newFile() { addGroupFile(); }
+  function addGroupFile(seat?:EditorSeat) {
     returnToEditor();
     const uid = rid(),
       name = t("Sem título {number}", {number:++count.current});
@@ -586,9 +577,8 @@ export function App() {
         language: "Texto",
       },
     ]);
-    setSideFocused(false);
+    setGroups(state=>selectGroupedTab(state,uid,seat));
     setComparison(null);
-    setActive(uid);
     setFolderLocation(null);
   }
   async function save(which = selected.current, as = false): Promise<boolean> {
@@ -633,21 +623,10 @@ export function App() {
   }
   function remove(uid: string) {
     manualSaveOnly.current.delete(uid);
-    const ts = docs.current,
-      i = ts.findIndex((x) => x.uid === uid),
-      next = ts[i + 1] || ts[i - 1];
-    setTabs((t) => t.filter((x) => x.uid !== uid));
-    if (sideUid === uid) {
-      setSideUid("");
-      setSideFocused(false);
-    }
-    if (active === uid) {
-      if (next) activateTab(next, { record: false });
-      else {
-        setActive("");
-        setFolderLocation(null);
-      }
-    }
+    const next=docs.current.filter((x) => x.uid !== uid);
+    setTabs(rows=>rows.filter(x=>x.uid!==uid));
+    retainGroupTabs(next);
+    if (!next.length) setFolderLocation(null);
     setConfirm(null);
     setPreviewHidden((prev) => {
       if (!prev.has(uid)) return prev;
@@ -755,12 +734,7 @@ export function App() {
           (tab) => !tabWithin(tab, entry.id),
         );
         setTabs(survivors);
-        if (gone.some((x) => x.uid === sideUid)) {
-          setSideUid("");
-          setSideFocused(false);
-        }
-        if (gone.some((x) => x.uid === active))
-          setActive(survivors.at(-1)?.uid || "");
+        retainGroupTabs(survivors);
         setFolderLocation((old) =>
           old && below(old.entry, entry.id) ? null : old,
         );
@@ -804,12 +778,7 @@ export function App() {
       (t) => !t.workspace || ids.has(t.workspace.id),
     );
     setTabs(survivors);
-    if (!survivors.some((t) => t.uid === active))
-      setActive(survivors.at(-1)?.uid || "");
-    if (!survivors.some((t) => t.uid === sideUid)) {
-      setSideUid("");
-      setSideFocused(false);
-    }
+    retainGroupTabs(survivors);
   }
   function resetWorkspaceViews() {
     setCollapsedRoots(new Set());
@@ -842,12 +811,7 @@ export function App() {
     history.forgetWorkspace(folder.id);
     const survivors = docs.current.filter((x) => x.workspace?.id !== folder.id);
     setTabs(survivors);
-    if (!survivors.some((x) => x.uid === active))
-      setActive(survivors.at(-1)?.uid || "");
-    if (!survivors.some((x) => x.uid === sideUid)) {
-      setSideUid("");
-      setSideFocused(false);
-    }
+    retainGroupTabs(survivors);
     if (folderLocation?.workspace?.id === folder.id) setFolderLocation(null);
     if (target.current?.root.id === folder.id) target.current = null;
     notify(
@@ -1535,7 +1499,7 @@ export function App() {
     setBottomTab("terminal");
   }
   function jumpTo(line: number, column: number) {
-    (sideFocused ? sideEditor.current : editor.current)?.jumpTo?.(line, column);
+    if (focused) codeEditor(focused.uid)?.jumpTo(line,column);
   }
   async function loadPlugins() {
     const p = await result(bridge().list_plugins());
@@ -1598,22 +1562,46 @@ export function App() {
   }
   function search() {
     if (focused && !focused.readonlyMode && !focused.hexView)
-      (sideFocused ? sideEditor.current : editor.current)?.find();
+      codeEditor(focused.uid)?.find();
   }
-  function toggleHex() {
-    if (!current?.id || current.readonlyMode === "hex") return;
-    setTabs((ts) =>
-      ts.map((t) =>
-        t.uid === current.uid ? { ...t, hexView: !t.hexView } : t,
-      ),
-    );
+  function toggleHex(document = focused) {
+    if (!document?.id || document.readonlyMode === "hex") return;
+    setTabs(ts => ts.map(tab=>tab.uid===document.uid ? {...tab,hexView:!tab.hexView} : tab));
   }
   function previewMd() {
-    if (current && !viewMode && isMd(current.name))
-      setMarkdownPreview(!preview);
+    if (focused && !viewMode && isMd(focused.name))
+      setMarkdownPreview(focused.uid,previewHidden.has(focused.uid));
     else notify(t("Abra um README ou Markdown para visualizar a prévia."));
   }
+
+  function splitGroups(axis:SplitAxis) {
+    returnToEditor();
+    setComparison(null);
+    setGroups(state=>splitEditorGroups(state,axis));
+  }
+  function closeGroup(seat:EditorSeat) {
+    returnToEditor();
+    setGroups(state=>joinEditorGroups(state,seat));
+  }
+  function moveGroupTab(uid:string,destination:EditorSeat) {
+    const tab=docs.current.find(item=>item.uid===uid);
+    if(tab) activateTab(tab,{record:false,seat:destination});
+  }
+  const tabDragType="application/x-obscure-editor-tab";
+  function groupTabDrag(event:ReactDragEvent,uid:string|null) {
+    draggedTab.current=uid;
+    if(!uid) {setDropSeat(null);return;}
+    event.dataTransfer.effectAllowed="move";
+    event.dataTransfer.setData(tabDragType,"move");
+  }
+  function canDropGroupTab(event:ReactDragEvent,dest:EditorSeat) {
+    const uid=draggedTab.current;
+    return !!uid && seatOf(groups,uid)!==dest && event.dataTransfer.types.includes(tabDragType);
+  }
   const commands: Cmd[] = [
+    { label:"Dividir à direita",run:()=>splitGroups("columns") },
+    { label:"Dividir abaixo",run:()=>splitGroups("rows") },
+    { label:"Mover aba para outro grupo",run:()=>{if(focused)moveGroupTab(focused.uid,otherEditorSeat(groups.focus));},disabled:!focused },
     { label: "Novo arquivo", key: "Ctrl+N", run: newFile },
     { label: "Abrir arquivo…", key: "Ctrl+O", run: run(openFiles) },
     { label: "Abrir pasta…", key: "Ctrl+Shift+O", run: run(openFolder) },
@@ -1623,33 +1611,33 @@ export function App() {
       run: run(async () => {
         await save();
       }),
-      disabled: !current || !!viewMode,
+      disabled: !focused || !!viewMode,
     },
     {
       label: "Salvar como…",
       key: "Ctrl+Shift+S",
       run: run(async () => {
-        await save(active, true);
+        await save(undefined, true);
       }),
-      disabled: !current || !!viewMode,
+      disabled: !focused || !!viewMode,
     },
     {
       label: "Fechar aba",
       key: "Ctrl+W",
-      run: () => requestClose(active),
-      disabled: !current,
+      run: () => focused && requestClose(focused.uid),
+      disabled: !focused,
     },
     {
       label: "Localizar no arquivo",
       key: "Ctrl+F",
       run: search,
-      disabled: !current || !!viewMode,
+      disabled: !focused || !!viewMode,
     },
     {
       label: "Prévia Markdown",
       key: "Ctrl+Shift+M",
       run: previewMd,
-      disabled: !current || !!viewMode || !isMd(current.name),
+      disabled: !focused || !!viewMode || !isMd(focused.name),
     },
     {
       label: "Alternar barra lateral",
@@ -1660,14 +1648,14 @@ export function App() {
     {
       label: "Inserir snippet…",
       run: () => setSnippetDialog(true),
-      disabled: !current || !!viewMode,
+      disabled: !focused || !!viewMode,
     },
     {
-      label: current?.hexView
+      label: focused?.hexView
         ? "Voltar à visualização normal"
         : "Visualizar bytes em hexadecimal",
       run: toggleHex,
-      disabled: !current?.id || current.readonlyMode === "hex",
+      disabled: !focused?.id || focused.readonlyMode === "hex",
     },
   ];
   const fileMenu = fileCommands({
@@ -2072,7 +2060,7 @@ export function App() {
           !element?.closest(".cm-editor")
         )
           action = () => {
-            (sideFocused ? sideEditor.current : editor.current)?.find();
+            if(focused)codeEditor(focused.uid)?.find();
           };
         else if (k === "m" && e.shiftKey) action = previewMd;
         else if (
@@ -2104,24 +2092,6 @@ export function App() {
     window.addEventListener("keydown", key, true);
     return () => window.removeEventListener("keydown", key, true);
   });
-  useLayoutEffect(() => {
-    const scroller = tabList.current;
-    if (!scroller) return;
-    function revealActiveTab() {
-      if (!scroller) return;
-      const tab = scroller.querySelector('[aria-selected="true"]')?.closest(".tab");
-      if (!tab) return;
-      const view = scroller.getBoundingClientRect(), item = tab.getBoundingClientRect();
-      // The selected button's box does not include the sibling close control.
-      if (item.right > view.right) scroller.scrollLeft += Math.ceil(item.right - view.right);
-      else if (item.left < view.left && item.width <= view.width)
-        scroller.scrollLeft += Math.floor(item.left - view.left);
-    }
-    revealActiveTab();
-    const observer = new ResizeObserver(revealActiveTab);
-    observer.observe(scroller);
-    return () => observer.disconnect();
-  }, [active, terminalEditorVisible, orderedTabs.map((t) => t.uid).join("|")]);
   const tabHandlers = useRef({ activateTab, requestClose });
   tabHandlers.current = { activateTab, requestClose };
   const activateFileTab = useCallback((uid: string) => {
@@ -2129,6 +2099,96 @@ export function App() {
     if (tab) tabHandlers.current.activateTab(tab);
   }, []);
   const closeFileTab = useCallback((uid: string) => tabHandlers.current.requestClose(uid), []);
+  function terminalTab() {
+    if(!terminalInEditor) return undefined;
+    return <div className={"tab terminal-filetab" + (terminalEditorVisible ? " selected" : "")}>
+      <button type="button" role="tab" aria-label={t("Terminal no editor")} title={t("Terminal no editor")}
+        aria-selected={terminalEditorVisible} onClick={() => chooseBottom("terminal")}>
+        <SquareTerminal size={14} aria-hidden="true"/><span className="tab-label">{t("Terminal")}</span>
+      </button>
+      <button type="button" className="tab-x" aria-label={t("Fechar aba Terminal")}
+        title={t("Fechar aba sem encerrar a sessão")} onClick={() => { setTerminalInEditor(false); setLowerOpen(false); }}>
+        <X size={14} strokeWidth={2.4} aria-hidden="true"/>
+      </button>
+    </div>;
+  }
+  function newTabButton(seat:EditorSeat) {
+    const name=t(seat==="main" ? "Nova aba" : "Nova aba no grupo lateral");
+    return <button type="button" title={name} aria-label={name} className="add-tab"
+      onClick={()=>addGroupFile(seat)}><Plus size={15} aria-hidden="true"/></button>;
+  }
+  function renderEditorGroup(seat:EditorSeat) {
+    const side=seat==="side", doc=side ? sideDoc : current;
+    const folder=!side && !sideFocused ? folderLocation : null;
+    const mode=doc?.hexView ? "hex" : doc?.readonlyMode;
+    const canPreview=!!doc && isMd(doc.name) && !mode;
+    const showing=canPreview && !previewHidden.has(doc.uid);
+    const trail=folder ? trailFor(folder.entry,folder.workspace) : doc?.id
+      ? trailFor({id:doc.id,name:doc.name,kind:"file",ancestors:doc.ancestors}, doc.workspace || null)
+      : trailFor(null,null);
+    const button=(text:string, action:()=>void, icon:React.ReactNode, on=false) =>
+      <button type="button" title={t(text)} aria-label={t(text)} className={on ? "on" : undefined} onClick={action}>{icon}</button>;
+    const groupTools=<>
+      {newTabButton(seat)}
+      {!side && button("Dividir à direita",()=>splitGroups("columns"),<Columns2 size={14}/>)}
+      {!side && button("Dividir abaixo",()=>splitGroups("rows"),<Rows2 size={14}/>)}
+      {doc && button("Mover aba para outro grupo",()=>moveGroupTab(doc.uid,otherEditorSeat(seat)),<ArrowLeftRight size={14}/>)}
+      {groups.split && button(side ? "Fechar divisão" : "Mesclar grupo principal",()=>closeGroup(seat),<X size={14}/>)}
+    </>;
+    return <section className={"editor-group " + (side ? "split-side" : "editor-primary")}
+      aria-label={t(side ? "Editor lateral" : "Grupo principal de editores")}
+      data-editor-group={seat} data-active-group={groups.focus===seat || undefined}
+      data-group-drop={dropSeat===seat || undefined}
+      onFocusCapture={()=>setSideFocused(side)}
+      onDragOver={groups.split ? event=>{
+        if (!canDropGroupTab(event,seat)) return;
+        event.preventDefault();event.dataTransfer.dropEffect="move";setDropSeat(seat);
+      } : undefined}
+      onDragLeave={groups.split ? event=>{
+        if (!(event.relatedTarget instanceof Node && event.currentTarget.contains(event.relatedTarget)))
+          setDropSeat(before=>before===seat ? null : before);
+      } : undefined}
+      onDrop={groups.split ? event=>{
+        if(!canDropGroupTab(event,seat)) return;
+        event.preventDefault();event.stopPropagation();
+        const uid=draggedTab.current;
+        draggedTab.current=null;setDropSeat(null);
+        if(uid) moveGroupTab(uid,seat);
+      } : undefined}>
+      {(tabs.length>0 || groups.split || terminalInEditor) &&
+        <EditorGroupTabStrip tabs={listedIn(seat)} active={doc?.uid || ""}
+          label={t(side ? "Abas do grupo lateral" : terminalInEditor ? "Editores abertos" : "Arquivos abertos")}
+          activate={activateFileTab} close={closeFileTab} trailing={side ? undefined : terminalTab()}
+          tools={groupTools} drag={groups.split ? groupTabDrag : undefined}/>}
+      {(doc || folder) && <div className="crumb">
+        <Breadcrumb trail={trail} reveal={entry=>revealFolder(entry,folder?.workspace || doc?.workspace || null)}/>
+        {doc && !doc.id && !folder && <strong>{doc.name}</strong>}
+        <span className="flex-1"/>
+        {doc && <>
+          {mode && doc.saved!==doc.text && <small title={t("Os bytes exibidos correspondem à versão salva no disco.")}>{t("Rascunho preservado")}</small>}
+          {canPreview && button("Prévia Markdown",()=>setMarkdownPreview(doc.uid,!showing),<PanelRightOpen size={15}/>,showing)}
+          {doc.id && doc.readonlyMode!=="hex" && button(doc.hexView ? "Voltar à visualização normal" : "Visualizar bytes em hexadecimal",
+            ()=>toggleHex(doc),<Hash size={15}/>,mode==="hex")}
+          {!mode && <button type="button" title={t(side ? "Salvar editor lateral" : "Salvar")}
+            aria-label={t(side ? "Salvar editor lateral" : "Salvar arquivo")}
+            disabled={saving} onClick={run(async()=>{await save(doc.uid);})}><Save size={14}/></button>}
+        </>}
+      </div>}
+      {doc ? <div className={side ? "side-edit-area" : "edit-area"}>
+        {mode && doc.id ? <PreviewViewer key={doc.uid+"|"+mode} id={doc.id} name={doc.name}
+          mode={mode} showHex={()=>toggleHex(doc)}/> : <>
+          <Editor key={doc.uid+"|"+renderEpoch} ref={side ? sideEditor : editor} tab={doc}
+            focusOnMount={groups.focus===seat} onCodeContextMenu={event=>showCodeContext(event,doc)}
+            settings={editorScope(doc)} cache={cache.current}
+            onCursor={(line,col)=>(side ? setSideCursor : setCursor)([line,col])}
+            onEdit={(uid,text)=>setTabs(rows=>rows.map(tab=>tab.uid===uid ? {...tab,text} : tab))}/>
+          {showing && <Preview key={doc.uid} text={doc.text} close={()=>setMarkdownPreview(doc.uid,false)}/>}
+        </>}
+      </div> : groups.split ? <div className="editor-group-empty"><span>{t("Grupo vazio")}</span>
+        <button type="button" className="secondary sm" onClick={()=>addGroupFile(seat)}>{t("Novo arquivo")}</button>
+      </div> : <Welcome folder={run(openFolder)} file={run(openFiles)} newFile={newFile} commands={showPalette}/>}
+    </section>;
+  }
   const confirmTab = tabs.find((t) => t.uid === confirm),
     snippets = plugins.flatMap((p) =>
       p.snippets.map((s) => ({ ...s, plugin: p.name })),
@@ -2237,7 +2297,7 @@ export function App() {
           <button
             aria-label={t("Buscar no arquivo")}
             title={t("Buscar no arquivo (Ctrl+F)")}
-            disabled={!current || !!viewMode}
+            disabled={!focused || !!viewMode}
             onClick={search}
           >
             <Search />
@@ -2625,218 +2685,18 @@ export function App() {
         <section className="stage" ref={centerStage} aria-label={t("Coluna central")}
           data-terminal-full={terminalExpanded || undefined}
           data-terminal-editor={terminalEditorVisible || undefined}>
-          {(tabs.length > 0 || terminalInEditor) && (
-            <div className="tab-strip">
-              <div
-                className="tabs"
-                ref={tabList}
-                role="tablist"
-                aria-label={terminalInEditor ? t("Editores abertos") : t("Arquivos abertos")}
-              >
-                {orderedTabs.map((t) => (
-                  <EditorFileTab key={t.uid} id={t.uid} name={t.name}
-                    selected={t.uid === active && !terminalEditorVisible}
-                    dirty={t.text !== t.saved} activate={activateFileTab} close={closeFileTab} />
-                ))}
-                {terminalInEditor && <div className={"tab terminal-filetab" + (terminalEditorVisible ? " selected" : "")}>
-                  <button type="button" role="tab" aria-label={t("Terminal no editor")} title={t("Terminal no editor")}
-                    aria-selected={terminalEditorVisible} onClick={() => chooseBottom("terminal")}>
-                    <SquareTerminal size={14} aria-hidden="true" /><span className="tab-label">{t("Terminal")}</span>
-                  </button>
-                  <button type="button" className="tab-x" aria-label={t("Fechar aba Terminal")}
-                    title={t("Fechar aba sem encerrar a sessão")}
-                    onClick={() => { setTerminalInEditor(false); setLowerOpen(false); }}><X size={14} strokeWidth={2.4} aria-hidden="true" /></button>
-                </div>}
-              </div>
-              <button
-                title={t("Novo arquivo")}
-                aria-label={t("Nova aba")}
-                className="add-tab"
-                onClick={newFile}
-              >
-                <Plus size={15} />
-              </button>
-            </div>
-          )}
-          {(current || folderLocation) && (
-            <div className="crumb">
-              <Breadcrumb
-                trail={trail}
-                reveal={(entry) =>
-                  revealFolder(
-                    entry,
-                    folderLocation?.workspace || current?.workspace || null,
-                  )
-                }
-              />
-              {draftTitle && !folderLocation && <strong>{draftTitle}</strong>}
-              <span className="flex-1" />
-              {current && (
-                <>
-                  {viewMode && current.saved !== current.text && (
-                    <small title={t("Os bytes exibidos correspondem à versão salva no disco.")}>{t("Rascunho preservado")} </small>
-                  )}
-                  {isMd(current.name) && !viewMode && (
-                    <button
-                      title={t("Prévia Markdown")}
-                      aria-label={t("Prévia Markdown")}
-                      className={preview ? "on" : ""}
-                      onClick={previewMd}
-                    >
-                      <PanelRightOpen size={15} />
-                    </button>
-                  )}
-                  {current.id && current.readonlyMode !== "hex" && (
-                    <button
-                      title={
-                        current.hexView
-                          ? t("Voltar à visualização normal")
-                          : t("Visualizar bytes em hexadecimal")
-                      }
-                      aria-label={
-                        current.hexView
-                          ? t("Voltar à visualização normal")
-                          : t("Visualizar bytes em hexadecimal")
-                      }
-                      className={viewMode === "hex" ? "on" : ""}
-                      onClick={toggleHex}
-                    >
-                      <Hash size={15} />
-                    </button>
-                  )}
-                  {!viewMode && (
-                    <button
-                      title={t("Salvar")}
-                      aria-label={t("Salvar arquivo")}
-                      disabled={saving}
-                      onClick={run(async () => {
-                        await save(current.uid);
-                      })}
-                    >
-                      <Save size={14} />
-                    </button>
-                  )}
-                </>
-              )}
-            </div>
+          {(comparison || terminalExpanded) && (tabs.length > 0 || terminalInEditor) && (
+            <EditorGroupTabStrip tabs={orderedTabs} active={terminalEditorVisible ? "" : focused?.uid || ""}
+              label={terminalInEditor ? t("Editores abertos") : t("Arquivos abertos")}
+              activate={activateFileTab} close={closeFileTab} trailing={terminalTab()}
+              tools={newTabButton("main")}/>
           )}
           {comparison ? (
             <ComparePanel diff={comparison} close={() => setComparison(null)} />
           ) : (
-            <div className="editor-split">
-              {current ? (
-                <div
-                  className="edit-area"
-                  onFocusCapture={() => setSideFocused(false)}
-                >
-                  {viewMode && current.id ? (
-                    <PreviewViewer
-                      key={current.uid + "|" + viewMode}
-                      id={current.id}
-                      name={current.name}
-                      mode={viewMode}
-                      showHex={toggleHex}
-                    />
-                  ) : (
-                    <>
-                      <Editor
-                        key={current.uid + "|" + renderEpoch}
-                        ref={editor}
-                        tab={current}
-                        onCodeContextMenu={(event) => showCodeContext(event, current)}
-                        settings={editorScope(current)}
-                        cache={cache.current}
-                        onCursor={(l, c) => setCursor([l, c])}
-                        onEdit={(uid, text) =>
-                          setTabs((xs) =>
-                            xs.map((d) => (d.uid === uid ? { ...d, text } : d)),
-                          )
-                        }
-                      />
-                      {preview && isMd(current.name) && (
-                        <Preview
-                          key={current.uid}
-                          text={current.text}
-                          close={() => setMarkdownPreview(false)}
-                        />
-                      )}
-                    </>
-                  )}
-                </div>
-              ) : (
-                <Welcome
-                  folder={run(openFolder)}
-                  file={run(openFiles)}
-                  newFile={newFile}
-                  commands={showPalette}
-                />
-              )}
-              {sideDoc && (
-                <section
-                  className="split-side"
-                  aria-label={t("Editor lateral")}
-                  onFocusCapture={() => setSideFocused(true)}
-                >
-                  <header>
-                    <Columns2 size={15} />
-                    <FileGlyph name={sideDoc.name} />
-                    <span>
-                      {sideDoc.name}
-                      {sideDoc.text !== sideDoc.saved ? " •" : ""}
-                    </span>
-                    {!sideDoc.readonlyMode && !sideDoc.hexView && (
-                      <button
-                        title={t("Salvar editor lateral")}
-                        aria-label={t("Salvar editor lateral")}
-                        onClick={run(async () => {
-                          await save(sideDoc.uid);
-                        })}
-                      >
-                        <Save size={14} />
-                      </button>
-                    )}
-                    <button
-                      title={t("Fechar divisão")}
-                      aria-label={t("Fechar divisão")}
-                      onClick={() => {
-                        setSideUid("");
-                        setSideFocused(false);
-                      }}
-                    >
-                      <X size={15} />
-                    </button>
-                  </header>
-                  {sideDoc.id && (sideDoc.readonlyMode || sideDoc.hexView) ? (
-                    <PreviewViewer
-                      id={sideDoc.id}
-                      name={sideDoc.name}
-                      mode={sideDoc.hexView ? "hex" : sideDoc.readonlyMode!}
-                      showHex={() =>
-                        setTabs((rows) =>
-                          rows.map((t) =>
-                            t.uid === sideDoc.uid ? { ...t, hexView: true } : t,
-                          ),
-                        )
-                      }
-                    />
-                  ) : (
-                    <Editor
-                      key={sideDoc.uid + "|" + renderEpoch}
-                      ref={sideEditor}
-                      tab={sideDoc}
-                      onCodeContextMenu={(event) => showCodeContext(event, sideDoc)}
-                      settings={editorScope(sideDoc)}
-                      cache={cache.current}
-                      onCursor={(l, c) => setCursor([l, c])}
-                      onEdit={(uid, text) =>
-                        setTabs((rows) =>
-                          rows.map((t) => (t.uid === uid ? { ...t, text } : t)),
-                        )
-                      }
-                    />
-                  )}
-                </section>
-              )}
+            <div className="editor-split editor-group-layout" data-split={groups.split ? groups.axis : undefined}>
+              {renderEditorGroup("main")}
+              {groups.split && renderEditorGroup("side")}
             </div>
           )}
           <div className="terminal-slot" data-terminal-slot="editor" ref={terminalSlots.editor} hidden={!terminalEditorVisible} />
@@ -2865,7 +2725,7 @@ export function App() {
                 /\.(?:[cm]?js|py|ps1|cmd|bat)$/i.test(focused.name)
                 ? {id: focused.id, name: focused.name} : null}
               getSelectedText={() => focused && !focused.hexView && !focused.readonlyMode
-                ? (sideFocused ? sideEditor.current : editor.current)?.selectedText() || ""
+                ? codeEditor(focused.uid)?.selectedText() || ""
                 : ""}
               workingFolders={roots}
               folderId={focused?.workspace?.id ?? workspace?.id}
@@ -2946,18 +2806,18 @@ export function App() {
           <span>{t("Somente leitura ·")} {viewMode === "hex" ? t("Hexadecimal") : "PNG"}
           </span>
         )}
-        {current && !viewMode && (
+        {focused && !viewMode && (
           <>
-            <span>{t("Ln {line}, Col {column}", {line:cursor[0],column:cursor[1]})}
+            <span>{t("Ln {line}, Col {column}", {line:(sideFocused ? sideCursor : cursor)[0],column:(sideFocused ? sideCursor : cursor)[1]})}
             </span>
-            <span>{current.encoding?.toUpperCase()}</span>
+            <span>{focused.encoding?.toUpperCase()}</span>
             <span>
-              {current.newline
+              {focused.newline
                 ?.replace("\r\n", "CRLF")
                 .replace("\n", "LF")
                 .replace("\r", "CR")}
             </span>
-            <span>{t(current.language || lang(current.name))}</span>
+            <span>{t(focused.language || lang(focused.name))}</span>
           </>
         )}
         <button aria-label={t("Comandos")} title={t("Comandos")} onClick={showPalette}>
@@ -3145,7 +3005,7 @@ export function App() {
                   className="command-item"
                   key={i}
                   onClick={() => {
-                    editor.current?.insert(s.body);
+                    if(focused)codeEditor(focused.uid)?.insert(s.body);
                     setSnippetDialog(false);
                   }}
                 >

@@ -1,5 +1,5 @@
 import { useI18n } from "../i18n";
-import { memo } from "react";
+import { memo, type DragEvent } from "react";
 import { X } from "lucide-react";
 import { FileGlyph, fileStyle } from "./FileIcon";
 import "./editor-tabs.css";
@@ -11,13 +11,15 @@ type Props = {
   dirty: boolean;
   activate: (id: string) => void;
   close: (id: string) => void;
+  drag?: (event:DragEvent,uid:string|null)=>void;
 };
 
 /** Keep tab repainting independent of cursor, terminal output and sibling tabs. */
-export const EditorFileTab = memo(function EditorFileTab({ id, name, selected, dirty, activate, close }: Props) {
+export const EditorFileTab = memo(function EditorFileTab({ id, name, selected, dirty, activate, close, drag }: Props) {
   const { t: tr } = useI18n();
   const type = tr(fileStyle(name).type);
-  return <div className={"tab" + (selected ? " selected" : "") + (dirty ? " tab-dirty" : "")}>
+  return <div draggable={drag ? true : undefined} onDragStart={drag ? e=>drag(e,id) : undefined}
+    onDragEnd={drag ? e=>drag(e,null) : undefined} className={"tab" + (selected ? " selected" : "") + (dirty ? " tab-dirty" : "")}>
     <button type="button" role="tab" aria-selected={selected}
       aria-description={dirty ? type + " · " + tr("Alterações não salvas") : type}
       title={name + " · " + type} onClick={() => activate(id)}>

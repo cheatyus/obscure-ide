@@ -226,10 +226,11 @@ interface Props {
   onCursor: (a: number, b: number) => void;
   cache: Map<string, EditorState>;
   settings?: ScopedEditorSettings;
+  focusOnMount?: boolean;
   onCodeContextMenu?: (event: MouseEvent<HTMLDivElement>) => void;
 }
 export const Editor = forwardRef<EditAPI, Props>(function Editor(
-  { tab, onEdit, onCursor, cache, settings, onCodeContextMenu },
+  { tab, onEdit, onCursor, cache, settings, focusOnMount = true, onCodeContextMenu },
   ref,
 ) {
   const { locale } = useI18n();
@@ -251,6 +252,8 @@ export const Editor = forwardRef<EditAPI, Props>(function Editor(
   ], [numbers, wraps, tabSize, locale]);
   const initialOptions = useRef(currentOptions);
   initialOptions.current = currentOptions;
+  const initialFocus = useRef(focusOnMount);
+  initialFocus.current = focusOnMount;
   const fontOverrides = family || fontSize ? {
     "--obs-scoped-font-family": family,
     "--obs-code-font": fontSize ? fontSize + "px" : undefined,
@@ -362,7 +365,7 @@ export const Editor = forwardRef<EditAPI, Props>(function Editor(
     const v = new EditorView({ state, parent: place.current });
     view.current = v;
     setInstance(v);
-    v.focus();
+    if(initialFocus.current)v.focus();
     const h = state.selection.main.head,
       l = state.doc.lineAt(h);
     callbacks.current.onCursor(l.number, h - l.from + 1);
