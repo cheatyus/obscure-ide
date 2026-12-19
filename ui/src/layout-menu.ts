@@ -2,6 +2,7 @@ import { Columns2, LayoutPanelLeft, PanelBottom, PanelLeft, PanelRight, PanelTop
 import type { MenuAction } from "./components/ContextMenu";
 import type { usePreferences } from "./prefs";
 import { layoutPreset, resetWorkbenchLayout, type WorkbenchLayout } from "./workbench-layout";
+import { resetToolLayout } from "./tool-layout";
 
 type LayoutPreferences = Pick<ReturnType<typeof usePreferences>, "ready" | "settings" | "setLayout" | "update">;
 type LayoutCommand = Extract<MenuAction, {run: () => void}>;
@@ -45,5 +46,7 @@ export function layoutMenu(prefs: LayoutPreferences, run: RunLayout): MenuAction
     preset("Aplicar layout de foco", "focus"),
     preset("Aplicar layout com painel", "terminal"),
     preset("Restaurar layout padrão", "default"),
+    { label: "Restaurar encaixe das ferramentas", group: "Modelos de disposição", disabled: !prefs.ready,
+      run: run(async () => { await prefs.update({ toolLayout: resetToolLayout() }); }) },
   ] };
 }

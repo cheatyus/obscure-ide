@@ -136,5 +136,6 @@ export const menuLabels = {
   "Modelos de disposição": ["Layout Presets", "Préréglages de disposition", "Layout predefiniti", "Шаблоны раскладки"],
   "Aplicar layout de foco": ["Apply Focus Layout", "Appliquer le mode de concentration", "Applica layout concentrazione", "Включить режим концентрации"],
   "Aplicar layout com painel": ["Apply Layout with Panel", "Appliquer la disposition avec panneau", "Applica layout con pannello", "Применить раскладку с панелью"],
+  "Restaurar encaixe das ferramentas": ["Restore Default Tool Docking", "Rétablir l’ancrage par défaut des outils", "Ripristina l’ancoraggio predefinito degli strumenti", "Восстановить исходное расположение инструментов"],
   "Restaurar layout padrão": ["Restore Default Layout", "Restaurer la disposition par défaut", "Ripristina layout predefinito", "Восстановить раскладку по умолчанию"],
 } as const satisfies Record<string, readonly [en: string, fr: string, it: string, ru: string]>;
