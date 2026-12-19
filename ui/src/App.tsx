@@ -2,6 +2,7 @@ import { I18nProvider, translate } from "./i18n";
 import {
   useCallback,
   useEffect,
+  useLayoutEffect,
   useRef,
   useState,
   type MouseEvent as ReactMouseEvent,
@@ -1743,7 +1744,7 @@ export function App() {
       { label: "Layout", run: () => setPreferenceSection("layout"), group: "Layout", icon: LayoutPanelLeft },
       layoutMenu(prefs, run),
       menuCommand({ ...commands[8], label: "Barra lateral principal", key: prefs.bindings.primarySidebar }, "Layout", PanelLeftOpen),
-      { label: "Painel inferior", key: prefs.bindings.panel, group: "Layout", icon: PanelBottom,
+      { label: fitted.panelPosition === "bottom" ? "Painel inferior" : "Alternar painel", key: prefs.bindings.panel, group: "Layout", icon: PanelBottom,
         run: toggleLower },
       { label: "Minimapa", icon: MapIcon, group: "Layout", checked: prefs.settings.minimap, disabled: !prefs.ready,
         run: run(() => prefs.update({ minimap: !prefs.settings.minimap })) },

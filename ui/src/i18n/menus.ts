@@ -63,6 +63,7 @@ export const menuLabels = {
   "Alto contraste": ["High Contrast", "Contraste élevé", "Contrasto elevato", "Высокая контрастность"],
   "Configurar workspace…": ["Configure Workspace…", "Configurer l’espace de travail…", "Configura area di lavoro…", "Настроить рабочую область…"],
   "Alternar barra lateral": ["Toggle Sidebar", "Afficher ou masquer la barre latérale", "Mostra o nascondi la barra laterale", "Показать или скрыть боковую панель"],
+  "Alternar painel": ["Toggle Panel", "Afficher ou masquer le panneau", "Mostra o nascondi il pannello", "Показать или скрыть панель"],
   "Alternar painel inferior": ["Toggle Bottom Panel", "Afficher ou masquer le panneau inférieur", "Mostra o nascondi il pannello inferiore", "Показать или скрыть нижнюю панель"],
 
   "Ir para…": ["Go to…", "Accéder à…", "Vai a…", "Перейти к…"],
