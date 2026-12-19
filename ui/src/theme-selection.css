@@ -4,18 +4,35 @@
 :root[data-theme] .cm-editor .cm-content {color:var(--code-text);}
 :root[data-theme] .cm-editor > .cm-scroller > .cm-selectionLayer .cm-selectionBackground {
   background: var(--code-select-inactive);
-  box-shadow: inset 0 -1px var(--code-select-edge);
+  border-radius: 1px;
 }
 :root[data-theme] .cm-editor.cm-focused > .cm-scroller > .cm-selectionLayer .cm-selectionBackground {
   background: var(--select);
 }
-:root[data-theme] .cm-editor .cm-content :is(.cm-searchMatch,.cm-searchMatch-selected) {
-  color: var(--code-text);
-  background: color-mix(in srgb,var(--editor) 72%,var(--code-select-edge));
+/* Keep the real native selection for input, clipboard, drag and AT, but
+   paint it only once. Native caret, touch handles and IME stay native. */
+:root[data-theme] .cm-editor .cm-line::selection,
+:root[data-theme] .cm-editor .cm-line ::selection {
+  background: transparent;
+  color: currentColor;
+}
+:root[data-theme] .cm-editor .cm-content[contenteditable] {caret-color:var(--code-text);}
+:root[data-theme] .cm-editor .cm-selectionLayer {display:block !important;width:1px;height:1px;transform-origin:0 0;pointer-events:none;}
+:root[data-theme] .cm-editor:not(.cm-focused) .cm-selectionLayer .cm-cursor-secondary {display:none;}
+:root[data-theme] .cm-editor.cm-focused > .cm-scroller .cm-selectionLayer .cm-cursor-secondary {
+  display:block;
+  border-color:var(--code-text);
+}
+:root[data-theme] .cm-editor .cm-content .cm-searchMatch {
+  background: var(--find-other-bg);
+  color:var(--find-other-fg);
+  outline: 1px solid var(--find-other-edge);
+  outline-offset: -1px;
 }
 :root[data-theme] .cm-editor .cm-content .cm-searchMatch-selected {
-  outline: 1px solid var(--code-select-edge);
-  outline-offset: -1px;
+  background: var(--find-current-bg);
+  color:var(--find-current-fg);
+  outline-color:var(--find-current-edge);
 }
 :root[data-theme] .obs-preferences .pref-theme-options .pref-theme-option {
   min-height: 30px;
@@ -46,7 +63,8 @@
   outline-offset: -2px;
 }
 :root[data-contrast="high"] .cm-editor > .cm-scroller > .cm-selectionLayer .cm-selectionBackground {
-  box-shadow: inset 0 -2px var(--code-select-edge);
+  outline: 1px solid var(--code-select-edge);
+  outline-offset: -1px;
 }
 @media (forced-colors: active) {
   :root[data-theme] .cm-editor .cm-selectionLayer .cm-selectionBackground {

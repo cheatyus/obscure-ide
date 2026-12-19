@@ -7,7 +7,6 @@ import {
   lineNumbers,
   highlightActiveLine,
   highlightActiveLineGutter,
-  drawSelection,
   highlightSpecialChars,
 } from "@codemirror/view";
 import {
@@ -43,6 +42,7 @@ import { isMd } from "../bridge";
 import { floatingFindPanel } from "./FindPanel";
 import { EditorMinimap, minimapUpdates } from "./EditorMinimap";
 import { editorGuides } from "./editorGuides";
+import { editorSelectionLayer } from "./editorSelection";
 import "./editor-navigation.css";
 import "./editor-settings.css";
 
@@ -331,7 +331,7 @@ export const Editor = forwardRef<EditAPI, Props>(function Editor(
               scopedConfig.of(initialOptions.current),
               EditorState.allowMultipleSelections.of(true),
               highlightActiveLine(),
-              drawSelection(),
+              editorSelectionLayer,
               highlightSpecialChars(),
               history(),
               indentOnInput(),

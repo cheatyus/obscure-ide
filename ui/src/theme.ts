@@ -72,6 +72,21 @@ export function applyTheme(colors:Colors|null){
   const selected=blend(editor,accent,light?.16:.22);
   const range=editorSelection(editor,accent,value("editor.selectionBackground",selected),target);
   const selection=range.active;
+  // Composite VS Code's optional alpha colors against the actual canvas.
+  const onEditor=(color:string)=>color.length===9 ? blend(editor,color,parseInt(color.slice(7),16)/255) : color;
+  const codeText=range.foreground(txt);
+  const syntax=Object.fromEntries(Object.entries(light?syntaxLight:syntaxDark)
+    .map(([k,v])=>[k,range.foreground(value("syntax."+k,v))]));
+  const ink=[codeText,...Object.values(syntax)];
+  const customInactive=onEditor(value("editor.inactiveSelectionBackground",range.inactive));
+  // An imported theme can use an opaque white selection on dark (or vice
+  // versa). Prefer its exact inactive color, but never erase the actual code.
+  const inactive=([customInactive,...[.8,.6,.4,.2].map(p=>blend(editor,customInactive,p)),range.inactive,editor]
+    .find(bg=>ink.every(fg=>ratio(fg,bg)>=target)) ?? range.inactive).toLowerCase();
+  // Independent Find colors: the active result has a definite edge, while
+  // other occurrences use a quieter fill that doesn't obscure the spelling.
+  const findCurrent=onEditor(value("editor.findMatchBackground",light?"#e9a43977":"#cf8c2480"));
+  const findOther=onEditor(value("editor.findMatchHighlightBackground",light?"#e9a43945":"#cf8c243f"));
   const selectEdge=legible(accent,editor,high?7:3);
   const menuHover=blend(menu,accent,light?.14:.25);
   const themeChoice=blend(menu,accent,light?.18:.29);
@@ -102,8 +117,13 @@ export function applyTheme(colors:Colors|null){
     "--tab":value("tab.inactiveBackground",top),"--active-tab":active,
     "--select":selection,
     "--selection-text":range.foreground(txt),
-    "--code-select-inactive":range.inactive,"--code-select-edge":selectEdge,
-    "--code-text":range.foreground(txt),
+    "--code-select-inactive":inactive,"--code-select-edge":selectEdge,
+    "--code-text":codeText,
+    "--find-current-bg":findCurrent,"--find-other-bg":findOther,
+    "--find-current-edge":value("editor.findMatchBorder",legible(accent,findCurrent,3)),
+    "--find-other-edge":value("editor.findMatchHighlightBorder",high?legible(accent,findOther,4.5):"transparent"),
+    "--find-current-fg":legible(value("editor.findMatchForeground",txt),findCurrent,target),
+    "--find-other-fg":legible(value("editor.findMatchHighlightForeground",txt),findOther,target),
     "--theme-choice-bg":themeChoice,"--theme-choice-text":legible(value("menu.foreground",txt),themeChoice,target),
     "--theme-choice-mark":legible(accent,themeChoice,high?7:4.5),
     "--theme-focus":focus,"--theme-check":check,
@@ -131,8 +151,7 @@ export function applyTheme(colors:Colors|null){
     "--theme-button-text":legible(value("button.foreground",light?"#ffffff":"#141414"),button,target),
     "--theme-button-hover-text":legible(value("button.foreground",light?"#ffffff":"#141414"),buttonHover,target),
   };
-  for(const [k,v] of Object.entries(light?syntaxLight:syntaxDark))
-    vars["--syntax-"+k]=range.foreground(value("syntax."+k,v));
+  for(const [k,v] of Object.entries(syntax)) vars["--syntax-"+k]=v;
   const root=document.documentElement;root.dataset.theme=light?"light":"dark";root.dataset.contrast=high?"high":"normal";
   root.style.colorScheme=light?"light":"dark";
   for(const [key,v] of Object.entries(vars))root.style.setProperty(key,v);
