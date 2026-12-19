@@ -7,7 +7,7 @@ from pathlib import Path
 import subprocess
 import threading
 
-from compiled_run import _quiet, _start_suspended_windows
+from compiled_run import _quiet, _start_suspended_windows, wait_for_owned_tree
 from host_locale import LocalizedValueError, error_text, translate
 from msbuild_game import (PROBE_MANIFEST, VerifiedGame, _within, plan_game_build, plan_property_probe,
                           same_verified_game, snapshot_game_target, verify_game_build, verify_property_probe)
@@ -146,7 +146,7 @@ class GameSequence:
         if self.job is not None:
             _quiet(self.job.close)
             self.job = None
-        if self.native:
+        if self.native and self.child is child:
             _quiet(child.close)
         self.child = None
 
@@ -196,7 +196,16 @@ class GameSequence:
             if started is not None:
                 started()
             if timeout is None:
-                return child.wait()
+                code = child.wait()
+                if self.native and launch_image is not None and job is not None:
+                    # Only the verified final image may intentionally hand off
+                    # to a child. MSBuild probe/build stages still close their
+                    # jobs immediately on exit, so build workers never linger.
+                    with self.lock:
+                        self.child = None
+                        child.close()
+                    wait_for_owned_tree(job, self.cancel)
+                return code
             try:
                 return child.wait(timeout=timeout)
             except subprocess.TimeoutExpired:

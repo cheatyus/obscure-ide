@@ -7,7 +7,7 @@ from pathlib import Path
 import threading
 import unicodedata
 
-from compiled_run import _quiet, _start_suspended_windows
+from compiled_run import _quiet, _start_suspended_windows, wait_for_owned_tree
 from game_sequence import _identity, _process_image, pin_image
 from host_locale import LocalizedValueError
 from msbuild_game import Artifact, _part_ok, _snapshot
@@ -66,7 +66,8 @@ class _OwnedExecutable:
         self.child, self.job, self.stdout, self.stderr = child, job, stdout, stderr
         self._lock = threading.Lock()
         self._ended = threading.Event()
-        self._waiting = self._stopped = False
+        self._stopped = threading.Event()
+        self._waiting = False
         self._status = None
 
     def poll(self):
@@ -83,20 +84,28 @@ class _OwnedExecutable:
         status = 1
         try:
             status = self.child.wait()
+            # Job accounting can retain an exited process while a handle
+            # still references it. Release our primary handle before waiting
+            # for the exact Job's remaining members.
+            with self._lock:
+                primary, self.child = self.child, None
+                primary.close()
+            wait_for_owned_tree(self.job, self._stopped)
         except OSError:
-            pass
+            status = 1
         finally:
             with self._lock:
                 _quiet(self.job.close)
-                _quiet(self.child.close)
-                self._status = 130 if self._stopped else status
+                if self.child is not None:
+                    _quiet(self.child.close)
+                self._status = 130 if self._stopped.is_set() else status
                 self._ended.set()
         return self._status
 
     def terminate(self):
         with self._lock:
-            if self._status is None and not self._stopped:
-                self._stopped = True
+            if self._status is None and not self._stopped.is_set():
+                self._stopped.set()
                 self.job.close()
 
 

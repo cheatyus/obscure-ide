@@ -237,11 +237,16 @@ class _WindowsJob:
             _fields_ = [("limits", Limits), ("io", ctypes.c_uint64 * 6),
                         ("memory", ctypes.c_size_t * 4)]
 
+        class BasicAccounting(ctypes.Structure):
+            _fields_ = [("times", ctypes.c_int64 * 4), ("page_faults", win.DWORD),
+                        ("total", win.DWORD), ("active", win.DWORD), ("terminated", win.DWORD)]
+
         kernel = ctypes.WinDLL("kernel32", use_last_error=True)
         specs = {
             "CreateJobObjectW": (win.HANDLE, win.LPVOID, win.LPCWSTR),
             "SetInformationJobObject": (win.BOOL, win.HANDLE, win.INT, win.LPVOID, win.DWORD),
             "AssignProcessToJobObject": (win.BOOL, win.HANDLE, win.HANDLE),
+            "QueryInformationJobObject": (win.BOOL, win.HANDLE, win.INT, win.LPVOID, win.DWORD, win.LPVOID),
             "CloseHandle": (win.BOOL, win.HANDLE),
         }
         for name, (ret, *args) in specs.items():
@@ -251,6 +256,8 @@ class _WindowsJob:
         if not job:
             raise ctypes.WinError(ctypes.get_last_error())
         self.handle, self.close_handle = job, kernel.CloseHandle
+        self._handle_lock = threading.Lock()
+        self._query, self._accounting = kernel.QueryInformationJobObject, BasicAccounting
         try:
             config = Extended()
             config.limits.flags = 0x2000  # JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
@@ -264,10 +271,23 @@ class _WindowsJob:
             self.close()
             raise
 
+    def active_processes(self):
+        import ctypes
+
+        # The query and CloseHandle cannot race with Windows handle reuse.
+        with self._handle_lock:
+            if not self.handle:
+                return 0
+            counters = self._accounting()
+            if not self._query(self.handle, 1, ctypes.byref(counters), ctypes.sizeof(counters), None):
+                raise ctypes.WinError(ctypes.get_last_error())
+            return counters.active
+
     def close(self):
-        if self.handle:
-            self.close_handle(self.handle)
-            self.handle = None
+        with self._handle_lock:
+            if self.handle:
+                self.close_handle(self.handle)
+                self.handle = None
 
 
 class _WinConPty:

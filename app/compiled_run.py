@@ -19,6 +19,12 @@ def _quiet(action):
         pass
 
 
+def wait_for_owned_tree(job, stopped):
+    """Keep a verified launcher session alive while the same native Job has children."""
+    while not stopped.is_set() and job.active_processes():
+        stopped.wait(.075)
+
+
 class _CompilerOutput:
     """Stream compiler text as UTF-8, then pass the run stream through unchanged."""
     def __init__(self, compiler, runtime, encoding):
