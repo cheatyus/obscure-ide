@@ -18,6 +18,7 @@ import {
   RefreshCw,
   X,
 } from "lucide-react";
+import type { ExplorerSectionId } from "../explorer-layout";
 import type {
   Entry,
   RecentWorkspace,
@@ -28,20 +29,13 @@ import type {
 import { FileGlyph } from "./FileIcon";
 import "./explorer-workbench.css";
 
-export type ExplorerSection =
-  | "editors"
-  | "folders"
-  | "outline"
-  | "timeline"
-  | "npm"
-  | "chat";
+export type ExplorerSection = ExplorerSectionId;
 export const sections: Record<ExplorerSection, string> = {
   editors: "Editores abertos",
   folders: "Pastas",
   outline: "Estrutura",
   timeline: "Linha do tempo",
   npm: "Scripts NPM",
-  chat: "Rascunho de chat",
 };
 export const defaultSections = new Set<ExplorerSection>(["editors", "folders"]);
 export function ExplorerToolbar({

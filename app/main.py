@@ -16,6 +16,7 @@ import time
 from assets import BundledUI, LocalFrontend, permitted_page
 from bridge import Api, NativeFiles
 from desktop_services import WorkbenchServices
+from agent_chat_services import AgentChatServices
 from host_locale import DEFAULT_LOCALE, QUIT_CONFIRMATION, error_text, for_dialog, normalize_locale, profile_locale, translate
 from preferences import Preferences
 from win_chrome import WinChrome
@@ -56,6 +57,59 @@ class Dialogs:
             for_dialog(self, "Extensões") + " (*.vsix;*.obscure-plugin;*.json)",
             for_dialog(self, "Todos os arquivos") + " (*.*)")) or ()
 
+    def pick_ai_api_key(self):
+        """Ask for a secret in native Windows UI, never in the renderer."""
+        from System import Action
+        from System.Drawing import Point, Size
+        from System.Windows.Forms import (Button, DialogResult, Form, FormBorderStyle,
+            FormStartPosition, Label, TextBox)
+        answer = []
+        owner = self.window.native
+
+        def show():
+            dialog = Form()
+            dialog.Text = for_dialog(self, "Chave de API")
+            dialog.ClientSize = Size(420, 115)
+            dialog.FormBorderStyle = FormBorderStyle.FixedDialog
+            dialog.StartPosition = FormStartPosition.CenterParent
+            dialog.ShowInTaskbar = False
+            dialog.MinimizeBox = False
+            dialog.MaximizeBox = False
+            label = Label()
+            label.Text = for_dialog(self, "Digite a chave do provedor selecionado.")
+            label.Location = Point(12, 12)
+            label.AutoSize = True
+            secret = TextBox()
+            secret.UseSystemPasswordChar = True
+            secret.MaxLength = 2048
+            secret.Location = Point(12, 34)
+            secret.Width = 394
+            save = Button()
+            save.Text = for_dialog(self, "Salvar")
+            save.Location = Point(251, 71)
+            save.DialogResult = DialogResult.OK
+            cancel = Button()
+            cancel.Text = for_dialog(self, "Cancelar")
+            cancel.Location = Point(332, 71)
+            cancel.DialogResult = DialogResult.Cancel
+            try:
+                for item in (label,secret,save,cancel):
+                    dialog.Controls.Add(item)
+                dialog.AcceptButton = save
+                dialog.CancelButton = cancel
+                dialog.ActiveControl = secret
+                if dialog.ShowDialog(owner) == DialogResult.OK:
+                    answer.append(str(secret.Text))
+            finally:
+                secret.Clear()
+                dialog.Dispose()
+
+        if owner.InvokeRequired:
+            owner.Invoke(Action(show))
+        else:
+            show()
+        return answer[0] if answer else None
+
     def pick_save(self, name):
         return self.window.create_file_dialog(self.webview.FileDialog.SAVE, save_filename=name) or ()
 
@@ -87,10 +141,15 @@ class Dialogs:
         return True
 
 
-class ChromeApi(WorkbenchServices, Api):
+class ChromeApi(AgentChatServices, WorkbenchServices, Api):
     def __init__(self, native, gate, profile_name=None):
         super().__init__(native, gate)
         self._configure_services(native, profile_name)
+        self._init_agent_chat()
+
+    def _close_services(self):
+        self._close_agent_chat()
+        super()._close_services()
 
     def begin_title_drag(self):
         def start():
@@ -234,6 +293,10 @@ def launch(opt):
     preferences = testdir or preferences_dir()
     native = NativeFiles(dialogs, preferences)
     bridge = ChromeApi(native, ready.is_set, opt.profile)
+    if testdir:
+        from agent_chat import ChatHub
+        from chat_config import ChatConfig
+        bridge._agent_hub = ChatHub(config=ChatConfig(testdir / "chat"), adapters={})
     engine = LocalFrontend(BundledUI(ROOT / "ui" / "dist"))
     win = webview.create_window("Obscure Project", url=engine.url, js_api=bridge,
                                 width=1180, height=760, min_size=(580, 360),
@@ -418,6 +481,28 @@ def launch(opt):
                 if (!face) return false;
                 try { await face.load(); return face.status==='loaded'; } catch (_error) { return false; }
             }));
+            const launchChat=document.querySelector('[aria-controls="obscure-chat-dock"]');
+            launchChat?.click();
+            for (let i=0; i<40 && !document.querySelector('#obscure-chat-dock:not([hidden]) [data-agent-chat] textarea'); i++) {
+                await new Promise(resolve=>setTimeout(resolve,50));
+            }
+            const dock=document.querySelector('#obscure-chat-dock');
+            const explorer=document.querySelector('.primary-side');
+            const plan=await api.agent_chat_plan_status();
+            const catalog=await api.agent_chat_local_catalog();
+            dock?.querySelector('button[aria-label="Configurar conexões"]')?.click();
+            function settingsButtons() {
+                return [...document.querySelectorAll('button')].filter(b=>b.getClientRects().length).map(b=>b.textContent.trim());
+            }
+            for (let i=0; i<32 && !settingsButtons().includes('Entrar com ChatGPT'); i++) {
+                await new Promise(resolve=>setTimeout(resolve,50));
+            }
+            const enabledPlanInSettings=settingsButtons().includes('Entrar com ChatGPT');
+            const customApiInSettings=settingsButtons().includes('API personalizada');
+            const integrated_chat=!!(launchChat?.getClientRects().length && dock?.getClientRects().length
+              && dock.querySelector('[data-agent-chat] textarea') && (!explorer || !explorer.contains(dock))
+              && catalog.ok && Array.isArray(catalog.data.skills) && plan.ok && plan.data.supported
+              && !plan.data.accounts.length && enabledPlanInSettings && customApiInSettings);
             window.obscureSmoke={bridge:!!theme.ok && !!theme.data['editor.background'],
               input:doc.ok && doc.data.text.startsWith('# Obscure smoke'),
               hex:bytes.ok && bytes.data.hex.startsWith('23204f62'),
@@ -425,7 +510,7 @@ def launch(opt):
               image:decoded && image.data.width===1 && image.data.height===1,
               dotfiles:files.ok && files.data.items.some(file=>file.name==='.env'),
               markdown:Array.from(document.querySelectorAll('h1')).some(h=>h.textContent==='Obscure smoke'),
-              fonts:fonts.every(Boolean), ancestry, rename, recovery, preferences, frontend_preferences, problems, file_actions, explorer_move, terminal, debug,
+              fonts:fonts.every(Boolean), integrated_chat, ancestry, rename, recovery, preferences, frontend_preferences, problems, file_actions, explorer_move, terminal, debug,
               dom:document.querySelector('#root')?.childElementCount||0};
           } catch (err) {window.obscureSmoke={bridge:false,input:false,dom:0,error:String(err)}}
         })();""" % (*[json.dumps(e["id"]) for e in (sample, sample, sample, sample_image, sample_folder)], json.dumps(sample))
@@ -463,7 +548,7 @@ def launch(opt):
                         result["explorer_move"] = bool(details.get("explorer_move") and (testdir / "move-fixture.txt").is_file()
                                                      and not (testdir / "nested" / "move-fixture.txt").exists())
                         result["ok"] = all(result.get(x) for x in ("dom", "bridge", "input", "hex", "hex_search", "image", "dotfiles",
-                                                                  "markdown", "fonts", "ancestry", "rename", "recovery", "chrome", "resize",
+                                                                  "markdown", "fonts", "integrated_chat", "ancestry", "rename", "recovery", "chrome", "resize",
                                                                   "workarea", "normal_client", "restore_bounds", "preferences", "frontend_preferences", "problems", "file_actions", "explorer_move", "terminal"))
                         if result.get("debug_applicable"):
                             result["ok"] = result["ok"] and result.get("debug") is True

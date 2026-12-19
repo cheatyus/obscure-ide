@@ -14,14 +14,14 @@ function fit(value: number, limit: {min: number; max: number}, available: number
 }
 
 export type WorkbenchBounds = {
-  width:number; height:number; rail:number; primary:boolean; secondary:boolean; panel:boolean; commandHeight?:number;
+  width:number; height:number; rail:number; primary:boolean; secondary:boolean; panel:boolean; commandHeight?:number; chatWidth?:number;
 };
 export type PanelRect = {left:number;width:number;height:number;top?:number;bottom?:number};
 
 export function fitWorkbenchShell(layout: WorkbenchLayout, dimensions: Dimensions, {
-  width, height, rail, primary, secondary, panel,
+  width, height, rail, primary, secondary, panel, chatWidth = 0,
 }: WorkbenchBounds) {
-  const remainingWidth = rounded(width - rail - 8 * (Number(primary) + Number(secondary)));
+  const remainingWidth = rounded(width - rail - chatWidth - 8 * (Number(primary) + Number(secondary)));
   const sidebarMinimum = (primary ? layoutLimits.primaryWidth.min : 0)
     + (secondary ? layoutLimits.secondaryWidth.min : 0);
   // Fit a real editor + panel, or temporarily dock below. Keep saved layout
@@ -57,7 +57,7 @@ export function previewWorkbenchPanel(layout:WorkbenchLayout, dimensions:Dimensi
   const secondary=fitted.secondarySize.value+(bounds.secondary?8:0);
   const start=startRail+(sidebarOnLeft?primary:secondary);
   const end=endRail+(sidebarOnLeft?secondary:primary);
-  const editorWidth=Math.max(0,bounds.width-start-end);
+  const editorWidth=Math.max(0,bounds.width-start-end-(bounds.chatWidth ?? 0));
   const top=layout.activityPosition==="top"?horizontalRailHeight:0;
   const position=fitted.panelPosition;
   const commandHeight=bounds.commandHeight??0;
@@ -67,7 +67,10 @@ export function previewWorkbenchPanel(layout:WorkbenchLayout, dimensions:Dimensi
   const {left,right}=panelFootprint(layout.panelPosition,layout.panelAlignment);
   const x=left?startRail:start;
   const minimap=layout.panelAlignment==="center" ? editorInset?.(editorWidth,position) || 0 : 0;
-  const width=Math.max(0,bounds.width-x-(right?endRail:end)-minimap);
+  // Only a centered panel is contained in the editor stage. Wide alignments
+  // use the outer workbench tracks and retain their full span below/above Chat.
+  const chat=layout.panelAlignment==="center" ? bounds.chatWidth ?? 0 : 0;
+  const width=Math.max(0,bounds.width-x-(right?endRail:end)-minimap-chat);
   return {left:x,width,height:fitted.panelSize.value,
     ...(position==="top"?{top:top+(layout.panelAlignment==="center"?commandHeight:0)}
       :{bottom:layout.activityPosition==="bottom"?horizontalRailHeight:0})};

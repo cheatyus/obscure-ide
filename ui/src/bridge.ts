@@ -6,6 +6,11 @@ import type {
   LocalDebugAction,
 } from "./workbenchSessions";
 import type { WorkbenchDiagnostic } from "./components/BottomPanel";
+import type { AgentChatSnapshot, AgentEffort, AgentHistory, AgentModel, AgentProvider, AgentSkill, AgentAttachment } from "./agent-chat-state";
+export type ChatPlanStatus = {
+  supported:boolean; active:string|null; accounts:{id:string;label:string;connected:boolean;signedIn?:boolean;sharingEnabled?:boolean}[];
+  connecting:boolean; revoked?:boolean;
+};
 export interface Directory {
   id: string;
   name: string;
@@ -102,6 +107,24 @@ export type RunCapability = {
 };
 export type Reply<T> = { ok: boolean; data?: T; error?: string };
 export interface Api {
+  agent_chat_providers?(): Promise<Reply<AgentProvider[]>>;
+  agent_chat_models?(provider: string, expectedScope?: string|null): Promise<Reply<AgentModel[]>>;
+  agent_chat_start?(provider: string, model: string | null, history: AgentHistory[], skillIds?: string[], agentId?: string|null, attachmentIds?: string[], expectedScope?: string|null, reasoningEffort?: AgentEffort): Promise<Reply<{id:string} | null>>;
+  agent_chat_poll?(id: string, after: number): Promise<Reply<AgentChatSnapshot>>;
+  agent_chat_cancel?(id: string): Promise<Reply<{cancelled:boolean}>>;
+  agent_chat_local_catalog?(): Promise<Reply<{skills: AgentSkill[]; agents: AgentSkill[]}>>;
+  agent_chat_attach_files?(): Promise<Reply<AgentAttachment[]>>;
+  agent_chat_remove_attachment?(id:string): Promise<Reply<boolean>>;
+  agent_chat_plan_status?(): Promise<Reply<ChatPlanStatus>>;
+  agent_chat_plan_connect?(accountId?:string|null): Promise<Reply<ChatPlanStatus|null>>;
+  agent_chat_plan_cancel?(): Promise<Reply<boolean>>;
+  agent_chat_plan_disconnect?(accountId?:string|null): Promise<Reply<ChatPlanStatus|null>>;
+  agent_chat_skills?(): Promise<Reply<AgentSkill[]>>;
+  agent_chat_add_skill?(): Promise<Reply<AgentSkill | null>>;
+  agent_chat_remove_skill?(id: string): Promise<Reply<boolean>>;
+  agent_chat_add_provider?(label: string, base_url: string, model: string | null, needs_key: boolean): Promise<Reply<AgentProvider | null>>;
+  agent_chat_remove_provider?(id: string): Promise<Reply<boolean>>;
+  agent_chat_docs?(query: string): Promise<Reply<string | null>>;
   choose_folder(): Promise<Reply<Folder | null>>;
   new_editor_window(profile_name?: string | null): Promise<Reply<boolean>>;
   new_window?(): Promise<Reply<boolean>>;

@@ -1,0 +1,147 @@
+"""Obscure chat adapter for explicit native Sign in with ChatGPT."""
+import os
+from pathlib import Path
+import threading
+
+from chat_config import _dpapi
+from siwc_oidc import SignInError
+from siwc_session import PlanSessions
+from siwc_store import ProtectedPlanStore
+from siwc_transport import PlanTransport
+
+ID = "chatgpt-plan"
+ERRORS = {
+    "access_denied": "O login foi recusado no navegador.",
+    "callback_timeout": "O tempo para entrar no ChatGPT acabou. Tente novamente.",
+    "cancelled": "Login interrompido.",
+    "permission_denied": "O ChatGPT não liberou esta solicitação para a conta ou região atual.",
+    "provider_temporarily_unavailable": "O acesso pelo plano está indisponível no momento. Sua conexão foi preservada.",
+    "invalid_identity": "O Obscure não conseguiu verificar a conta devolvida pelo ChatGPT. Volte às Configurações e tente novamente.",
+    "invalid_credentials": "O navegador retornou, mas o ChatGPT não confirmou credenciais válidas para o Obscure.",
+    "refresh_not_available": "A renovação desta sessão do ChatGPT ainda não está disponível. Tente novamente mais tarde.",
+    "subscription_sharing_user_not_eligible": "Seu plano, workspace ou política atual não permite usar o ChatGPT no Obscure.",
+    "subscription_sharing_invalid_user": "O ChatGPT não conseguiu validar esta sessão. Confira a conexão nas Configurações.",
+    "chatpass_v2_scope_not_authorized": "O ChatGPT não autorizou o uso desta função para o Obscure.",
+    "chatpass_v2_invalid_authorization_context": "O ChatGPT recusou a autorização para esta conexão.",
+    "unsupported_reasoning_effort": "O esforço selecionado não está disponível para esta combinação de modelo e provedor.",
+    "sharing_required": "A conta não concedeu permissão para usar o plano no Obscure.",
+    "provider_unreachable": "Não foi possível conectar aos servidores do ChatGPT.",
+    "plan_store_busy": "Outra janela está atualizando as contas do ChatGPT.",
+    "sign_in_required": "Entre com o ChatGPT nas Configurações.",
+    "reauth_required": "Entre novamente com o ChatGPT nas Configurações.",
+    "account_changed": "A conta ativa do ChatGPT mudou. Tente novamente.",
+    "invalid_grant": "Entre novamente com o ChatGPT nas Configurações.",
+    "subscription_sharing_usage_limit_exceeded": "A franquia do plano ChatGPT atingiu o limite.",
+    "subscription_sharing_usage_unavailable": "O plano não está disponível para este modelo no Obscure.",
+}
+
+
+class SubscriptionError(ValueError):
+    def __init__(self, code, message=None):
+        self.code = code
+        super().__init__(message or ERRORS.get(code, "Não foi possível concluir a conexão com o ChatGPT."))
+
+
+class SubscriptionAdapter:
+    def __init__(self, sessions=None):
+        self._sessions = sessions
+        self._pending = None
+        self._state_lock = threading.Lock()
+
+    @classmethod
+    def native(cls, directory=None):
+        if os.name != "nt":
+            return cls()
+        try:
+            from jwt.algorithms import has_crypto
+            if not has_crypto:
+                return cls()
+        except ImportError:
+            return cls()
+        settings = directory if directory is not None else Path.home() / ".obscurecode"
+        return cls(PlanSessions(ProtectedPlanStore(settings, dpapi=_dpapi),
+                                PlanTransport(), os.startfile))
+
+    def _run(self, fn):
+        if self._sessions is None:
+            raise SubscriptionError("unavailable", "Este pacote não oferece login do ChatGPT.")
+        try:
+            return fn()
+        except SignInError as error:
+            raise SubscriptionError(str(error)) from None
+        except (ValueError, OSError, RuntimeError):
+            raise SubscriptionError("provider_error") from None
+
+    def status(self):
+        with self._state_lock:
+            connecting = self._pending is not None
+        if self._sessions is None:
+            return {"supported":False, "active":None, "accounts":[], "connecting":False}
+        return {"supported":True, **self._run(self._sessions.status), "connecting":connecting}
+
+    def probe(self):
+        # Local state only. No browser, OAuth or remote request from a probe.
+        try:
+            state = self.status()
+        except SubscriptionError:
+            return {"available":False}
+        return {"available":any(a["id"] == state["active"] and a["connected"] for a in state["accounts"])}
+
+    def connect(self, account_id=None):
+        with self._state_lock:
+            if self._pending is not None:
+                raise SubscriptionError("busy", "Já existe um login do ChatGPT em andamento.")
+            cancel = self._pending = threading.Event()
+        try:
+            self._run(lambda: self._sessions.connect(account_id, cancel))
+        finally:
+            with self._state_lock:
+                self._pending = None
+        return self.status()
+
+    def cancel(self):
+        with self._state_lock:
+            if self._pending is None:
+                return False
+            self._pending.set()
+            return True
+
+    def disconnect(self, account_id=None):
+        with self._state_lock:
+            if self._pending is not None:
+                raise SubscriptionError("busy", "Cancele o login antes de sair da conta.")
+        result = self._run(lambda: self._sessions.disconnect(account_id))
+        return {"supported":True, **result, "connecting":False}
+
+    def bound(self, expected_scope=None):
+        state = self.status()
+        active = state["active"]
+        if not any(a["id"] == active and a["connected"] for a in state["accounts"]):
+            raise SubscriptionError("sign_in_required")
+        if expected_scope is not None and expected_scope != active:
+            raise SubscriptionError("account_changed")
+        return _BoundSubscription(self, active)
+
+    def models(self, cancel, account_id=None):
+        if cancel.is_set():
+            raise SubscriptionError("cancelled")
+        return self._run(lambda: self._sessions.models(account_id))
+
+    def stream(self, history, model, emit, cancel, account_id=None, *, reasoning_effort=None):
+        turns = [{"role": row["role"], "content": row["text"]} for row in history]
+        options = {} if reasoning_effort is None else {"reasoning_effort": reasoning_effort}
+        return self._run(lambda: self._sessions.stream(model, turns, emit, cancel, account_id, **options))
+
+
+
+class _BoundSubscription:
+    """Do not retarget prepared chat requests after an account switch."""
+    def __init__(self, adapter, account_id):
+        self._adapter = adapter
+        self._account_id = account_id
+
+    def models(self, cancel):
+        return self._adapter.models(cancel, self._account_id)
+
+    def stream(self, history, model, emit, cancel, *, reasoning_effort=None):
+        return self._adapter.stream(history, model, emit, cancel, self._account_id, reasoning_effort=reasoning_effort)

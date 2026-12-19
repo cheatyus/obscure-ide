@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { Braces, Check, FileCode2, Keyboard, LayoutDashboard, Palette, Settings2, SquareTerminal, Users, X } from "lucide-react";
+import { Braces, Check, FileCode2, Keyboard, LayoutDashboard, MessageSquare, Palette, Settings2, SquareTerminal, Users, X } from "lucide-react";
 import { commands, comboOf, fixedShortcuts, isTerminalProfile, terminalProfiles, type CommandId, type Prefs } from "./prefs";
 import {isLocale, localeOptions, useI18n} from "./i18n";
 import { activityPositions, choosePanelAlignment, layoutPreset, layoutPresets, panelAlignments, panelPositions, primarySides, resetWorkbenchLayout } from "./workbench-layout";
@@ -7,12 +7,13 @@ import "./compact.css";
 
 const pages = {
   settings: {name:"Configurações",icon:Settings2}, terminal:{name:"Terminal",icon:SquareTerminal}, layout:{name:"Layout",icon:LayoutDashboard},
+  chat:{name:"Chat",icon:MessageSquare},
   profiles:{name:"Perfis",icon:Users}, shortcuts:{name:"Atalhos",icon:Keyboard},
   themes:{name:"Temas",icon:Palette}, snippets:{name:"Snippets",icon:Braces}, tasks:{name:"Tarefas",icon:FileCode2},
 } as const;
 export type PreferenceSection=keyof typeof pages;
 type Props={
-  prefs:Prefs;section:string;onClose():void;
+  prefs:Prefs;section:string;onClose():void; chatConnections?:ReactNode;
   themes?:{id:string;label:string}[]; onSelectTheme?:(id:string)=>void;
   tasks?:{label:string;type?:string}[]; onOpenTasks?:()=>void;onOpenSnippets?:()=>void;
 };
@@ -76,7 +77,7 @@ function LayoutPreferences({prefs,attempt,onReset}:{
     <button type="button" className="pref-action" onClick={()=>{if(attempt(()=>update(resetWorkbenchLayout())))onReset();}}>{t("Restaurar regiões padrão")}</button>
   </>;
 }
-export function PreferencesPanel({prefs,section,onClose,onOpenSnippets,onOpenTasks,themes=[],onSelectTheme,tasks=[]}:Props){
+export function PreferencesPanel({prefs,section,onClose,onOpenSnippets,onOpenTasks,chatConnections,themes=[],onSelectTheme,tasks=[]}:Props){
   const {t}=useI18n();
   const [page,navigate]=useState<PreferenceSection>(()=>sectionOf(section)),[msg,setMsg]=useState(""),[newName,setNewName]=useState(""),[record,setRecord]=useState<CommandId|null>(null),[deleteName,setDelete]=useState("");
   const el=useRef<HTMLDialogElement>(null);
@@ -125,6 +126,7 @@ export function PreferencesPanel({prefs,section,onClose,onOpenSnippets,onOpenTas
           </select>
         </Line>
       </>}
+      {page==="chat"&&chatConnections}
       {page==="layout"&&<LayoutPreferences prefs={prefs} attempt={attempt} onReset={()=>setMsg(t("Layout padrão restaurado."))}/>}
       {page==="profiles"&&<>
         <p className="pref-lead">{t("Cada perfil guarda seu layout, tema, fonte, atalhos e salvamento automático.")}</p>

@@ -1,0 +1,180 @@
+"""Official ChatGPT plan HTTP transport. No custom endpoints or paid fallback."""
+from contextlib import contextmanager
+import json
+import ssl
+from urllib.error import HTTPError, URLError
+from urllib.parse import urlencode
+from urllib.request import HTTPRedirectHandler, HTTPSHandler, ProxyHandler, Request, build_opener
+
+try:
+    from .siwc_oidc import DISCOVERY, ISSUER, JWKS, RESOURCE, SCOPE, TOKEN, SignInError
+except ImportError:
+    from siwc_oidc import DISCOVERY, ISSUER, JWKS, RESOURCE, SCOPE, TOKEN, SignInError
+
+
+# Fixed efforts documented for this exact Responses model, not all Astra
+# variants, account models, snapshots, or providers.
+ASTRA_MODEL = "gpt-6.3-astra"
+ASTRA_EFFORTS = ("low", "medium", "high", "xhigh", "max")
+
+
+class _RejectRedirect(HTTPRedirectHandler):
+    def redirect_request(self, *_):
+        return None
+
+
+_REVOKE = ISSUER + "/api/accounts/oauth/revoke"
+_MODELS = RESOURCE + "/models"
+_RESPONSES = RESOURCE + "/responses"
+_ALLOWED = frozenset((DISCOVERY, JWKS, TOKEN, _REVOKE, _MODELS, _RESPONSES))
+_LIMIT = 1024 * 1024
+_KNOWN_REMOTE = frozenset(("invalid_grant", "access_denied", "subscription_sharing_usage_limit_exceeded",
+                          "subscription_sharing_usage_unavailable", "subscription_sharing_user_not_eligible",
+                          "subscription_sharing_user_unavailable", "subscription_sharing_unsupported_capability",
+                          "subscription_sharing_route_not_supported", "chatpass_v2_scope_not_authorized",
+                          "chatpass_v2_invalid_authorization_context", "subscription_sharing_invalid_user",
+                          "invalid_client", "invalid_refresh_token", "token_expired", "refresh_token_expired",
+                          "refresh_token_invalidated", "refresh_token_reused"))
+
+
+def _remote_error(value):
+    if isinstance(value, dict):
+        status = value.get("error", value.get("code"))
+        if isinstance(status, dict):
+            status = status.get("code")
+        if isinstance(status, str) and status in _KNOWN_REMOTE:
+            return status
+    return "provider_error"
+
+
+class PlanTransport:
+    def __init__(self, *, opener=None):
+        self._open = opener or build_opener(
+            ProxyHandler({}), HTTPSHandler(context=ssl.create_default_context()), _RejectRedirect(),
+        ).open
+
+    @contextmanager
+    def _request(self, url, *, body=None, content_type=None, bearer=None, stream=False):
+        if url not in _ALLOWED:
+            raise SignInError("invalid_provider_endpoint")
+        headers = {"Accept": "text/event-stream" if stream else "application/json"}
+        if content_type:
+            headers["Content-Type"] = content_type
+        if bearer is not None:
+            if (not isinstance(bearer, str) or not bearer or len(bearer) > 65536 or not bearer.isascii()
+                    or any(ord(char) < 33 or ord(char) > 126 for char in bearer)):
+                raise SignInError("invalid_credentials")
+            headers["Authorization"] = "Bearer " + bearer
+        try:
+            with self._open(Request(url, body, headers), timeout=15) as response:
+                yield response
+        except HTTPError as error:
+            try:
+                raw = error.read(8192)
+                if 300 <= error.code < 400:
+                    raise SignInError("provider_redirect")
+                decoded = json.loads(raw)
+            except (OSError, UnicodeError, json.JSONDecodeError):
+                decoded = None
+            finally:
+                error.close()
+            code = _remote_error(decoded)
+            if code == "provider_error" and url in (_MODELS, _RESPONSES):
+                code = {401: "reauth_required", 403: "permission_denied", 503: "provider_temporarily_unavailable"}.get(error.code, code)
+            raise SignInError(code) from None
+        except (URLError, OSError):
+            raise SignInError("provider_unreachable") from None
+
+    def _json(self, url, **kwargs):
+        with self._request(url, **kwargs) as response:
+            data = response.read(_LIMIT + 1)
+        if len(data) > _LIMIT:
+            raise SignInError("provider_reply_too_large")
+        try:
+            result = json.loads(data)
+        except (UnicodeError, json.JSONDecodeError):
+            raise SignInError("provider_reply_invalid") from None
+        if not isinstance(result, dict):
+            raise SignInError("provider_reply_invalid")
+        return result
+
+    def jwks(self):
+        return self._json(JWKS)
+
+    def exchange(self, fields):
+        return self._form(TOKEN, fields)
+
+    def refresh(self, client_id, refresh_token):
+        return self._form(TOKEN, {"grant_type": "refresh_token", "client_id": client_id,
+                                  "refresh_token": refresh_token, "resource": RESOURCE})
+
+    def revoke(self, client_id, refresh_token):
+        discovery = self._json(DISCOVERY)
+        if discovery.get("issuer") != ISSUER or discovery.get("revocation_endpoint") != _REVOKE:
+            raise SignInError("invalid_provider_endpoint")
+        fields = {"token": refresh_token, "token_type_hint": "refresh_token", "client_id": client_id}
+        with self._request(_REVOKE, body=urlencode(fields).encode("ascii"),
+                           content_type="application/x-www-form-urlencoded") as response:
+            return response.status == 200
+
+    def _form(self, url, fields):
+        return self._json(url, body=urlencode(fields).encode("ascii"),
+                          content_type="application/x-www-form-urlencoded")
+
+    def models(self, bearer):
+        data = self._json(_MODELS, bearer=bearer).get("models")
+        if not isinstance(data, list):
+            raise SignInError("provider_reply_invalid")
+        return [{"id": m["slug"], "label": m.get("display_name") or m["slug"]} for m in data[:300]
+                if isinstance(m, dict) and m.get("visibility") == "list" and isinstance(m.get("slug"), str)
+                and m["slug"] and len(m["slug"]) <= 160 and isinstance(m.get("display_name", ""), str)]
+
+    def stream(self, bearer, model, history, emit, cancel, *, reasoning_effort=None):
+        if cancel.is_set():
+            raise SignInError("cancelled")
+        payload = {"model": model, "input": history, "store": False, "stream": True}
+        if reasoning_effort is not None:
+            if model != ASTRA_MODEL or reasoning_effort not in ASTRA_EFFORTS:
+                raise SignInError("unsupported_reasoning_effort")
+            payload["reasoning"] = {"effort": reasoning_effort}
+        body = json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+        if len(body) > 128 * 1024:
+            raise SignInError("bad_input")
+        with self._request(_RESPONSES, body=body, content_type="application/json", bearer=bearer,
+                           stream=True) as response:
+            data = bytearray()
+            output_bytes = 0
+            while not cancel.is_set():
+                line = response.readline(_LIMIT + 1)
+                if not line:
+                    break
+                if len(line) > _LIMIT:
+                    raise SignInError("provider_reply_too_large")
+                line = line.rstrip(b"\r\n")
+                if line.startswith(b"data:"):
+                    data.extend(line[5:].removeprefix(b" ") + b"\n")
+                    if len(data) > _LIMIT:
+                        raise SignInError("provider_reply_too_large")
+                elif not line and data:
+                    try:
+                        event = json.loads(data)
+                    except (UnicodeError, json.JSONDecodeError):
+                        raise SignInError("provider_reply_invalid") from None
+                    data.clear()
+                    if not isinstance(event, dict):
+                        raise SignInError("provider_reply_invalid")
+                    kind = event.get("type")
+                    if kind == "response.completed":
+                        return
+                    if kind in ("response.failed", "response.incomplete", "error"):
+                        reply = event.get("response", event)
+                        raise SignInError(_remote_error(reply))
+                    if kind == "response.output_text.delta":
+                        delta = event.get("delta")
+                        if not isinstance(delta, str):
+                            raise SignInError("provider_reply_invalid")
+                        output_bytes += len(delta.encode("utf-8"))
+                        if output_bytes > 128 * 1024:
+                            raise SignInError("output_limit")
+                        emit(delta)
+        raise SignInError("cancelled" if cancel.is_set() else "response_incomplete")

@@ -104,8 +104,11 @@ import { fileCommands } from "./components/FileMenu";
 import { ContextMenu, type MenuAction } from "./components/ContextMenu";
 import { useWorkspaceState } from "./workspace-state";
 import { useExplorerOrder } from "./components/ExplorerOrder";
+import { AgentChatPane } from "./components/AgentChatPane";
+import { AgentChatConnections } from "./components/AgentChatConnections";
+import { useAgentChat } from "./agent-chat-state";
 import { isTerminalProfile, matchCommand, usePreferences } from "./prefs";
-import { PreferencesPanel } from "./PreferencesPanel";
+import { PreferencesPanel, type PreferenceSection } from "./PreferencesPanel";
 import { BottomPanel, type FileRunHandle, type PlayStatus } from "./components/BottomPanel";
 import { defaultFileAction, fileActions, runCapability, useRunCapabilities } from "./run-active-file";
 import { EditorRunControl } from "./components/EditorRunControl";
@@ -226,17 +229,7 @@ export function App() {
   const t = useCallback((source: string, args?: Readonly<Record<string, string | number>>) =>
     translate(prefs.settings.locale, source, args), [prefs.settings.locale]);
   useEffect(() => { setSemanticLocale(prefs.settings.locale); }, [prefs.settings.locale]);
-  const [preferenceSection, setPreferenceSection] = useState<
-    | "settings"
-    | "profiles"
-    | "shortcuts"
-    | "snippets"
-    | "tasks"
-    | "terminal"
-    | "themes"
-    | "layout"
-    | null
-  >(null);
+  const [preferenceSection, setPreferenceSection] = useState<PreferenceSection | null>(null);
   const [outlineCollapsed,setOutlineCollapsed] = useState(false);
   const [timelineCollapsed,setTimelineCollapsed] = useState(false);
   const [dockMaximized, setDockMaximized] = useState(false);
@@ -325,6 +318,13 @@ export function App() {
   const [compareFrom, setCompareFrom] = useState<Entry | null>(null),
     [comparison, setComparison] = useState<Compared | null>(null);
   const [chatDraft, setChatDraft] = useState<Entry[]>([]);
+  const [chatView, setChatView] = useState<"initial" | "open" | "closed">("initial");
+  const chatOpen = chatView === "open";
+  const chatToggle = useRef<HTMLButtonElement>(null);
+  const chatHeading = useRef<HTMLHeadingElement>(null);
+  useLayoutEffect(() => {
+    if (chatOpen) chatHeading.current?.focus({ preventScroll: true });
+  }, [chatOpen]);
   const [gallery, setGallery] = useState<{
     folder: Entry;
     root: Workspace | null;
@@ -423,8 +423,9 @@ export function App() {
     return () => observer.disconnect();
   }, [layout.activityPosition]);
   const activePreview = layoutPreview ? { [layoutPreview.field]: layoutPreview.value } : {};
+  const chatWidth = chatOpen ? Math.floor(Math.min(380, Math.max(252, layoutBox.width * .28), layoutBox.width * .44)) : 0;
   const shellBounds = {
-    ...layoutBox,
+    ...layoutBox, chatWidth,
     primary: sidebar,
     secondary: prefs.settings.secondarySidebar,
     panel: panelOpen && !terminalInEditor,
@@ -505,6 +506,7 @@ export function App() {
     ? previewWorkbenchPanel({...layout,panelPosition:panelDrag.hovered},dimensions,shellBounds,railHeight,projectedLane) : null;
   const cursor = (focused && cursors[focused.uid]) || [1,1];
   const viewMode = focused?.hexView ? "hex" : focused?.readonlyMode;
+  const agentChat = useAgentChat(chatOpen, ready);
   const analyzed = useLocalDiagnostics(focused, ready);
   const runCaps = useRunCapabilities(ready, groupIds.map(currentIn));
   const orderedTabs = [
@@ -1252,11 +1254,15 @@ export function App() {
       setSectionSet((prev) => new Set([...prev].filter((x) => x !== sec)));
     else enableSection(sec);
   }
+  function closeChat() {
+    setChatView("closed");
+    chatToggle.current?.focus({ preventScroll: true });
+  }
   function attachDraft(entry: Entry) {
     setChatDraft((prev) =>
       prev.some((x) => x.id === entry.id) ? prev : [...prev, entry],
     );
-    enableSection("chat");
+    setChatView("open");
     notify(t("Adicionado ao rascunho local; nada enviado."));
   }
   async function compareEntry(entry: Entry) {
@@ -2086,6 +2092,8 @@ export function App() {
         run: toggleLower },
       { label: "Minimapa", icon: MapIcon, group: "Layout", checked: prefs.settings.minimap, disabled: !prefs.ready,
         run: run(() => prefs.update({ minimap: !prefs.settings.minimap })) },
+      { label: chatOpen ? "Ocultar Chat" : "Abrir Chat", icon: MessageSquare, group: "Layout", checked: chatOpen,
+        run: chatOpen ? closeChat : () => setChatView("open") },
       menuCommand(commands[7], "Prévia", File),
       menuCommand(commands[11], "Prévia", Hash),
       { label: "Paleta de comandos", key: prefs.bindings.palette, run: showPalette, group: "Comandos", icon: Command },
@@ -2277,7 +2285,7 @@ export function App() {
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
       const element = e.target instanceof Element ? e.target : null;
-      if (element?.closest(".obs-preferences,.obscure-command-dialog,.editor-action-sheet")) return;
+      if (element?.closest(".obs-preferences,.obscure-command-dialog,.editor-action-sheet,.chat-dock")) return;
       // A real terminal owns its key stream, including Escape and clipboard
       // chords. Do not take its input just because it was docked outside Panel.
       if (element?.closest(".xterm")) {
@@ -2783,6 +2791,13 @@ export function App() {
             })();
           }}
         />
+        <button ref={chatToggle} type="button" className="chat-dock-toggle"
+          aria-label={t(chatOpen ? "Ocultar Chat" : "Abrir Chat")} aria-expanded={chatOpen}
+          aria-controls="obscure-chat-dock" title={t(chatOpen ? "Ocultar Chat" : "Abrir Chat")}
+          onClick={() => chatOpen ? closeChat() : setChatView("open")}>
+          <MessageSquare size={15} aria-hidden="true" />
+          <span>{t("Chat")}</span>
+        </button>
         <WindowControls
           maximized={maximized}
           minimize={run(async () => {
@@ -2855,6 +2870,7 @@ export function App() {
             label={t("Largura da barra lateral")} title={t("Arraste para redimensionar a barra lateral")}
             {...resizeLayout("primaryWidth", fitted.primarySize)} />
         )}
+        <div className="workbench-center" style={chatOpen ? {gridTemplateColumns:`minmax(0, 1fr) ${chatWidth}px`} : undefined}>
         <section className="stage" ref={centerStage} aria-label={t("Coluna central")} tabIndex={-1}
           data-terminal-full={terminalExpanded || undefined}
           data-terminal-editor={terminalEditorVisible || undefined}
@@ -2936,6 +2952,24 @@ export function App() {
           <PanelDockDrop drag={panelDrag} />
           {terminalExpanded && !terminalInEditor && <TerminalBelowTarget tools={tools} inset={futureBelowLane}/>}
         </section>
+        <aside id="obscure-chat-dock" className="chat-dock" aria-labelledby="obscure-chat-title" hidden={!chatOpen}>
+          <header className="chat-dock-header">
+            <MessageSquare size={16} aria-hidden="true" />
+            <h2 id="obscure-chat-title" ref={chatHeading} tabIndex={-1}>{t("Chat")}</h2>
+            <button type="button" aria-label={t("Configurar conexões")} title={t("Configurar conexões")}
+              onClick={() => setPreferenceSection("chat")}>
+              <Settings2 size={15} aria-hidden="true" />
+            </button>
+            <button type="button" aria-label={t("Fechar Chat")} title={t("Fechar Chat")} onClick={closeChat}>
+              <X size={16} aria-hidden="true" />
+            </button>
+          </header>
+          <div className="chat-dock-body">
+            {chatView !== "initial" && <AgentChatPane chat={agentChat} references={chatDraft} openSettings={()=>setPreferenceSection("chat")}
+              removeReference={id=>setChatDraft(rows=>rows.filter(row=>row.id!==id))}/>}
+          </div>
+        </aside>
+        </div>
         <div className="terminal-slot wide-panel-slot" data-terminal-slot="wide"
           ref={terminalSlots.wide} hidden={!widePanel}/>
         {belowPreview && <TerminalBelowPreview tools={tools} rect={belowPreview}/>}
@@ -3227,34 +3261,6 @@ export function App() {
                     </div>
                   </ExplorerSectionBox>
                     );
-                    case "chat": return (
-                  <ExplorerSectionBox
-                    key={section}
-                    order={order}
-                    section="chat"
-                    open={!collapsedSections.has("chat")}
-                    toggle={() => toggleSection("chat")}
-                  >
-                    <p className="explorer-hint">{t("Rascunho local · sem conexão. Nenhum arquivo é enviado.")} </p>
-                    <div className="explorer-results">
-                      {chatDraft.map((item) => (
-                        <button
-                          key={item.id}
-                          title={t("Retirar {name}", {name:item.name})}
-                          onClick={() =>
-                            setChatDraft((prev) =>
-                              prev.filter((x) => x.id !== item.id),
-                            )
-                          }
-                        >
-                          <FileGlyph name={item.name} kind={item.kind} />
-                          <span>{item.name}</span>
-                          <X size={12} />
-                        </button>
-                      ))}
-                    </div>
-                  </ExplorerSectionBox>
-                    );
                   }
                 })}
               </div>
@@ -3502,6 +3508,7 @@ export function App() {
         <PreferencesPanel
           prefs={prefs}
           section={preferenceSection}
+          chatConnections={<AgentChatConnections chat={agentChat}/>}
           onClose={() => setPreferenceSection(null)}
           onOpenSnippets={() => {
             setPreferenceSection(null);

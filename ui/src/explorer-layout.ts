@@ -1,5 +1,5 @@
 /** Local presentation state; no paths, file moves, or imported workspace settings. */
-export const explorerSections = ["editors", "folders", "outline", "timeline", "npm", "chat"] as const;
+export const explorerSections = ["editors", "folders", "outline", "timeline", "npm"] as const;
 export type ExplorerSectionId = typeof explorerSections[number];
 export type ExplorerRootOrders = Record<string, string[]>;
 const digest = /^[0-9a-f]{24}$/;

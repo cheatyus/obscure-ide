@@ -19,6 +19,7 @@ type Props = {
   options: readonly WorkbenchOption[];
   icon: ReactNode;
   placeholder?: string;
+  triggerLabel?: string;
   disabled?: boolean;
   className?: string;
 };
@@ -27,7 +28,7 @@ const EDGE = 8;
 const GAP = 4;
 
 export function WorkbenchPicker({
-  label, value, onChange, options, icon, placeholder, disabled,
+  label, value, onChange, options, icon, placeholder, triggerLabel, disabled,
   className = "",
 }: Props) {
   const { t } = useI18n();
@@ -156,7 +157,7 @@ export function WorkbenchPicker({
       disabled={disabled} aria-label={label} aria-describedby={nameId}
       aria-haspopup="listbox" aria-controls={open ? menuId : undefined}
       aria-expanded={open} data-selected-value={value}
-      title={selected?.label ?? label}
+      title={triggerLabel ?? selected?.label ?? label}
       onClick={() => open ? close() : openMenu()}
       onKeyDown={event => {
         if (!open && ["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key)) {
@@ -166,7 +167,7 @@ export function WorkbenchPicker({
         }
       }}>
       {icon}
-      <span id={nameId}>{selected?.label || placeholder || t("Selecionar")}</span>
+      <span id={nameId}>{triggerLabel || selected?.label || placeholder || t("Selecionar")}</span>
       <ChevronDown className="wb-picker-chevron" size={13} aria-hidden="true" />
     </button>
     {open && !disabled && createPortal(

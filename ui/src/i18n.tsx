@@ -1,5 +1,6 @@
 import { createContext, useContext, useLayoutEffect, useMemo, type ReactNode } from "react";
 import { appLabels } from "./i18n/app";
+import { agentChatLabels } from "./i18n/agent-chat";
 import { menuLabels } from "./i18n/menus";
 import { panelLabels } from "./i18n/panels";
 import { preferenceLabels } from "./i18n/preferences";
@@ -18,7 +19,7 @@ export type Translate = (source: string, args?: TranslationArgs) => string;
 const indices = { en: 0, fr: 1, it: 2, ru: 3 } as const;
 export const isLocale = (v:unknown): v is Locale => localeOptions.some(o => o.id === v);
 type Phrases = Readonly<Record<string, readonly [string,string,string,string]>>;
-const catalogs: Phrases[] = [preferenceLabels, workbenchLabels, panelLabels, appLabels, menuLabels];
+const catalogs: Phrases[] = [preferenceLabels, workbenchLabels, panelLabels, appLabels, menuLabels, agentChatLabels];
 
 // Catalog entries are developer-owned literals; substitutions are inserted once
 // as React text. No lookup of paths, filenames, source, console output or user names.

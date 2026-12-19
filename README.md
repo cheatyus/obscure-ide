@@ -61,7 +61,7 @@ Em **Configurações → Idioma da interface**, escolha seu idioma. A escolha va
 
 ## Limites atuais
 
-O Obscure IDE é um editor próprio, não uma distribuição do VS Code. Pode importar **temas e snippets declarativos compatíveis**, mas não executa extensões do VS Code. A análise JS/TS é local e não indexa todas as dependências do workspace. A depuração pelo botão do editor está disponível para Node.js no painel Debug e Python no Terminal. A aba Portas lista portas conhecidas das sessões, sem encaminhamento. O rascunho de chat é local e não envia conteúdo a serviços de IA.
+O Obscure IDE é um editor próprio, não uma distribuição do VS Code. Pode importar **temas e snippets declarativos compatíveis**, mas não executa extensões do VS Code. A análise JS/TS é local e não indexa todas as dependências do workspace. A depuração pelo botão do editor está disponível para Node.js no painel Debug e Python no Terminal. A aba Portas lista portas conhecidas das sessões, sem encaminhamento. O [Chat está em prévia](docs/CHAT.md): o rascunho fica local e mensagens só são enviadas ao provedor escolhido após confirmação.
 
 Abrir um arquivo não o executa. A prévia Markdown não executa HTML ou scripts externos. Executar um arquivo ou comando no terminal é uma ação separada.
 
