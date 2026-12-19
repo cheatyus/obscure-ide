@@ -15,7 +15,12 @@ export type AgentProvider = {
   manualModel?:boolean;
 };
 export type AgentEffort="none"|"minimal"|"low"|"medium"|"high"|"xhigh"|"max";
-export type AgentModel = {id:string;label:string;reasoningEfforts?:AgentEffort[];supportsFast?:boolean};
+export type AgentModel = {id:string;label:string;reasoningEfforts?:AgentEffort[];supportsFast?:boolean;supportsWorkspaceTools?:boolean};
+export type WorkspaceMode="request"|"automatic"|"turbo";
+export type WorkspaceGrant={token:string;mode:WorkspaceMode;root:string};
+export type WorkspaceChange={id:string;path:string;added:number;removed:number};
+export type WorkspaceApproval={id:string;action:string;path:string;preview:{before?:string;after?:string;added?:number;removed?:number}};
+export type WorkspaceStatus={pending:WorkspaceApproval|null;changes:WorkspaceChange[]};
 export type AgentSkill = {id:string;label:string;description?:string;fromFolder?:boolean};
 export type AgentAttachment = {id:string;name:string;size:number;kind:"text";mime:"text/plain"};
 export type AgentHistory = {role:"user"|"assistant";text:string};
@@ -27,6 +32,7 @@ export type AgentChatSnapshot = {
   status:AgentChatStatus;
   message?:string;
   has_more?:boolean;
+  workspace?:WorkspaceStatus;
 };
 export type AgentTurn = {
   id:string;
@@ -41,6 +47,8 @@ export type AgentTurn = {
   message?:string;
   excluded:boolean;
   clipped?:boolean;
+  workspace?:WorkspaceStatus;
+  workspaceGrantToken?:string;
 };
 type ModelChoice = {type:"default"} | {type:"listed"|"manual";id:string};
 type LoadState = "idle"|"loading"|"ready"|"failed";
@@ -79,7 +87,7 @@ export function normalizedAgentEndpoint(raw:string) {
   } catch { return undefined; }
 }
 
-export function useAgentChat(open:boolean, ready:boolean) {
+export function useAgentChat(open:boolean, ready:boolean, workspaceRootId?:string) {
   const {t}=useI18n();
   const exposed=ready && typeof window.pywebview?.api?.agent_chat_providers==="function";
   const [providers,setProviders]=useState<AgentProvider[]>([]);
@@ -99,6 +107,9 @@ export function useAgentChat(open:boolean, ready:boolean) {
   const [turns,setTurns]=useState<AgentTurn[]>([]);
   const [active,setActive]=useState<string | null>(null);
   const [starting,setStarting]=useState(false);
+  const [grant,setGrant]=useState<(WorkspaceGrant&{rootId:string;scope:string})|null>(null);
+  const [workspaceBusy,setWorkspaceBusy]=useState(false);
+  const [workspaceDeciding,setWorkspaceDeciding]=useState(false);
   const [cancelling,setCancelling]=useState(false);
   const [configuring,setConfiguring]=useState(false);
   const [notice,setNotice]=useState("");
@@ -123,6 +134,15 @@ export function useAgentChat(open:boolean, ready:boolean) {
   const effortKey=JSON.stringify([modelKey,model]);
   const supportsFast=!!provider?.available && provider.id==="chatgpt-plan" && provider.sessionScope!=null && chosenModel?.supportsFast===true;
   const fastEnabled=supportsFast && fastOptInKey===effortKey;
+  const workspaceAvailable=!!workspaceRootId && provider?.id==="chatgpt-plan" && !!provider.sessionScope &&
+    chosenModel?.supportsWorkspaceTools===true && typeof bridge().agent_chat_workspace_enable==="function";
+  const grantValid=!!grant && grant.rootId===workspaceRootId && grant.scope===provider?.sessionScope;
+  useEffect(()=>{
+    if (!grant || grantValid) return;
+    setGrant(null);
+    const stop=bridge().agent_chat_workspace_disable;
+    if (stop) void result(stop()).catch(()=>undefined);
+  },[grant,grantValid]);
 
   const rememberedEffort=effortByModel[effortKey];
   const reasoning=rememberedEffort&&reasoningEfforts.includes(rememberedEffort)?rememberedEffort:undefined;
@@ -322,9 +342,58 @@ export function useAgentChat(open:boolean, ready:boolean) {
     setNotice(t("Skill selecionada para o próximo envio."));
   }
 
+  async function setWorkspaceMode(mode:WorkspaceMode|null) {
+    if (running || workspaceBusy) return;
+    setWorkspaceBusy(true);
+    setNotice("");
+    try {
+      if (!mode) {
+        const stop=bridge().agent_chat_workspace_disable;
+        if (stop) await result(stop());
+        setGrant(null);
+        return;
+      }
+      const enable=bridge().agent_chat_workspace_enable;
+      const scope=provider?.sessionScope;
+      if (!enable || !workspaceAvailable || !workspaceRootId || !scope || !provider) {
+        setNotice(t("Abra uma pasta e escolha um modelo compatível com ferramentas do ChatGPT."));
+        return;
+      }
+      const value=await result(enable(workspaceRootId,provider.id,scope,mode));
+      if (value) setGrant({...value,rootId:workspaceRootId,scope});
+    } catch(error) {setNotice(explain(error));}
+    finally {setWorkspaceBusy(false);}
+  }
+  async function decideWorkspace(turnId:string,approval:WorkspaceApproval,allow:boolean,hasDirty:boolean) {
+    if (workspaceDeciding || !grantValid) return;
+    if (allow && approval.action==="update" && hasDirty) {
+      setNotice(t("Salve ou descarte as alterações abertas antes de aprovar esta edição."));
+      return;
+    }
+    const decide=bridge().agent_chat_workspace_decide;
+    if (!decide) return;
+    setWorkspaceDeciding(true);
+    try {
+      await result(decide(turnId,approval.id,allow));
+      setTurns(old=>old.map(turn=>turn.id===turnId && turn.workspace?.pending?.id===approval.id ?
+        {...turn,workspace:{...turn.workspace,pending:null}} : turn));
+    } catch(error){setNotice(explain(error));}
+    finally {setWorkspaceDeciding(false);}
+  }
+  async function workspaceFile(change:string) {
+    const open=bridge().agent_chat_workspace_open_change;
+    if (!open || !grant || !grantValid) return;
+    try { return await result(open(grant.token,change)); }
+    catch(error) {setNotice(explain(error));}
+  }
+
   async function send() {
     if (canRunCommand) {runLocalCommand();return;}
     if (!canSend || !provider || startLock.current || model===undefined) return;
+    if (grantValid && !workspaceAvailable) {
+      setNotice(t("Desative o acesso ao workspace ou selecione um modelo compatível."));
+      return;
+    }
     startLock.current=true;
     const prompt=draft, providerLabel=provider.label, providerKey=provider.id;
     const modelLabel=model===null ? t("Padrão do provedor") : (availableModels.find(item=>item.id===model)?.label ?? model);
@@ -333,7 +402,9 @@ export function useAgentChat(open:boolean, ready:boolean) {
     try {
       const launch=bridge().agent_chat_start;
       if (!launch) return;
-      const started=await result(providerKey==="chatgpt-plan"
+      const started=await result(grantValid && grant && workspaceAvailable
+        ? launch(providerKey,model,history,selectedSkills,agentId||null,attachments.map(row=>row.id),provider.sessionScope??null,reasoning??null,fastEnabled?"fast":null,grant.token)
+        : providerKey==="chatgpt-plan"
         ? fastEnabled
           ? launch(providerKey,model,history,selectedSkills,agentId||null,attachments.map(row=>row.id),provider.sessionScope??null,reasoning??null,"fast")
           : reasoning
@@ -347,7 +418,8 @@ export function useAgentChat(open:boolean, ready:boolean) {
       const {id}=started;
       cursor.current=0;
       setTurns(old=>[...old.slice(-(TURN_LIMIT-1)),{id,providerId:providerKey,providerLabel,modelLabel,agentId,sessionScope:provider.sessionScope,
-        prompt,response:"",status:"running",excluded:attachments.length>0}]);
+        prompt,response:"",status:"running",excluded:attachments.length>0,
+        workspaceGrantToken:grantValid?grant?.token:undefined}]);
       setDraft(value=>value===prompt ? "" : value);
       setActive(id);
     } catch(error) { setNotice(explain(error)); }
@@ -380,11 +452,12 @@ export function useAgentChat(open:boolean, ready:boolean) {
         }
         cursor.current=Math.max(seen,data.next_cursor);
         const done=data.status!=="running" && !data.has_more;
-        if (text || done) setTurns(old=>old.map(turn=>{
+        if (text || done || data.workspace) setTurns(old=>old.map(turn=>{
           if (turn.id!==active) return turn;
           const response=turn.response+text;
           return {...turn,response:response.slice(0,OUTPUT_LIMIT),clipped:turn.clipped||response.length>OUTPUT_LIMIT,
-            status:done ? data.status : "running",message:done ? data.message?.slice(0,3000) : undefined};
+            status:done ? data.status : "running",message:done ? data.message?.slice(0,3000) : undefined,
+            workspace:data.workspace ?? turn.workspace};
         }));
         if (done) setActive(null);
         else timer=window.setTimeout(tick,230);
@@ -401,6 +474,7 @@ export function useAgentChat(open:boolean, ready:boolean) {
     skills,agents,agentId,chooseAgent:setAgentId,refreshSkills,selectedSkills,toggleSkill,importSkill,removeSkill,chooseSkillCommand,addProvider,removeProvider,configuring,
     attachments,addAttachments,removeAttachment,draft,setDraft,turns,starting,running,active,cancelling,cancel,canSend,canRunCommand,send,
     notice,streamError,retryStream:()=>setStreamError(""),
+    workspaceAvailable,workspaceGrant:grantValid?grant:null,workspaceBusy,workspaceDeciding,setWorkspaceMode,decideWorkspace,workspaceFile,
     toggleContext:(id:string)=>setTurns(old=>old.map(turn=>turn.id===id && canIncludeAgentTurn(turn)
       ? {...turn,excluded:!turn.excluded} : turn)),
   };

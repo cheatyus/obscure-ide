@@ -109,7 +109,11 @@ export type Reply<T> = { ok: boolean; data?: T; error?: string };
 export interface Api {
   agent_chat_providers?(): Promise<Reply<AgentProvider[]>>;
   agent_chat_models?(provider: string, expectedScope?: string|null): Promise<Reply<AgentModel[]>>;
-  agent_chat_start?(provider: string, model: string | null, history: AgentHistory[], skillIds?: string[], agentId?: string|null, attachmentIds?: string[], expectedScope?: string|null, reasoningEffort?: AgentEffort | null, serviceTier?: "fast"): Promise<Reply<{id:string} | null>>;
+  agent_chat_start?(provider: string, model: string | null, history: AgentHistory[], skillIds?: string[], agentId?: string|null, attachmentIds?: string[], expectedScope?: string|null, reasoningEffort?: AgentEffort | null, serviceTier?: "fast" | null, workspaceGrant?: string): Promise<Reply<{id:string} | null>>;
+  agent_chat_workspace_enable?(root:string,provider:string,scope:string,mode:"request"|"automatic"|"turbo"): Promise<Reply<{token:string;mode:"request"|"automatic"|"turbo";root:string}|null>>;
+  agent_chat_workspace_disable?(): Promise<Reply<null>>;
+  agent_chat_workspace_decide?(id:string,approval:string,allow:boolean): Promise<Reply<{decided:boolean}>>;
+  agent_chat_workspace_open_change?(token:string,change:string): Promise<Reply<Entry>>;
   agent_chat_poll?(id: string, after: number): Promise<Reply<AgentChatSnapshot>>;
   agent_chat_cancel?(id: string): Promise<Reply<{cancelled:boolean}>>;
   agent_chat_local_catalog?(): Promise<Reply<{skills: AgentSkill[]; agents: AgentSkill[]}>>;

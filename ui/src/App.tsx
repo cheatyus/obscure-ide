@@ -517,7 +517,8 @@ export function App() {
     ? previewWorkbenchPanel({...layout,panelPosition:panelDrag.hovered},dimensions,shellBounds,railHeight,projectedLane) : null;
   const cursor = (focused && cursors[focused.uid]) || [1,1];
   const viewMode = focused?.hexView ? "hex" : focused?.readonlyMode;
-  const agentChat = useAgentChat(chatOpen, ready);
+  const agentWorkspaceRoot=focused?.workspace ?? (roots.length===1?roots[0]:workspace);
+  const agentChat = useAgentChat(chatOpen, ready,agentWorkspaceRoot?.id);
   const analyzed = useLocalDiagnostics(focused, ready);
   const runCaps = useRunCapabilities(ready, groupIds.map(currentIn));
   const orderedTabs = [
@@ -729,6 +730,18 @@ export function App() {
     } finally {
       opening.current.delete(entry.id);
     }
+  }
+  async function openWorkspaceChanged(entry: Entry) {
+    const current = docs.current.find(doc => doc.id === entry.id);
+    if (current && !current.readonlyMode && !current.hexView && current.saved===current.text) {
+      const loaded = await result(bridge().read_file(entry.id));
+      if (docs.current.some(d=>d.uid===current.uid && d.saved===d.text)) {
+        for (const key of cache.current.keys()) if (key.startsWith(current.uid+"|")) cache.current.delete(key);
+        setTabs(old=>old.map(d=>d.uid===current.uid && d.saved===d.text ? {...d,...loaded,saved:loaded.text} : d));
+        bumpEditor(n=>n+1);
+      }
+    }
+    return openEntry(entry,agentWorkspaceRoot??null,true,true);
   }
   openBridge.current = async (e) => openEntry(e);
   async function openFiles() {
@@ -2984,6 +2997,8 @@ export function App() {
           </header>
           <div className="chat-dock-body">
             {chatView !== "initial" && <AgentChatPane chat={agentChat} references={chatDraft} openSettings={()=>setPreferenceSection("chat")}
+              hasDirty={()=>docs.current.some(d=>d.workspace?.id===agentWorkspaceRoot?.id && d.saved!==d.text)}
+              openWorkspaceFile={entry=>void openWorkspaceChanged(entry).catch(message)}
               removeReference={id=>setChatDraft(rows=>rows.filter(row=>row.id!==id))}/>}
           </div>
         </aside>

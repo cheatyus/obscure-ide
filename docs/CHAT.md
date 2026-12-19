@@ -26,7 +26,7 @@ São aceitos endereços HTTPS e endereços HTTP locais de loopback. Não são ac
 
 - **Catálogo local:** salve `SKILL.md` dentro de `%USERPROFILE%\.obscurecode\skills` e agentes Markdown dentro de `%USERPROFILE%\.obscurecode\agents`. Use **Atualizar catálogo local** para reler o diretório. Digite `/skill nome` para selecioná-la sem enviar a mensagem. São listados até 512 itens por tipo, incluindo arquivos em subpastas.
 - **Agentes:** escolha um agente local no seletor. Ele é um conjunto de instruções de texto, sem execução de programas. O histórico enviado é separado por provedor e agente. O texto do agente e das skills selecionadas soma até 8 KiB por mensagem; o restante do catálogo não é enviado.
-- **Acesso:** Só conversar é o único modo ativo. Request View, Automático e Turbo são apenas prévia visual e não liberam arquivos, ferramentas ou comandos. O resumo de alterações precisa de dados verificados do editor; não interpreta nomes ou contagens escritos pelo modelo.
+- **Acesso:** os modos a seguir só se aplicam à pasta aberta e explicitamente autorizada. Sem autorização, o chat não ganha ferramentas.
 - **Anexos:** selecione arquivos de texto pelo botão **Anexar texto**. Os nomes aparecem no compositor antes do envio. A resposta derivada de anexos não entra no próximo histórico por padrão. Não há envio de imagem ou áudio nesta versão.
 
 - **Skills:** importe manualmente um `SKILL.md` como texto. Marque apenas as que devem ser enviadas com a próxima mensagem. O Obscure não executa scripts, não lê arquivos incluídos e não importa a pasta de skills de outro programa.
@@ -41,6 +41,16 @@ A prévia é validada com serviços simulados. Disponibilidade, modelos e cobran
 ## Seletores e largura do chat
 
 - Troque ou configure o provedor em **Configurações → Chat → Conexões**. O menu do compositor lista apenas os modelos disponíveis daquele provedor.
-- Abra o esforço pelo controle ao lado do modelo. A barra tem somente os níveis daquela combinação de conta, provedor e modelo. **Padrão** não envia um nível explícito.
+- Abra o único seletor do modelo para ver o esforço e mudar o modelo no mesmo quadro. A barra só usa os níveis informados no catálogo da conta; Padrão não envia um nível explícito.
 - **Fast (1,5×)** só aparece quando o catálogo da conexão ChatGPT anuncia o modo naquele modelo. Fica desligado por padrão, pode consumir mais franquia e não garante um ganho fixo de velocidade.
 - Arraste a borda esquerda do chat para mudar a largura. Com a divisória em foco, as setas esquerda e direita também a ajustam.
+
+## Modos de acesso ao workspace
+
+Abra uma pasta de projeto e selecione um modelo ChatGPT que suporte as ferramentas desta integração. No seletor de acesso, autorize a pasta. O conteúdo dos arquivos lidos pode fazer parte das solicitações enviadas ao ChatGPT. Fechar o workspace ou trocar de conta invalida o acesso.
+
+- **Request View:** solicita aprovação para cada ação.
+- **Automático:** lista e lê arquivos elegíveis sem pedir aprovação a cada consulta; criação e edição exigem revisão.
+- **Turbo:** lista, lê e cria novos arquivos elegíveis sem aprovações intermediárias. Sobrescrever um arquivo existente ainda exige revisão.
+
+O painel mostra as mudanças confirmadas e pode abrir os arquivos na aba de edição. Não há shell livre, execução arbitrária de código, acesso fora da pasta ou ferramentas web para o agente. Arquivos sensíveis, links e gravações binárias são bloqueados. Alguns modelos e contas não oferecem ferramentas ou modo rápido; o Obscure não apresenta esses recursos como disponíveis quando faltam as capacidades.
