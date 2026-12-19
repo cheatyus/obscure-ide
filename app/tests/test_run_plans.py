@@ -60,7 +60,7 @@ class RunPlanTests(TestCase):
         self.assertEqual(cargo.manifest, manifest)
         self.assertEqual(cargo.cwd, manifest.parent)
         self.assertEqual(cargo.flags, ("run", "--offline", "--manifest-path", str(manifest),
-                                       "--bin", "demo one"))
+                                       "--bin=demo one"))
         with self.assertRaisesRegex(ValueError, "autorizada"):
             self.plan(self.root / "outer.rs")
 

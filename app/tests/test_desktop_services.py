@@ -49,6 +49,8 @@ class DesktopServiceTests(unittest.TestCase):
     def test_capability_does_not_confirm_or_start(self):
         self.assertEqual(self.service.session_run_capability("file-handle"), {
             "supported": True, "available": True, "action":"run", "tool":"Python",
+            "actions":[{"id":"run","available":True,"tool":"Python"},
+                       {"id":"debug","available":True,"tool":"Python"}],
         })
         self.service._native.dialogs.confirm.assert_not_called()
         self.service._sessions.start_prepared_file.assert_not_called()

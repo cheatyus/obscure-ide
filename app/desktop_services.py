@@ -150,12 +150,15 @@ class WorkbenchServices:
         dialogs = self._native.dialogs
         locale = getattr(dialogs, "locale", None)
         tool = for_dialog(dialogs, RUN_LABELS[plan.profile])
+        project_build = bool(plan.manifest or plan.profile == "msbuild")
         if plan.action == "release":
             title = "Compilar para produção"
-            question = "Compilar para produção: {name} com {profile}? Nada será executado ou publicado."
+            question = ("Compilar para produção: {name} com {profile}? O Obscure não vai iniciar nem publicar o resultado. O projeto pode executar etapas próprias de compilação."
+                        if project_build else "Compilar para produção: {name} com {profile}? O Obscure não vai iniciar nem publicar o resultado.")
         elif plan.action == "build":
-            title = "Compilar projeto" if plan.manifest or plan.profile == "msbuild" else "Compilar arquivo"
-            question = "Compilar {name} com {profile}? O executável não será iniciado."
+            title = "Compilar projeto" if project_build else "Compilar arquivo"
+            question = ("Compilar {name} com {profile}? O Obscure não vai iniciar o resultado. O projeto pode executar etapas próprias de compilação."
+                        if project_build else "Compilar {name} com {profile}? O executável não será iniciado.")
         elif plan.action == "debug":
             if plan.profile == "node":
                 title = "Iniciar JavaScript Debug"
