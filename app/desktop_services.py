@@ -12,10 +12,11 @@ import time
 
 from diagnostics import diagnose_text as inspect_text
 from local_clipboard import clipboard_text as read_clipboard_text
-from host_locale import confirm, for_dialog, profile_locale
+from host_locale import LocalizedValueError, confirm, error_text, for_dialog, profile_locale
 from preferences import Preferences, valid_name
 from node_inspector import Controller
 from sessions import LocalSessions
+from run_plans import RUN_LABELS, file_profile
 
 
 SHELL_PROFILES = {"cmd", "powershell", "python", "node"}
@@ -98,22 +99,60 @@ class WorkbenchServices:
             return _desktop(args)
         return self._reply(launch)
 
+    @staticmethod
+    def _run_root(entry):
+        return entry.workspace if getattr(entry, "workspace", None) is not None else entry.root
+
+    def session_run_capability(self, file_id):
+        def capability():
+            entry = self._native.entry(file_id, "file")
+            profile = file_profile(entry.path)
+            if not profile:
+                return {"supported": False, "available": False}
+            action = "build" if profile == "msbuild" else "run"
+            try:
+                plan = self._sessions.prepare_file(entry.path, self._run_root(entry))
+            except (ValueError, OSError) as error:
+                return {"supported": True, "available": False, "action": action,
+                        "reason": error_text(getattr(self._native.dialogs, "locale", None), error)}
+            details = {"tool": plan.tool_label}
+            if plan.manifest:
+                details["target"] = plan.manifest.name
+            return {"supported": True, "available": True, "action": action, **details}
+        return self._reply(capability)
+
     def session_run_file(self, profile, file_id):
         def launch():
             entry = self._native.entry(file_id, "file")
             path = entry.path
-            effective = self._sessions.file_profile(path)
+            effective = file_profile(path)
             if profile is not None and profile != effective:
                 raise ValueError("O perfil escolhido não corresponde à extensão do arquivo.")
-            if entry.original_hash is not None:
-                current = self._native.bytes_of(path)
-                if sha256(current).digest() != entry.original_hash:
-                    raise ValueError("O arquivo mudou no disco. Reabra antes de executar.")
-            if not confirm(self._native.dialogs, "Executar arquivo",
-                    "Executar a versão salva de {name} com {profile}?", name=path.name,
-                    profile=for_dialog(self._native.dialogs, {"cmd": "Prompt de Comando", "powershell": "PowerShell", "python": "Python", "node": "Node.js"}[effective])):
+            current_hash = sha256(self._native.bytes_of(path)).digest()
+            if entry.original_hash is not None and current_hash != entry.original_hash:
+                raise ValueError("O arquivo mudou no disco. Reabra antes de executar.")
+            plan = self._sessions.prepare_file(path, self._run_root(entry))
+            tool = for_dialog(self._native.dialogs, RUN_LABELS[plan.profile])
+            if plan.action == "build":
+                title, question = "Compilar projeto", "Compilar {name} com {profile}? O executável não será iniciado."
+            elif plan.manifest:
+                title, question = "Executar projeto", "Executar o projeto {name} com {profile}? Isso pode executar etapas de compilação do projeto."
+            else:
+                title, question = "Executar arquivo", "Executar a versão salva de {name} com {profile}?"
+            confirmed_artifact = plan.manifest or path
+            manifest_hash = (sha256(self._native.bytes_of(confirmed_artifact)).digest()
+                             if plan.manifest else current_hash)
+            if not confirm(self._native.dialogs, title, question, name=confirmed_artifact.name, profile=tool):
                 return None
-            return self._sessions.start_file(effective, path, path.parent)
+            # A user can leave the native confirmation open while editing in
+            # another program. Recheck the authorized handle and both inputs.
+            latest = self._native.entry(file_id, "file")
+            if (latest.path != path or sha256(self._native.bytes_of(path)).digest() != current_hash
+                    or (plan.manifest and sha256(self._native.bytes_of(confirmed_artifact)).digest() != manifest_hash)):
+                raise ValueError("O arquivo mudou no disco. Reabra antes de executar.")
+            if self._sessions.prepare_file(path, self._run_root(latest)) != plan:
+                raise LocalizedValueError("O projeto ou a ferramenta mudou. Abra a ação novamente.")
+            return self._sessions.start_prepared_file(plan)
         return self._reply(launch)
 
     def session_run_selected(self, id, text):

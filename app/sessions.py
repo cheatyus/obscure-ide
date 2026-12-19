@@ -11,11 +11,13 @@ from queue import Empty, Full, Queue
 import re
 import secrets
 import subprocess
+import tempfile
 import threading
 import time
 
 from host_locale import LocalizedValueError
 from preview import open_regular_readonly
+from run_plans import LEGACY_PROFILES as _RUN_PROFILES, compiler_argv, prepare_run
 from workspace import linklike
 
 READ_SIZE = 4096
@@ -26,9 +28,6 @@ MAX_CHUNKS = 72
 POLL_CHUNKS = 20
 MAX_CURSOR = (1 << 53) - 1
 SCRIPT_SUFFIXES = frozenset((".js", ".cjs", ".mjs"))
-_RUN_PROFILES = {ext: "node" for ext in SCRIPT_SUFFIXES} | {
-    ".py": "python", ".ps1": "powershell", ".cmd": "cmd", ".bat": "cmd",
-}
 _TASK_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.:-]{0,79}\Z")
 MAX_TASK_MANIFEST = 256 * 1024
 _DISCONNECT = "Waiting for the debugger to disconnect..."
@@ -108,7 +107,7 @@ def _child_environment():
 
 
 def _encoding(key, executable):
-    if os.name == "nt" and (_PROFILES[key].legacy_encoding
+    if os.name == "nt" and ((key in _PROFILES and _PROFILES[key].legacy_encoding)
                             or (key == "powershell" and executable.name.casefold() == "powershell.exe")):
         import ctypes
         return f"cp{ctypes.windll.kernel32.GetOEMCP()}"
@@ -593,7 +592,9 @@ class LocalSessions:
             raise ValueError("O perfil escolhido não é compatível com esse tipo de arquivo.")
         script = self._local_file(path)
         folder = script.parent if cwd is None else _local_directory(cwd)
-        exe = self._executable(profile)
+        return self._start_script(profile, script, folder, self._executable(profile))
+
+    def _start_script(self, profile, script, folder, exe):
         if profile == "cmd":
             return self._start(profile, folder, kind="run", label=script.name, exe=exe,
                                commandline=_command_for_batch(exe, script))
@@ -604,6 +605,18 @@ class LocalSessions:
         }[profile]
         return self._start(profile, folder, kind="run", label=script.name, exe=exe,
                            flags=(*flags, str(script)))
+
+    def prepare_file(self, path, root):
+        return prepare_run(path, root, self._resolve_executable)
+
+    def start_prepared_file(self, plan):
+        source = self._local_file(plan.source)
+        cwd = _local_directory(plan.cwd)
+        if plan.profile in _RUN_PROFILES.values():
+            return self._start_script(plan.profile, source, cwd, plan.tool.path)
+        return self._start(plan.profile, cwd, kind="run", label=source.name, exe=plan.tool.path,
+                           flags=plan.flags, tool_env=plan.tool.env,
+                           compiled=plan if plan.compiler else None)
 
     def list_tasks(self, workspace):
         return [{"id": name, "label": name} for name in _task_names(_local_directory(workspace))]
@@ -638,7 +651,8 @@ class LocalSessions:
             raise ValueError("Esse executável não foi encontrado nos locais de instalação padrão.")
         return exe
 
-    def _start(self, profile, cwd, *, kind="terminal", label=None, exe=None, flags=None, commandline=None):
+    def _start(self, profile, cwd, *, kind="terminal", label=None, exe=None, flags=None,
+               commandline=None, tool_env=(), compiled=None):
         with self._lock:
             if self._closed:
                 raise RuntimeError("O editor está fechando.")
@@ -653,9 +667,28 @@ class LocalSessions:
             flags = _PROFILES[profile].flags if flags is None else flags
             label = label or _PROFILES[profile].label
             env = _child_environment()
+            for key, value in tool_env:
+                for existing in tuple(env):
+                    if existing.casefold() == key.casefold():
+                        del env[existing]
+                env[key] = value
             encoding, conpty = "utf-8", False
+            creationflags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
             proc = None
-            if kind == "terminal":
+            if compiled:
+                from compiled_run import spawn_sequence
+                scratch = tempfile.TemporaryDirectory(prefix="obscure-run-")
+                output = Path(scratch.name) / "program.exe"
+                try:
+                    proc = spawn_sequence(compiler_argv(compiled, output), (str(output),),
+                                          artifact=output, build_cwd=output.parent, cwd=cwd, env=env,
+                                          creationflags=creationflags, spawn=self._spawn,
+                                          job_factory=_WindowsJob if os.name == "nt" else None,
+                                          cleanup=scratch.cleanup)
+                except BaseException:
+                    scratch.cleanup()
+                    raise
+            elif kind == "terminal":
                 tty_flags = ("-NoLogo", "-NoProfile") if profile == "powershell" else flags
                 proc = self._spawn_conpty([str(exe), *tty_flags], cwd, env)
                 conpty = proc is not None
@@ -666,9 +699,9 @@ class LocalSessions:
                                    cwd=str(cwd), env=env, shell=False,
                                    stdin=subprocess.PIPE if kind == "terminal" else subprocess.DEVNULL,
                                    stdout=subprocess.PIPE, stderr=subprocess.PIPE, bufsize=0,
-                                   creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0), **direct)
+                                   creationflags=creationflags, **direct)
             try:
-                job = _WindowsJob(proc) if os.name == "nt" and proc.poll() is None else None
+                job = _WindowsJob(proc) if not compiled and os.name == "nt" and proc.poll() is None else None
             except OSError:
                 # A host job can forbid nesting. Still control the exact direct child handle.
                 job = None
