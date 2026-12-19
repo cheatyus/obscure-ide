@@ -72,6 +72,7 @@ import {
 } from "./components/TreeActions";
 import { LayoutDivider, type LayoutResize } from "./components/LayoutDivider";
 import { fitWorkbenchShell, previewWorkbenchPanel, type LayoutDimension } from "./components/workbench-fit";
+import { panelAdjacentEditor, projectedMinimapLane, useEditorMinimapLane, type HorizontalPanelPosition } from "./components/editor-minimap-lane";
 import { PanelDockDrop, usePanelDockDrop } from "./components/PanelDockDrop";
 import { WindowControls } from "./components/WindowControls";
 import {
@@ -377,6 +378,7 @@ export function App() {
   const rootLabel = useRef<HTMLDivElement>(null),
     shellBody = useRef<HTMLDivElement>(null),
     centerStage = useRef<HTMLElement>(null),
+    editorWorkspace = useRef<HTMLDivElement>(null),
     activityRail = useRef<HTMLElement>(null),
     inMutation = useRef(false);
   const [layoutBox, setLayoutBox] = useState(() => ({ width: window.innerWidth, height: window.innerHeight }));
@@ -430,10 +432,6 @@ export function App() {
   }, () => setPreferenceSection("layout"));
   const railHeight=layout.activityPosition==="top"||layout.activityPosition==="bottom"
     ? activityRail.current?.offsetHeight || 0 : 0;
-  const belowPreview=tools.source?.view==="terminal"
-    ? previewWorkbenchPanel({...layout,panelPosition:"bottom",panelAlignment:"center"},dimensions,shellBounds,railHeight) : null;
-  const regionPreview=panelDrag.hovered
-    ? previewWorkbenchPanel({...layout,panelPosition:panelDrag.hovered},dimensions,shellBounds,railHeight) : null;
   const openBridge = useRef<(e: Entry) => Promise<void>>(async () => {});
   const focusSequence = useRef(0);
   const docs = useRef<Tab[]>([]);
@@ -443,6 +441,34 @@ export function App() {
   const documents = new Map(tabs.map(tab=>[tab.uid,tab]));
   const currentIn = (seat:GroupId) => documents.get(groups.groups[seat]?.selected || "");
   const focused = currentIn(groups.focus);
+  // Docking can reveal the code from behind a Terminal editor tab, or widen
+  // it from a side dock. Predict the effective lane without moving the editor
+  // or session during a drag; a settled dock uses the actual rendered edge.
+  function minimapIdentity(group: GroupId, treePath = "") {
+    const doc = currentIn(group);
+    if (prefs.settings.minimap && !comparison && doc && !doc.hexView && !doc.readonlyMode &&
+        (!isMd(doc.name) || previewHidden.has(doc.uid))) return doc.uid + "|" + renderEpoch + treePath;
+  }
+  const adjacentBottom = panelAdjacentEditor(groups.root, "bottom", 0);
+  const topPanel = fitted.panelPosition === "top";
+  const adjacentTop = topPanel ? panelAdjacentEditor(groups.root, "top", 0) : adjacentBottom;
+  const codeVisible = !terminalExpanded;
+  const liveBottomLane = useEditorMinimapLane(editorWorkspace, adjacentBottom.group,
+    codeVisible ? minimapIdentity(adjacentBottom.group, adjacentBottom.treePath) : undefined);
+  const liveTopLane = useEditorMinimapLane(editorWorkspace, adjacentTop.group,
+    codeVisible && topPanel ? minimapIdentity(adjacentTop.group, adjacentTop.treePath) : undefined);
+  const dockInset = !widePanel && codeVisible && layout.panelAlignment==="center" &&
+    (fitted.panelPosition==="bottom" || topPanel) ? (topPanel ? liveTopLane : liveBottomLane) : 0;
+  function projectedLane(width: number, position: HorizontalPanelPosition) {
+    const edge = panelAdjacentEditor(groups.root, position, width);
+    return minimapIdentity(edge.group) ? projectedMinimapLane(edge.width) : 0;
+  }
+  const belowBounds = tools.source?.view==="terminal"
+    ? previewWorkbenchPanel({...layout,panelPosition:"bottom",panelAlignment:"center"},dimensions,shellBounds,railHeight) : null;
+  const futureBelowLane = belowBounds ? projectedLane(belowBounds.width,"bottom") : 0;
+  const belowPreview = belowBounds && {...belowBounds,width:belowBounds.width-futureBelowLane};
+  const regionPreview = panelDrag.hovered
+    ? previewWorkbenchPanel({...layout,panelPosition:panelDrag.hovered},dimensions,shellBounds,railHeight,projectedLane) : null;
   const cursor = (focused && cursors[focused.uid]) || [1,1];
   const viewMode = focused?.hexView ? "hex" : focused?.readonlyMode;
   const analyzed = useLocalDiagnostics(focused, ready);
@@ -2502,7 +2528,7 @@ export function App() {
           data-terminal-editor={terminalEditorVisible || undefined}
           data-panel-position={fitted.panelPosition}
           data-panel-visible={(panelOpen && !terminalInEditor && !widePanel) || undefined}>
-          <div className="editor-workspace">
+          <div className="editor-workspace" ref={editorWorkspace}>
           {(comparison || terminalExpanded) && (tabs.length > 0 || terminalInEditor) && (
             <EditorGroupTabStrip tabs={orderedTabs} active={terminalEditorVisible ? "" : focused?.uid || ""}
               label={terminalInEditor ? t("Editores abertos") : t("Arquivos abertos")}
@@ -2517,9 +2543,11 @@ export function App() {
             </div>
           )}
           <div className="terminal-slot" data-terminal-slot="editor" ref={terminalSlots.editor} hidden={!terminalEditorVisible} />
-          {(!terminalExpanded || terminalInEditor) && <TerminalBelowTarget tools={tools}/>}
+          {(!terminalExpanded || terminalInEditor) &&
+            <TerminalBelowTarget tools={tools} inset={codeVisible ? liveBottomLane : futureBelowLane}/>}
           </div>
-          <div className="terminal-slot" data-terminal-slot="dock" ref={terminalSlots.dock} hidden={terminalInEditor || !panelOpen || widePanel} />
+          <div className="terminal-slot" data-terminal-slot="dock" ref={terminalSlots.dock}
+            style={{marginInlineEnd:dockInset || undefined}} hidden={terminalInEditor || !panelOpen || widePanel} />
           <TerminalDock dock={widePanel ? terminalSlots.wide : terminalSlots.dock} editor={terminalSlots.editor} inEditor={terminalInEditor}>
             <BottomPanel
               position={fitted.panelPosition}
@@ -2569,7 +2597,7 @@ export function App() {
             />
           </TerminalDock>
           <PanelDockDrop drag={panelDrag} />
-          {terminalExpanded && !terminalInEditor && <TerminalBelowTarget tools={tools}/>}
+          {terminalExpanded && !terminalInEditor && <TerminalBelowTarget tools={tools} inset={futureBelowLane}/>}
         </section>
         <div className="terminal-slot wide-panel-slot" data-terminal-slot="wide"
           ref={terminalSlots.wide} hidden={!widePanel}/>

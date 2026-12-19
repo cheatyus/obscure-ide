@@ -44,7 +44,9 @@ def centered(page, preview=None):
     panel=rect(page.locator(".workbench-bottom"))
     left=rect(page.locator(".primary-side"))
     right=rect(page.locator(".secondary-side"))
-    assert near(editor["x"],panel["x"]) and near(editor["width"],panel["width"]), (editor,panel)
+    minimap=page.locator(".obscure-minimap-shell:visible")
+    expected_right=rect(minimap)["x"] if minimap.count() else editor["x"]+editor["width"]
+    assert near(editor["x"],panel["x"]) and near(expected_right,panel["x"]+panel["width"]), (editor,panel,expected_right)
     assert near(editor["y"]+editor["height"],panel["y"]), (editor,panel)
     assert left["x"]+left["width"] <= editor["x"] and right["x"] >= editor["x"]+editor["width"]
     assert near(left["height"],right["height"]) and near(left["y"],editor["y"]) and near(right["y"],editor["y"])

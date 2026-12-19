@@ -27,7 +27,9 @@ def verify(page, position, mode):
     spans_right = mode in ("right", "justify")
     scenario = (position, mode, editor, panel, left, right_side)
     assert near(panel["x"], left["x"] if spans_left else editor["x"]), scenario
-    assert near(right(panel), right(right_side) if spans_right else right(editor)), scenario
+    minimap = page.locator(".obscure-minimap-shell:visible")
+    expected_end = box(minimap)["x"] if mode == "center" and minimap.count() else right(editor)
+    assert near(right(panel), right(right_side) if spans_right else expected_end), scenario
     assert right(rail) <= panel["x"] + 2 or rail["x"] >= right(panel) - 2, scenario
     for side, spans in ((left, spans_left), (right_side, spans_right)):
         if position == "bottom":

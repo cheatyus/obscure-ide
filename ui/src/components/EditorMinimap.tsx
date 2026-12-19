@@ -1,3 +1,4 @@
+import { minimapFlexBasis } from "./editor-minimap-lane";
 import { useEffect, useId, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
 import { EditorView } from "@codemirror/view";
 import { syntaxTree } from "@codemirror/language";
@@ -404,7 +405,7 @@ export function EditorMinimap({ view }: { view: EditorView | null }) {
     event.stopPropagation();
   }
 
-  return <div className="obscure-minimap-shell">
+  return <div className="obscure-minimap-shell" style={{flexBasis:minimapFlexBasis}}>
     <button type="button" ref={toggle} className="obscure-minimap-lens-toggle" disabled={!view}
       aria-label={t("Lupa do minimapa")} title={t("Lupa do minimapa")}
       aria-pressed={lens?.mode === "pinned"} aria-controls={lens ? lensId : undefined} onClick={togglePin}>

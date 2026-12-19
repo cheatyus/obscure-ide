@@ -61,7 +61,9 @@ def assert_parts(page, position, rail_position, primary_position):
         a,b = (pnl,work) if position=="left" else (work,pnl)
         assert near(a["x"]+a["width"],b["x"])
     else:
-        assert near(pnl["width"],stage["width"]) and near(work["width"],stage["width"])
+        minimap=page.locator(".obscure-minimap-shell:visible")
+        expected_end = box(minimap)["x"] if minimap.count() else stage["x"]+stage["width"]
+        assert near(pnl["x"]+pnl["width"],expected_end) and near(work["width"],stage["width"])
         a,b = (pnl,work) if position=="top" else (work,pnl)
         assert near(a["y"]+a["height"],b["y"])
     if rail_position == "top":

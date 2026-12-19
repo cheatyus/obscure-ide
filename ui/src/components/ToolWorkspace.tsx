@@ -360,11 +360,11 @@ export function HiddenToolTargets({tools,hidden}:{tools:ToolWorkbench;hidden:rea
   </div>;
 }
 
-export function TerminalBelowTarget({tools}:{tools:ToolWorkbench}) {
+export function TerminalBelowTarget({tools,inset=0}:{tools:ToolWorkbench;inset?:number}) {
   const {t}=useI18n();
   if(tools.source?.view!=="terminal") return null;
   return <div className="terminal-below-target" data-tool-dock-below-editor=""
-    data-tool-preview={isBelow(tools.preview)||undefined} aria-hidden="true">
+    data-tool-preview={isBelow(tools.preview)||undefined} style={{insetInlineEnd:inset}} aria-hidden="true">
     <PanelBottom size={14}/> {t("Acoplar abaixo do editor")}
   </div>;
 }

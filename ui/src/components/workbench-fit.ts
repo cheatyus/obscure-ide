@@ -1,5 +1,7 @@
 import { layoutLimits, panelFootprint, type PanelPosition, type WorkbenchLayout } from "../workbench-layout";
 
+import type { HorizontalPanelPosition } from "./editor-minimap-lane";
+
 type Dimensions = Pick<WorkbenchLayout, "primaryWidth" | "secondaryWidth" | "panelWidth" | "panelHeight">;
 export type LayoutDimension = keyof Dimensions;
 type Size = { value: number; min: number; max: number };
@@ -45,7 +47,7 @@ export function fitWorkbenchShell(layout: WorkbenchLayout, dimensions: Dimension
 /** Predicted panel geometry in body coordinates. It uses the same fitted
  * minima and preferred sizes as the renderer, without moving any views. */
 export function previewWorkbenchPanel(layout:WorkbenchLayout, dimensions:Dimensions, bounds:WorkbenchBounds,
-  horizontalRailHeight:number):PanelRect {
+  horizontalRailHeight:number, editorInset?: (width:number, position:HorizontalPanelPosition)=>number):PanelRect {
   const fitted=fitWorkbenchShell(layout,dimensions,{...bounds,panel:true});
   const sidebarOnLeft=layout.primarySide==="left";
   const startRail=sidebarOnLeft?bounds.rail:0, endRail=sidebarOnLeft?0:bounds.rail;
@@ -61,7 +63,8 @@ export function previewWorkbenchPanel(layout:WorkbenchLayout, dimensions:Dimensi
       width:fitted.panelSize.value,height:bounds.height,top};
   const {left,right}=panelFootprint(layout.panelPosition,layout.panelAlignment);
   const x=left?startRail:start;
-  const width=Math.max(0,bounds.width-x-(right?endRail:end));
+  const minimap=layout.panelAlignment==="center" ? editorInset?.(editorWidth,position) || 0 : 0;
+  const width=Math.max(0,bounds.width-x-(right?endRail:end)-minimap);
   return {left:x,width,height:fitted.panelSize.value,
     ...(position==="top"?{top}:{bottom:layout.activityPosition==="bottom"?horizontalRailHeight:0})};
 }

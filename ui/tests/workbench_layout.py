@@ -7,7 +7,7 @@ from workspace import FIXTURE as WORKSPACE
 FIXTURE = WORKSPACE.replace('settings:{},bindings:{}', 'settings:{secondarySidebar:true},bindings:{}')
 READ = """() => {
  const nodes={top:'.topbar',body:'.body',rail:'.rail',left:'.primary-side',center:'.stage',
-              right:'.secondary-side',editor:'.editor-split',panel:'.workbench-bottom',divider:'.wb-divider',status:'.statusbar'};
+              right:'.secondary-side',minimap:'.obscure-minimap-shell',editor:'.editor-split',panel:'.workbench-bottom',divider:'.wb-divider',status:'.statusbar'};
  return Object.fromEntries(Object.entries(nodes).map(([key,selector])=>{
   const node=document.querySelector(selector);
   if(!node)return [key,null];
@@ -21,7 +21,8 @@ def near(a,b,t=2):
 def assert_regions(page,sidebars=True):
     r=page.evaluate(READ)
     assert near(r['top']['bottom'],r['body']['y']) and near(r['body']['bottom'],r['status']['y']),r
-    assert near(r['center']['x'],r['panel']['x']) and near(r['center']['width'],r['panel']['width']),r
+    edge=r['minimap']['x'] if r['minimap'] and r['minimap']['width'] else r['center']['right']
+    assert near(r['center']['x'],r['panel']['x']) and near(edge,r['panel']['right']),r
     assert near(r['center']['bottom'],r['panel']['bottom']) and near(r['editor']['bottom'],r['panel']['y']),r
     assert near(r['body']['y'],r['center']['y']) and near(r['body']['bottom'],r['center']['bottom']),r
     assert r['panel']['height']<=r['center']['height']*.45+2 and r['editor']['height']>0,r

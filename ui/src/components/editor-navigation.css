@@ -80,7 +80,7 @@
 .obscure-editor-layout .cm-editor .obs-scope-stem[data-end]::after { bottom: 0; }
 .obscure-minimap {
   position: relative;
-  flex: 0 0 clamp(72px, 11.75cqi, 126px);
+  flex: 0 0 auto;
   align-self: stretch;
   overflow: hidden;
   border-inline-start: 1px solid var(--line);
@@ -120,12 +120,9 @@
 .obscure-minimap:is(:hover,:focus-visible,[data-dragging]) .obscure-minimap-viewport {
   background: color-mix(in srgb, var(--accent) 26%, transparent);
 }
-@container (max-width: 340px) {
-  .obscure-minimap { display: none; }
-}
 .obscure-minimap-shell {
   display: flex;
-  flex: 0 0 clamp(72px, 11.75cqi, 126px);
+  flex: 0 0 auto;
   flex-direction: column;
   align-self: stretch;
   min-height: 0;
