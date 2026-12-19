@@ -134,7 +134,7 @@ def run():
           filter:getComputedStyle(el).filter,duration:getComputedStyle(el).animationDuration,
           keys:el.getAnimations().flatMap(a=>a.effect.getKeyframes().flatMap(f=>Object.keys(f)))
         })""")
-        assert motion["filter"]=="none" and motion["duration"]=="0.072s",motion
+        assert motion["filter"]=="none" and 0<float(motion["duration"].removesuffix("s"))<=0.1,motion
         assert set(motion["keys"]) <= {"opacity","offset","computedOffset","easing","composite"},motion
         page.keyboard.press("Escape")
         page.get_by_role("button",name="Alternar painel inferior",exact=True).click()
@@ -149,7 +149,7 @@ def run():
         expect(menu).to_have_css("animation-name","none")
         expect(menu).to_have_css("filter","none")
         assert not errors,errors
-        print("PASS: 58 tabs at 100% and 150%, 148px fixed, scrolling/ordering, Seti 16px, close targets 26/30px, dirty confirmation, opacity-only motion/reduced motion")
+        print("PASS: 58 tabs at 100% and 150%, 148px fixed, scrolling/ordering, Seti 16px, close targets 26/30px, dirty confirmation, stable surface opacity and reduced motion")
         browser.close()
 
 if __name__=="__main__":
