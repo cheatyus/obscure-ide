@@ -65,12 +65,17 @@ def test():
         expect(rows).to_contain_text("unsafe text")
         assert rows.locator("a").count()==0
         page.wait_for_function("()=>panelFixture.resized.some(r=>r.cols>=20&&r.rows>=4)")
-        click_box=rows.get_by_text("unsafe text",exact=True).bounding_box()
+        # xterm can split a line into a different set of spans on focus or
+        # font fit. Address the terminal row, not its transient text spans.
+        test_row=rows.locator(":scope > div").filter(has_text="unsafe text").first
+        expect(test_row).to_be_visible()
+        click_box=test_row.bounding_box()
         page.mouse.click(click_box["x"]+5, click_box["y"]+click_box["height"]/2)
         assert page.evaluate("()=>xtermRecords.writes.length+xtermRecords.opens.length+xtermRecords.clip.length+xtermRecords.reads")==0
 
         # Select a real word using xterm's mouse behavior; only the explicit keyboard request copies.
-        word=rows.get_by_text("unsafe text",exact=True).bounding_box()
+        expect(test_row).to_be_visible()
+        word=test_row.bounding_box()
         y=word["y"]+word["height"]/2
         page.mouse.dblclick(word["x"]+15,y)
         field.press("Control+Shift+c")
