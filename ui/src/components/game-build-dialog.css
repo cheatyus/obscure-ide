@@ -1,0 +1,11 @@
+.game-build-dialog { width:min(414px,calc(100vw - 28px)); }
+.game-build-dialog .game-build-project { color:var(--menu-text,var(--text)); overflow-wrap:anywhere; }
+.game-build-options { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px; }
+.game-build-options select {
+  box-sizing:border-box; width:100%; min-height:30px; padding:4px 6px;
+  color:var(--field-text,var(--text)); background:var(--field,var(--editor));
+  border:1px solid var(--line); border-radius:4px; font:inherit;
+}
+.game-build-options select:focus-visible {
+  outline:1px solid var(--theme-focus,var(--accent)); outline-offset:1px;
+}

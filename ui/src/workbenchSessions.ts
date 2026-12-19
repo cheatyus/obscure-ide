@@ -1,6 +1,6 @@
 import { useI18n } from "./i18n";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { bridge, result, type RunAction } from "./bridge";
+import { bridge, result, type GameConfiguration, type RunAction } from "./bridge";
 import { RunProblemMatcher, type RunProblem } from "./run-diagnostics";
 
 export type LocalProfile = {
@@ -252,6 +252,13 @@ export function useWorkbenchSessions(open: boolean, ready: boolean) {
       const session = await result(request);
       return session ? add(session, file) : null;
     }, onError), [perform, add, t]);
+  const runGame = useCallback((file: string, choice: GameConfiguration, onError: (text: string) => void) =>
+    perform("run-game", "terminal", async () => {
+      const request = bridge().session_game_build_and_run?.(file, choice.configuration, choice.platform);
+      if (!request) throw Error(t("Compilar e executar não está disponível para este projeto."));
+      const session = await result(request);
+      return session ? add(session, file) : null;
+    }, onError), [perform, add, t]);
   const runSelected = (id: string, text: string) => perform("run-selected", "terminal", async () => {
     const api = bridge();
     if (!api.session_run_selected) throw Error(t("Execução de seleção indisponível."));
@@ -396,7 +403,7 @@ export function useWorkbenchSessions(open: boolean, ready: boolean) {
 
   return {
     profiles, profilesStatus, sessions, events, error, pending, refresh,
-    start, startDebug, send, stop, remove, resize, debugAction, runFile, runSelected, listTasks, runTask,
+    start, startDebug, send, stop, remove, resize, debugAction, runFile, runGame, runSelected, listTasks, runTask,
     dismissError: () => setError(""),
     clearEvents: () => setEvents([]),
     clearLog: (id: string) => update((xs) => xs.map((item) => item.id === id ? { ...item, logs: [], clipped: false } : item)),

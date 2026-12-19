@@ -4,7 +4,7 @@ import type { PanelPosition } from "../workbench-layout";
 import { useI18n } from "../i18n";
 import { useEffect, useImperativeHandle, useMemo, useRef, useState } from "react";
 import type { ReactNode, Ref } from "react";
-import type { RunAction } from "../bridge";
+import type { GameConfiguration, RunAction } from "../bridge";
 import {
   Activity, AlertCircle, ArrowDownToLine, ArrowRight, ArrowUpFromLine, Bug,
   ChevronRight, CircleHelp, Filter, GripVertical, Maximize2, Minimize2, PanelBottom, Pause, Play, Plug2,
@@ -22,6 +22,7 @@ import "./bottom-panel.css";
 
 export type FileRunHandle = {
   run: (id: string, onError: (message: string) => void, action?: RunAction) => Promise<"terminal" | "debug" | null>;
+  runGame: (id: string, choice: GameConfiguration, onError: (message: string) => void) => Promise<boolean>;
 };
 
 export type WorkbenchDiagnostic = {
@@ -318,7 +319,7 @@ export function BottomPanel({
   const [terminalSelected, setTerminalSelected] = useState("");
   const [debugSelected, setDebugSelected] = useState("");
   const shell = useWorkbenchSessions(open || !!sideToolVisible, ready);
-  const runFile = shell.runFile;
+  const { runFile, runGame } = shell;
   useImperativeHandle(fileRunRef, () => ({
     async run(id, onError, action) {
       const session = await runFile(id, onError, action);
@@ -330,7 +331,13 @@ export function BottomPanel({
       setTerminalSelected(session.id);
       return "terminal";
     },
-  }), [runFile]);
+    async runGame(id, choice, onError) {
+      const session = await runGame(id, choice, onError);
+      if (!session) return false;
+      setTerminalSelected(session.id);
+      return true;
+    },
+  }), [runFile, runGame]);
   const busy = !!shell.pending;
   useEffect(() => { onSessionBusy(busy); }, [busy, onSessionBusy]);
   const [memory] = useState(terminalMemory);

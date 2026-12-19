@@ -140,6 +140,7 @@ import {
   type Page,
   type RecentWorkspace,
   type RunAction,
+  type GameConfiguration,
   type TimelineEvent,
   type WorkspaceSettings,
   type Folder as Workspace,
@@ -1642,6 +1643,28 @@ export function App() {
     const view = await fileRunRef.current?.run(tab.id, notify, capability?.actions ? action.id : undefined);
     if (view) revealRunOutput.current(view);
   }
+  async function runGameProject(target: Tab, choice: GameConfiguration, error: (message: string) => void) {
+    const tab = docs.current.find(item => item.uid === target.uid);
+    const file = tab?.id;
+    if (!ready || !file || file !== target.id || tab.name !== target.name || tab.readonlyMode || tab.hexView
+      || !runCapability(runCaps, tab)?.gameBuildAndRunAvailable) {
+      error(t("Compilar e executar não está disponível para este projeto."));
+      return false;
+    }
+    if (tab.saved !== tab.text) {
+      error(t("Salve o projeto antes de compilar."));
+      return false;
+    }
+    if (saving || terminalBusy) {
+      error(t("Aguarde a operação atual do terminal."));
+      return false;
+    }
+    // Pass the saved project handle and the selected pair only. The host confirms
+    // and independently verifies the application/executable before launching.
+    const launched = await fileRunRef.current?.runGame(file, choice, error);
+    if (launched) revealRunOutput.current("terminal");
+    return launched === true;
+  }
   function dockTerminalBelowEditor() {
     if (!prefs.ready) return;
     const placement = locateToolView(toolLayout,"terminal");
@@ -2441,8 +2464,10 @@ export function App() {
           {canPreview && button("Prévia Markdown",()=>setMarkdownPreview(doc.uid,!showing),<PanelRightOpen size={15}/>,showing)}
           {doc.id && doc.readonlyMode!=="hex" && button(doc.hexView ? "Voltar à visualização normal" : "Visualizar bytes em hexadecimal",
             ()=>toggleHex(doc),<Hash size={15}/>,mode==="hex")}
-          {capability?.supported && <EditorRunControl key={doc.uid} capability={capability} busy={saving || terminalBusy}
-            dirty={doc.text !== doc.saved} run={action=>void runEditorFile(doc.uid, action)}/>}
+          {capability?.supported && <EditorRunControl key={JSON.stringify([doc.uid,doc.id,doc.name])} capability={capability} busy={saving || terminalBusy}
+            dirty={doc.text !== doc.saved} run={action=>void runEditorFile(doc.uid, action)}
+            game={doc.id && /\.vcxproj$/i.test(doc.name) && capability.gameBuildAndRun
+              ? {id:doc.id,name:doc.name,run:(choice,error)=>runGameProject(doc,choice,error)} : undefined}/>}
           {!mode && <button type="button" title={t(side ? "Salvar editor lateral" : "Salvar")}
             aria-label={t(side ? "Salvar editor lateral" : "Salvar arquivo")}
             disabled={saving} onClick={run(async()=>{await save(doc.uid);})}><Save size={14}/></button>}

@@ -577,6 +577,35 @@ export const panelLabels: Record<string, readonly [string,string,string,string]>
     "Esegui file attivo",
     "Запустить активный файл"
   ],
+  "Compilar e executar": ["Build and run", "Compiler et exécuter", "Compila ed esegui", "Собрать и запустить"],
+  "Iniciar após compilar, sem depurador": [
+    "Launch after building, without a debugger", "Lancer après la compilation, sans débogueur",
+    "Avvia dopo la compilazione, senza debugger", "Запустить после сборки без отладчика"
+  ],
+  "Projeto C++": ["C++ project", "Projet C++", "Progetto C++", "Проект C++"],
+  "Configuração": ["Configuration", "Configuration", "Configurazione", "Конфигурация"],
+  "Plataforma": ["Platform", "Plateforme", "Piattaforma", "Платформа"],
+  "Selecionar…": ["Select…", "Sélectionner…", "Seleziona…", "Выбрать…"],
+  "Compilar e executar não está disponível para este projeto.": [
+    "Build and run is not available for this project.", "La compilation suivie du lancement est indisponible pour ce projet.",
+    "Compila ed esegui non è disponibile per questo progetto.", "Сборка с запуском недоступна для этого проекта."
+  ],
+  "Não foi possível consultar as configurações do projeto.": [
+    "Unable to read the project configurations.", "Impossible de lire les configurations du projet.",
+    "Impossibile leggere le configurazioni del progetto.", "Не удалось прочитать конфигурации проекта."
+  ],
+  "Consultando configurações do projeto…": [
+    "Reading project configurations…", "Lecture des configurations du projet…",
+    "Lettura delle configurazioni del progetto…", "Чтение конфигураций проекта…"
+  ],
+  "Nenhuma configuração de aplicativo foi encontrada neste projeto.": [
+    "No application configuration was found in this project.", "Ce projet ne contient aucune configuration d’application.",
+    "Nessuna configurazione di applicazione trovata nel progetto.", "В проекте не найдено ни одной конфигурации приложения."
+  ],
+  "Se a compilação for bem-sucedida, o aplicativo abre sem depurador.": [
+    "If the build succeeds, the app opens without a debugger.", "Si la compilation réussit, l’application s’ouvre sans débogueur.",
+    "Se la compilazione riesce, l’app si apre senza debugger.", "Если сборка завершится успешно, приложение запустится без отладчика."
+  ],
   "Opções de execução": [
     "Run options", "Options d’exécution", "Opzioni di esecuzione", "Параметры запуска"
   ],
