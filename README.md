@@ -23,7 +23,7 @@ O Obscure IDE usa o WebView2 já instalado no Windows para exibir a interface, s
 | **Editor** | Abas de largura fixa, navegação por pastas, edição lado a lado, busca no documento, minimapa, guias de recuo e destaque de chaves. |
 | **Pré-visualização** | Markdown com painel redimensionável, PNG e inspeção hexadecimal somente leitura, com busca por texto ou bytes. Objetos `.obj` compilados abrem em hexadecimal; Wavefront OBJ em texto continua editável. |
 | **Workspaces** | Várias raízes, arquivos recentes, perfis de preferências, Explorer reorganizável e comandos com atalhos visíveis. |
-| **C++** | Realce de sintaxe em código e cabeçalhos C/C++, como `.cpp` e `.hpp`. |
+| **Realce de sintaxe** | C/C++, C#, Visual Basic e outras linguagens, tanto em arquivos de código quanto em blocos de código Markdown. |
 | **JavaScript / TypeScript** | Definições, referências, hierarquia de chamadas, formatação e ações de código locais nos arquivos abertos. Renomeações e correções passam por revisão antes de aplicar. |
 | **Terminal e painéis** | Sessões CMD, PowerShell, Python e Node (quando disponíveis), saída, problemas e [execução, compilação e depuração pelo editor](docs/EXECUCAO.md). |
 | **Aparência** | Temas locais claros, escuros e de alto contraste, personalização de layout e suporte à preferência de reduzir movimento. |
