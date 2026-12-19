@@ -32,6 +32,8 @@ Atalhos iniciais: **Ctrl+O** abre arquivos, **Ctrl+Shift+O** abre pasta, **Ctrl+
 
 Se o Terminal estiver como aba ou em uma lateral, procure **Acoplar abaixo do editor** na paleta de comandos ou no menu **Painel**. Você também pode arrastar o Terminal para o alvo na borda inferior do editor. A posição volta a **Embaixo**, com alinhamento **Centralizado**, sem reiniciar a sessão.
 
+O **X** de cada barra lateral esconde só aquela região, sem apagar a organização. Para reabrir a secundária, use **Visualizar → Organizar áreas → Barra lateral secundária**.
+
 ### Mover arquivos no Explorador
 
 Arraste um arquivo ou pasta até outra pasta ou a raiz aberta do workspace e solte quando o destino estiver destacado. As abas abertas acompanham a mudança no disco. Salve as alterações antes de mover; itens com o mesmo nome nunca são sobrescritos. Para mover pelo teclado, recorte o item, selecione o destino e cole.
@@ -40,9 +42,9 @@ Arraste um arquivo ou pasta até outra pasta ou a raiz aberta do workspace e sol
 
 Abra **Visualizar → Organizar áreas** ou procure o comando desejado na paleta. O painel pode ficar acima, abaixo ou ao lado do editor. Arraste a alça do painel para uma das áreas destacadas, ou escolha a posição pelo menu. As barras laterais e a de atividades têm posição própria; os divisores aceitam mouse e teclado. Posições, visibilidade e tamanhos são salvos no perfil, e **Restaurar layout padrão** não altera temas, atalhos ou arquivos.
 
-Em **Alinhamento do painel**, **Centralizado** limita o painel horizontal à largura do editor. **Esquerda** e **Direita** incluem apenas a lateral correspondente, enquanto **Justificado** usa a largura das duas laterais sem sobrepô-las. A distinção entre posição e alinhamento segue o [sistema de layout do Code - OSS](https://github.com/microsoft/vscode/blob/4689225ffc257761d749d79f21ab11bc201f4a65/src/vs/workbench/browser/layout.ts#L2635-L2658).
+Em **Alinhamento do painel**, **Centralizado** limita o painel horizontal à área de código e deixa de fora a faixa da lupa/minimapa quando ela está visível na borda direita. **Esquerda** e **Direita** incluem apenas a lateral correspondente, enquanto **Justificado** usa a largura das duas laterais sem sobrepô-las. A distinção entre posição e alinhamento segue o [sistema de layout do Code - OSS](https://github.com/microsoft/vscode/blob/4689225ffc257761d749d79f21ab11bc201f4a65/src/vs/workbench/browser/layout.ts#L2635-L2658).
 
-Para montar a grade do editor, arraste uma aba ou a alça do grupo. Solte **no centro** para juntar, ou **numa borda** para criar outra divisão. Você pode fazer novas divisões dentro das existentes e ajustar cada separador. Para reordenar as abas da mesma faixa, arraste até a marca de inserção, ou use **Alt+Shift+←/→** com a aba em foco.
+Para montar a grade do editor, arraste uma aba ou a alça do grupo. Solte **no centro** para juntar, ou **numa borda** para criar outra divisão. Você pode fazer novas divisões dentro das existentes e ajustar cada separador. O grupo ativo tem um selo numerado. As ações de nova aba, dividir, mover e mesclar ficam no menu único **Ações do grupo ativo**, ao lado da engrenagem (na barra superior se a de status estiver oculta). Para reordenar as abas da mesma faixa, arraste até a marca de inserção, ou use **Alt+Shift+←/→** com a aba em foco.
 
 Os grupos das ferramentas funcionam de forma semelhante entre painel e barras laterais: você pode reunir, por exemplo, Terminal e Explorador como abas do mesmo grupo, ou dividi-los de novo. Arraste pelo título da ferramenta ou use o menu de encaixe. Mover a ferramenta não encerra a sessão do Terminal. O perfil guarda a geometria e a posição das ferramentas, sem gravar abas abertas, rascunhos ou caminhos como parte do layout.
 
