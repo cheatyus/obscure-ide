@@ -3,7 +3,8 @@ import tempfile
 import unittest
 
 from msbuild_game import GameConfiguration
-from solution_startup import StartupConfiguration, solution_cxx_projects, startup_projects
+from solution_startup import (StartupConfiguration, solution_build_configurations, solution_cxx_projects,
+                              startup_projects)
 
 
 _VC = "8BC9CEB8-8B4A-11D0-8D11-00A0C91BC942"
@@ -173,6 +174,40 @@ class StartupTests(unittest.TestCase):
         self.vc("Jogo local/Jogo local.vcxproj", kind=None)
         path = self.slnx('<Solution><Project Path="Jogo local/Jogo local.vcxproj"/></Solution>')
         self.assertEqual(startup_projects(path, self.root), ())
+
+    def test_solution_build_pairs_without_runnable_project_or_mapping_section(self):
+        path = self.classic([], pairs=("Debug|x64", "Shipping QA|Any CPU", "Release|ARM64"))
+        payload = path.read_text(encoding="utf-8-sig")
+        payload = payload.replace(" GlobalSection(ProjectConfigurationPlatforms) = postSolution\n EndGlobalSection\n", "")
+        path.write_text(payload, encoding="utf-8")
+        self.assertEqual(solution_build_configurations(path, self.root), (
+            ("Debug", "x64"), ("Shipping QA", "Any CPU"), ("Release", "ARM64")))
+        self.assertEqual(startup_projects(path, self.root), ())
+
+    def test_slnx_build_pairs_ignore_startup_and_member_type_rules(self):
+        path = self.slnx('''<Solution>
+            <Configurations>
+              <BuildType Name="Debug"/><BuildType Name="Retail QA"/>
+              <Platform Name="Win32"/><Platform Name="ARM64"/>
+              <ProjectType><Build Project="false"/></ProjectType>
+            </Configurations>
+            <Project Path="../Other/Unsafe.vcxproj" DefaultStartup="true" />
+        </Solution>''')
+        self.assertEqual(solution_build_configurations(path, self.root), (
+            ("Debug","Win32"), ("Debug","ARM64"), ("Retail QA","Win32"), ("Retail QA","ARM64")))
+        self.assertEqual(startup_projects(path, self.root), ())
+        simple = self.slnx('<Solution><Project Path="lib/Lib.vcxproj"/></Solution>')
+        self.assertEqual(solution_build_configurations(simple, self.root), (
+            ("Debug","Any CPU"), ("Release","Any CPU")))
+
+    def test_invalid_or_unauthorized_solution_cannot_offer_build_pairs(self):
+        path = self.slnx('<Solution><Configurations><Platform Name="x64"/><Platform Name="X64"/></Configurations></Solution>')
+        self.assertEqual(solution_build_configurations(path, self.root), ())
+        path = self.classic([], pairs=("Debug|x64","Debug|x64"))
+        self.assertEqual(solution_build_configurations(path, self.root), ())
+        outside = self.home/"Solution.slnx"
+        outside.write_text("<Solution/>")
+        self.assertEqual(solution_build_configurations(outside, self.root), ())
 
     def test_malformed_or_oversized_input_has_no_startup_choices(self):
         path = self.slnx('<!DOCTYPE x [<!ENTITY a "guess">]><Solution/>')

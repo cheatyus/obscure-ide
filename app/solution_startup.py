@@ -101,7 +101,7 @@ def _relative_project(base, raw, root):
     return candidate if _within(candidate, root) and candidate.is_file() else None
 
 
-def _classic(solution, root, source):
+def _classic(solution, root, source, *, configurations_only=False):
     lines = (line.strip() for line in source.splitlines())
     header = next((line for line in lines if line), "")
     if not _HEADER.fullmatch(header):
@@ -152,8 +152,7 @@ def _classic(solution, root, source):
                 sections[section] = []
         else:
             raise ValueError
-    if (not global_ended or any(name not in sections for name in names)
-            or sum(file is not None for file in projects.values()) > _MAX_CPP_PROJECTS):
+    if not global_ended or "SolutionConfigurationPlatforms" not in sections:
         raise ValueError
 
     pairs = {}
@@ -165,6 +164,11 @@ def _classic(solution, root, source):
         if key in pairs or key != _key(rhs) or len(pairs) >= _MAX_PAIRS:
             raise ValueError
         pairs[key] = apparent
+    if configurations_only:
+        return tuple(pairs.values())
+    if ("ProjectConfigurationPlatforms" not in sections
+            or sum(file is not None for file in projects.values()) > _MAX_CPP_PROJECTS):
+        raise ValueError
 
     mapping = {}
     for line in sections["ProjectConfigurationPlatforms"]:
@@ -209,7 +213,7 @@ def _rule_value(rules, pair, default, *, boolean=False):
     return found[0] if found else default
 
 
-def _slnx(solution, root, source):
+def _slnx(solution, root, source, *, configurations_only=False):
     document = ET.fromstring(source)
     if document.tag != "Solution":
         raise ValueError
@@ -217,14 +221,6 @@ def _slnx(solution, root, source):
     if len(configurations) > 1:
         raise ValueError
     declared = configurations[0] if configurations else ET.Element("Configurations")
-    types = declared.findall("ProjectType")
-    vc_ids = {".vcxproj", ".vcxitems", "vc", _VC}
-    for item in types:
-        fields = [item.get(name, "").strip("{}").casefold() for name in ("Name", "Extension", "TypeId")]
-        if not any(fields) or any(field in vc_ids for field in fields):
-            # Inherited overrides can alter every pair; never guess the base mapping.
-            raise ValueError
-
     def dimension(tag, default):
         values = [child.get("Name") for child in declared.findall(tag)]
         if (not all(_clean(value) and "|" not in value and value != "*" for value in values)
@@ -237,6 +233,16 @@ def _slnx(solution, root, source):
     if len(configs) * len(platforms) > _MAX_PAIRS:
         raise ValueError
     pairs = [(config, platform) for config in configs for platform in platforms]
+    if configurations_only:
+        return tuple(pairs)
+    types = declared.findall("ProjectType")
+    vc_ids = {".vcxproj", ".vcxitems", "vc", _VC}
+    for item in types:
+        fields = [item.get(name, "").strip("{}").casefold() for name in ("Name", "Extension", "TypeId")]
+        if not any(fields) or any(field in vc_ids for field in fields):
+            # Inherited overrides can alter every pair; never guess the base mapping.
+            raise ValueError
+
     projects = document.findall("Project") + document.findall("Folder/Project")
     if sum(PureWindowsPath(item.get("Path", "")).suffix.casefold() == ".vcxproj"
            for item in projects) > _MAX_CPP_PROJECTS:
@@ -331,3 +337,21 @@ def startup_projects(solution: Path, workspace: Path) -> tuple[StartupProject, .
 
 def solution_cxx_projects(solution: Path, workspace: Path) -> tuple[Path, ...]:
     return tuple(item.project for item in startup_projects(solution, workspace))
+
+
+def solution_build_configurations(solution: Path, workspace: Path) -> tuple[tuple[str, str], ...]:
+    """Return the solution-declared pairs without resolving any project's path.
+
+    Project eligibility, startup settings, and per-project mappings are
+    intentionally irrelevant to the separate Build Solution command.
+    These strings are labels/config data, not pre-escaped command-line flags.
+    """
+    try:
+        extension = solution.suffix.casefold()
+        if extension not in (".sln", ".slnx") or not _within(solution, workspace) or not solution.is_file():
+            return ()
+        source = _read_text(solution, _MAX_SOLUTION)
+        return (_classic if extension == ".sln" else _slnx)(solution, workspace, source,
+                                                           configurations_only=True)
+    except (ET.ParseError, OSError, UnicodeError, ValueError, RuntimeError, TypeError, AttributeError):
+        return ()
