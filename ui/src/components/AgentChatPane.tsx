@@ -331,7 +331,12 @@ export function AgentChatPane({chat,references,removeReference,openSettings,hasD
           {menu==="model"?<div className="agent-chat-model-view" key={modelView}>
             {modelView==="summary"?<>
               <div className="agent-chat-effort-heading" data-effort-supported={effortSupported}>
-                <Zap className="agent-chat-effort-bolt" size={16} aria-hidden="true"/>
+                {chat.supportsFast ? <button type="button" className="agent-chat-fast-toggle agent-chat-fast-bolt" disabled={busy}
+                  aria-label={t("Fast 1,5x")} aria-pressed={chat.fastEnabled} data-fast-enabled={chat.fastEnabled}
+                  title={t("Fast 1,5x: a velocidade real pode variar e o modo pode consumir mais do plano.")}
+                  onClick={chat.toggleFast}>
+                  <Zap size={16} aria-hidden="true"/>
+                </button> : <Zap className="agent-chat-effort-bolt" size={16} aria-hidden="true"/>}
                 <div className="agent-chat-effort-header-copy">
                   <output className="agent-chat-effort-value">{effortSupported?effortCaption:t("Esforço indisponível")}</output>
                   <button type="button" className="agent-chat-model-disclosure agent-chat-effort-back" data-model-disclosure
@@ -354,15 +359,6 @@ export function AgentChatPane({chat,references,removeReference,openSettings,hasD
                   aria-label={t("Esforço de raciocínio")} aria-valuetext={effortCaption}
                   onChange={event=>chat.chooseReasoning(steps[event.currentTarget.valueAsNumber])}/>
               </div>:<p className="agent-chat-effort-unavailable">{effortUnsupported}</p>}
-              {chat.supportsFast&&<button type="button" className="agent-chat-fast-toggle" disabled={busy}
-                aria-label={t("Fast 1,5×")} aria-pressed={chat.fastEnabled} data-fast-enabled={chat.fastEnabled}
-                title={t("Fast 1,5×: a velocidade real pode variar e o modo pode consumir mais do plano.")}
-                onClick={chat.toggleFast}>
-                <Zap size={14} aria-hidden="true"/>
-                <span className="agent-chat-fast-label">{t("Fast")}</span>
-                <span className="agent-chat-fast-rate">1,5×</span>
-                <span className="agent-chat-fast-indicator" aria-hidden="true"/>
-              </button>}
             </>:<>
               <button type="button" className="agent-chat-model-list-back" aria-label={t("Voltar ao modelo")}
                 onClick={()=>setModelView("summary")}><ChevronLeft size={14} aria-hidden="true"/><span>{t("Selecionar modelo")}</span></button>

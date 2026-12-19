@@ -880,3 +880,11 @@
 .agent-chat-workspace-actions { display:flex; flex-wrap:wrap; gap:6px; }
 .agent-chat-workspace-actions > button { color:var(--text); border:1px solid var(--line); border-radius:5px; background:transparent; padding:4px 8px; font:inherit; }
 .agent-chat-workspace-actions > button:first-child, .agent-chat-access:not([data-workspace-mode="off"]) { color:var(--accent,#78baff); }
+
+[data-agent-chat] [data-model-view="summary"] .agent-chat-effort-heading button.agent-chat-fast-bolt {
+  align-self:start; justify-self:start; box-sizing:border-box; margin:0; padding:0; width:25px; height:25px;
+  display:grid; place-items:center; min-width:0; border-radius:6px; background:transparent;
+}
+[data-agent-chat] [data-model-view="summary"] .agent-chat-effort-heading button.agent-chat-fast-bolt[aria-pressed="true"] {
+  color:#7cc9ff; border-color:#357bb0; background:#1d425b;
+}
