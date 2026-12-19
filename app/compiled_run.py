@@ -91,18 +91,23 @@ def _start_suspended_windows(argv, cwd, env, flags, stdout, stderr, make_job):
 
 class _Sequence:
     """Popen subset used by the terminal reader/reaper, spanning both stages."""
-    def __init__(self, build, run, artifact, cwd, build_cwd, env, flags, spawn, job_factory, cleanup):
+    def __init__(self, build, run, artifact, cwd, build_cwd, env, flags, spawn, job_factory, cleanup,
+                 *, keep_success=False, success=None, directory_artifact=False):
         self.run, self.artifact, self.cwd = run, artifact, cwd
         self.env, self.flags, self.spawn, self.job_factory = env, flags, spawn, job_factory
         self.cleanup = cleanup
+        self.keep_success, self.success, self.directory_artifact = keep_success, success, directory_artifact
         self.lock = threading.RLock()
         self.exited = threading.Event()
         self.status = None
         self.waiting = self.stopped = False
         opened = []
         try:
-            if not self.artifact.is_absolute() or os.path.lexists(self.artifact) or Path(run[0]) != self.artifact:
+            if (not self.artifact.is_absolute() or os.path.lexists(self.artifact)
+                    or (run is not None and (not run or Path(run[0]) != self.artifact))):
                 raise OSError(errno.EINVAL, os.strerror(errno.EINVAL))
+            if directory_artifact:
+                self.artifact.mkdir()
             for _ in range(2):
                 read_fd, write_fd = os.pipe()
                 opened.extend((os.fdopen(read_fd, "rb", buffering=0), os.fdopen(write_fd, "wb", buffering=0)))
@@ -156,9 +161,16 @@ class _Sequence:
                 self._end_stage()
                 if status == 0 and not self.stopped:
                     info = self.artifact.lstat()
-                    if not stat.S_ISREG(info.st_mode) or linklike(self.artifact):
+                    regular = stat.S_ISDIR(info.st_mode) if self.directory_artifact else stat.S_ISREG(info.st_mode)
+                    if not regular or linklike(self.artifact):
                         raise OSError(errno.EINVAL, os.strerror(errno.EINVAL), str(self.artifact))
-                    self.child, self.job = self._launch(self.run, self.cwd)
+                    if self.directory_artifact and not any(
+                            entry.is_file() and not linklike(entry) for entry in self.artifact.rglob("*.class")):
+                        raise OSError(errno.ENOENT, os.strerror(errno.ENOENT), str(self.artifact))
+                    if self.run is not None:
+                        self.child, self.job = self._launch(self.run, self.cwd)
+                    elif self.success is not None:
+                        _quiet(lambda: self.output.write(("\n" + self.success + "\n").encode("utf-8", "replace")))
                 running = self.child
             if running is not None:
                 status = running.wait()
@@ -176,7 +188,7 @@ class _Sequence:
                         self._end_stage()
                     _quiet(self.output.close)
                     _quiet(self.errors.close)
-                    if self.cleanup is not None:
+                    if self.cleanup is not None and (not self.keep_success or status != 0 or self.stopped):
                         _quiet(self.cleanup)
                 finally:
                     self.status = status if not self.stopped or status else 1
@@ -205,3 +217,11 @@ def spawn_sequence(build_argv, run_argv, *, artifact, cwd, env, creationflags, s
     """
     return _Sequence(list(build_argv), list(run_argv), Path(artifact), cwd, build_cwd or cwd,
                      env, creationflags, spawn, job_factory, cleanup)
+
+
+def spawn_build(build_argv, *, artifact, cwd, env, creationflags, spawn,
+                job_factory=None, cleanup=None, success=None, directory_artifact=False):
+    """Build only. Keep the private output on success; never launch the artifact."""
+    return _Sequence(list(build_argv), None, Path(artifact), cwd, cwd, env, creationflags, spawn,
+                     job_factory, cleanup, keep_success=True, success=success,
+                     directory_artifact=directory_artifact)

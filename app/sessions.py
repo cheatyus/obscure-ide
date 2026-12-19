@@ -15,7 +15,7 @@ import tempfile
 import threading
 import time
 
-from host_locale import LocalizedValueError
+from host_locale import LocalizedValueError, translate
 from preview import open_regular_readonly
 from run_plans import LEGACY_PROFILES as _RUN_PROFILES, compiler_argv, prepare_run
 from workspace import linklike
@@ -606,17 +606,25 @@ class LocalSessions:
         return self._start(profile, folder, kind="run", label=script.name, exe=exe,
                            flags=(*flags, str(script)))
 
-    def prepare_file(self, path, root):
-        return prepare_run(path, root, self._resolve_executable)
+    def prepare_file(self, path, root, *, action=None):
+        return prepare_run(path, root, self._resolve_executable, action=action)
 
-    def start_prepared_file(self, plan):
+    def start_prepared_file(self, plan, *, output_root=None, locale=None):
         source = self._local_file(plan.source)
         cwd = _local_directory(plan.cwd)
+        if plan.action == "debug" and plan.profile == "python":
+            # A real interactive stdlib debugger in the Terminal, not a new
+            # default shell profile or a JavaScript inspector endpoint.
+            return self._start("python-debug", cwd, label="pdb · " + source.name,
+                               exe=plan.tool.path, flags=plan.flags)
         if plan.profile in _RUN_PROFILES.values():
+            if plan.action != "run":
+                raise LocalizedValueError("Esta ação não está disponível para este tipo de arquivo.")
             return self._start_script(plan.profile, source, cwd, plan.tool.path)
         return self._start(plan.profile, cwd, kind="run", label=source.name, exe=plan.tool.path,
                            flags=plan.flags, tool_env=plan.tool.env,
-                           compiled=plan if plan.compiler else None)
+                           compiled=plan if plan.compiler else None,
+                           output_root=output_root, locale=locale)
 
     def list_tasks(self, workspace):
         return [{"id": name, "label": name} for name in _task_names(_local_directory(workspace))]
@@ -652,7 +660,7 @@ class LocalSessions:
         return exe
 
     def _start(self, profile, cwd, *, kind="terminal", label=None, exe=None, flags=None,
-               commandline=None, tool_env=(), compiled=None):
+               commandline=None, tool_env=(), compiled=None, output_root=None, locale=None):
         with self._lock:
             if self._closed:
                 raise RuntimeError("O editor está fechando.")
@@ -676,18 +684,33 @@ class LocalSessions:
             creationflags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
             proc = None
             if compiled:
-                from compiled_run import spawn_sequence
-                scratch = tempfile.TemporaryDirectory(prefix="obscure-run-")
-                output = Path(scratch.name) / "program.exe"
-                try:
-                    proc = spawn_sequence(compiler_argv(compiled, output), (str(output),),
-                                          artifact=output, build_cwd=output.parent, cwd=cwd, env=env,
-                                          creationflags=creationflags, spawn=self._spawn,
-                                          job_factory=_WindowsJob if os.name == "nt" else None,
-                                          cleanup=scratch.cleanup)
-                except BaseException:
-                    scratch.cleanup()
-                    raise
+                from compiled_run import spawn_build, spawn_sequence
+                job_factory = _WindowsJob if os.name == "nt" else None
+                if compiled.action == "run":
+                    scratch = tempfile.TemporaryDirectory(prefix="obscure-run-")
+                    output = Path(scratch.name) / "program.exe"
+                    try:
+                        proc = spawn_sequence(compiler_argv(compiled, output), (str(output),),
+                                              artifact=output, build_cwd=output.parent, cwd=cwd, env=env,
+                                              creationflags=creationflags, spawn=self._spawn,
+                                              job_factory=job_factory, cleanup=scratch.cleanup)
+                    except BaseException:
+                        scratch.cleanup()
+                        raise
+                else:
+                    from build_artifacts import remove_failed_build, reserve_build_directory
+                    output_dir = reserve_build_directory(output_root)
+                    classes = compiled.compiler == "javac"
+                    output = output_dir / ("classes" if classes else "program.exe")
+                    cleanup = lambda: remove_failed_build(output_dir)
+                    try:
+                        proc = spawn_build(compiler_argv(compiled, output), artifact=output,
+                                           cwd=output_dir, env=env, creationflags=creationflags, spawn=self._spawn,
+                                           job_factory=job_factory, cleanup=cleanup, directory_artifact=classes,
+                                           success=translate(locale, "Resultado da compilação: {path}", path=output))
+                    except BaseException:
+                        cleanup()
+                        raise
             elif kind == "terminal":
                 tty_flags = ("-NoLogo", "-NoProfile") if profile == "powershell" else flags
                 proc = self._spawn_conpty([str(exe), *tty_flags], cwd, env)

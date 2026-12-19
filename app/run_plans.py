@@ -21,6 +21,7 @@ NEW_PROFILES = {".rs": "rust", ".cs": "dotnet", ".java": "java", ".lua": "lua"} 
 RUN_PROFILES = LEGACY_PROFILES | NEW_PROFILES
 RUN_LABELS = {"python": "Python", "node": "Node.js", "powershell": "PowerShell", "cmd": "Prompt de Comando",
               "rust": "Rust", "dotnet": ".NET", "cpp": "C++", "java": "Java", "lua": "Lua", "msbuild": "MSBuild"}
+FILE_ACTIONS = ("run", "build", "release", "debug")
 MISSING = "Ferramenta não encontrada nas instalações locais compatíveis: {tool}."
 ERROR_SCOPE = "Escolha um arquivo local disponível que pertença à pasta autorizada."
 
@@ -45,6 +46,10 @@ class RunPlan:
 
     @property
     def tool_label(self):
+        if self.action == "debug" and self.profile == "python":
+            return "Python · pdb"
+        if self.compiler == "javac":
+            return "javac"
         if self.profile == "cpp":
             return {"msvc":"MSVC", "clang":"clang++", "gnu":"g++"}.get(self.tool.flavor, "C++")
         if self.profile == "rust":
@@ -56,6 +61,19 @@ class RunPlan:
 
 def file_profile(path):
     return RUN_PROFILES.get(path.suffix.casefold()) if isinstance(path, Path) else None
+
+
+def supported_actions(path):
+    profile = file_profile(path)
+    if profile == "msbuild":
+        return ("build", "release")
+    if profile in ("rust", "cpp", "dotnet"):
+        return ("run", "build", "release")
+    if profile == "java":
+        return ("run", "build")
+    if profile in ("node", "python"):
+        return ("run", "debug")
+    return ("run",) if profile else ()
 
 
 def _known(path, *, directory=False):
@@ -197,16 +215,24 @@ def find_project(source, root, profile):
     return None
 
 
-def prepare_run(path, root, legacy_tool, resolve=detect_tool):
+def prepare_run(path, root, legacy_tool, resolve=detect_tool, *, action=None):
     profile = file_profile(path)
-    if not profile:
+    choices = supported_actions(path)
+    if not choices:
         raise LocalizedValueError("Este tipo de arquivo não pode ser executado no Obscure.")
+    if action is not None and action not in choices:
+        raise LocalizedValueError("Esta ação não está disponível para este tipo de arquivo.")
+    requested = action or choices[0]
     # Validate selected source even when no project lookup is needed.
     next(bounded_parents(path, root))
     if profile in LEGACY_PROFILES.values():
         exe = legacy_tool(profile)
         if exe is not None and exe.is_absolute():
-            return RunPlan(profile, path, path.parent, Tool(exe))
+            args = ()
+            if requested == "debug" and profile == "python":
+                from python_debugger import debug_arguments
+                args = debug_arguments(path)
+            return RunPlan(profile, path, path.parent, Tool(exe), args, requested)
         raise LocalizedValueError(MISSING, tool=RUN_LABELS[profile])
 
     project = find_project(path, root, profile) if profile in ("dotnet", "rust") else None
@@ -216,22 +242,28 @@ def prepare_run(path, root, legacy_tool, resolve=detect_tool):
         key = "cargo" if project else "rustc"
         name = "Cargo" if project else "rustc"
         if project:
-            flags = ("run", "--offline", "--manifest-path", str(project))
+            flags = ("run" if requested == "run" else "build", "--offline", "--manifest-path", str(project))
+            if requested == "release":
+                flags += ("--release",)
             local = path.relative_to(project.parent).parts
             if local[:2] == ("src", "bin"):
                 if len(local) == 3:
-                    flags += ("--bin", path.stem)
+                    flags += ("--bin=" + path.stem,)
                 elif len(local) == 4 and local[-1] == "main.rs":
-                    flags += ("--bin", local[-2])
+                    flags += ("--bin=" + local[-2],)
         else:
             compiler = "rustc"
     elif profile == "dotnet":
         if not project:
             raise LocalizedValueError("Abra este arquivo dentro de um projeto C# com .csproj.")
         key, name = "dotnet", ".NET SDK"
-        flags = ("run", "--project", str(project), "--no-restore", "--no-launch-profile")
+        if requested == "run":
+            flags = ("run", "--project", str(project), "--no-restore", "--no-launch-profile")
+        else:
+            flags = ("build", str(project), "--configuration", "Release" if requested == "release" else "Debug",
+                     "--no-restore", "--nologo")
     elif profile == "cpp":
-        key, name, compiler = "cpp", "MSVC, clang++ ou g++", "cpp"
+        key, name, compiler = "cpp", "MSVC / clang++ / g++", "cpp"
     elif profile in ("java", "lua"):
         key = profile
         name = "JDK 11+" if profile == "java" else "Lua"
@@ -239,23 +271,37 @@ def prepare_run(path, root, legacy_tool, resolve=detect_tool):
     else:
         from msbuild_run import msbuild_command
         dotnet = resolve("dotnet")
-        command = msbuild_command(path, dotnet=dotnet.path if dotnet else None)
+        configuration = None if action is None else "Release" if requested == "release" else "Debug"
+        options = {"configuration": configuration} if configuration is not None else {}
+        command = msbuild_command(path, dotnet=dotnet.path if dotnet else None, **options)
         if not command:
             raise LocalizedValueError(MISSING, tool="MSBuild")
         return RunPlan(profile, path, path.parent, Tool(Path(command[0])),
-                       tuple(command[1:]), "build")
+                       tuple(command[1:]), requested)
     tool = resolve(key)
     if not tool:
         raise LocalizedValueError(MISSING, tool=name)
+    if profile == "java" and requested == "build":
+        compiler = "javac"
+        path_to_javac = tool.path.with_name("javac.exe" if tool.path.suffix.casefold() == ".exe" else "javac")
+        if not _known(path_to_javac):
+            raise LocalizedValueError(MISSING, tool="javac")
+        tool = Tool(path_to_javac, tool.flavor, tool.env)
     return RunPlan(profile, path, project.parent if project else path.parent, tool, flags,
-                   "run", project, compiler)
+                   requested, project, compiler)
 
 
 def compiler_argv(plan, output):
-    exe = str(plan.tool.path)
+    exe, source = str(plan.tool.path), str(plan.source)
+    if plan.compiler == "javac":
+        return (exe, "-encoding", "UTF-8", "-proc:none", "-g", "-d", str(output), source)
     if plan.compiler == "rustc":
-        return (exe, "--edition=2021", str(plan.source), "-o", str(output))
+        mode = ("-g",) if plan.action == "build" else ("-C", "opt-level=3") if plan.action == "release" else ()
+        return (exe, "--edition=2021", *mode, source, "-o", str(output))
     if plan.tool.flavor == "msvc":
-        return (exe, "/nologo", "/EHsc", "/std:c++17", "/utf-8",
-                "/Fo" + str(output.with_suffix(".obj")), "/Fe" + str(output), str(plan.source))
-    return (exe, "-std=c++17", str(plan.source), "-o", str(output))
+        mode = ("/Od", "/Z7") if plan.action == "build" else ("/O2", "/DNDEBUG") if plan.action == "release" else ()
+        linker = ("/link", "/DEBUG", "/PDB:" + str(output.with_suffix(".pdb"))) if plan.action == "build" else ()
+        return (exe, "/nologo", "/EHsc", "/std:c++17", "/utf-8", *mode,
+                "/Fo" + str(output.with_suffix(".obj")), "/Fe" + str(output), source, *linker)
+    mode = ("-O0", "-g") if plan.action == "build" else ("-O2", "-DNDEBUG") if plan.action == "release" else ()
+    return (exe, "-std=c++17", *mode, source, "-o", str(output))
