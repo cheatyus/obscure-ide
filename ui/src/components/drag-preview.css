@@ -1,0 +1,48 @@
+.obscure-drag-preview {
+  position: fixed;
+  z-index: 20000;
+  inset: 0 auto auto 0;
+  max-inline-size: min(316px, calc(100vw - 14px));
+  pointer-events: none;
+  user-select: none;
+}
+.obscure-drag-preview-card {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 7px 10px;
+  color: var(--menu-text, var(--text, #ececf1));
+  background: var(--menu-surface, #25252d);
+  border: 1px solid var(--menu-border, #535361);
+  border-radius: 7px;
+  box-shadow: 0 5px 18px var(--shadow, #0007);
+  font: 12px/1.35 var(--font-sans, system-ui);
+}
+.obscure-drag-preview[data-drag-allowed="true"] .obscure-drag-preview-card {
+  border-color: var(--theme-focus, var(--accent, #87adfd));
+}
+.obscure-drag-preview[data-drag-allowed="false"] .obscure-drag-preview-card {
+  border-color: var(--theme-error, #ed7777);
+}
+.obscure-drag-preview-icon {
+  flex: 0 0 18px;
+  display: grid;
+  place-items: center;
+  color: var(--accent);
+}
+.obscure-drag-preview-copy { min-inline-size: 0; }
+.obscure-drag-preview-label, .obscure-drag-preview-detail {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.obscure-drag-preview-label { font-weight: 650; }
+.obscure-drag-preview-detail { color: var(--menu-muted, var(--muted, #afafbb)); font-size: 11px; }
+@media (prefers-reduced-motion: no-preference) {
+  .obscure-drag-preview-card { animation: obscure-drag-pop 100ms ease-out both; }
+  @keyframes obscure-drag-pop {
+    from { opacity: .76; scale: .97; }
+    to { opacity: 1; scale: 1; }
+  }
+}
