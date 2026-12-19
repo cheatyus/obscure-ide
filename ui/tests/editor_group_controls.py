@@ -10,6 +10,7 @@ GROUPS = "[data-editor-group]"
 NEW_FILE = "[data-editor-group-new-file]"
 NEW_GROUP = "[data-editor-group-new]"
 CLOSE = "[data-editor-group-close]"
+ACTIONS = "[data-active-editor-actions]"
 
 
 def test():
@@ -29,7 +30,9 @@ def test():
         expect(groups).to_have_count(1)
         expect(new_file).to_have_count(1)
         expect(split).to_have_count(1)
-        expect(new_file).to_have_accessible_name("Novo arquivo")
+        expect(page.locator(ACTIONS + " " + NEW_FILE)).to_have_accessible_name("Novo arquivo")
+        expect(page.locator(".statusbar " + NEW_FILE)).to_have_count(0)
+        expect(page.locator(".statusbar " + NEW_GROUP)).to_have_count(0)
         expect(split).to_have_accessible_name("Novo grupo de editores")
         expect(page.locator(CLOSE)).to_have_count(0)
         page.get_by_role("button", name="Abrir pasta", exact=True).first.click()
@@ -84,7 +87,7 @@ def test():
         expect(page.locator(CLOSE)).to_have_count(0)
         assert not errors, errors
 
-        # Hidden status bar: the same three controls appear once in the title bar.
+        # The editor toolbar stays available once when the status bar is hidden.
         narrow = browser.new_page(viewport={"width": 620, "height": 540}, device_scale_factor=1.25)
         narrow.add_init_script(FIXTURE + """
           prefs.profiles['Padrão'].settings.layout = {statusBarVisible:false};
@@ -94,15 +97,15 @@ def test():
         expect(narrow.locator("[data-obscure-preferences=true]")).to_be_attached()
         expect(narrow.locator(".statusbar")).to_be_hidden()
         expect(narrow.locator(NEW_FILE)).to_have_count(1)
-        expect(narrow.locator(".topbar " + NEW_FILE)).to_have_accessible_name("New file")
-        expect(narrow.locator(".topbar " + NEW_GROUP)).to_have_accessible_name("New editor group")
+        expect(narrow.locator(ACTIONS + " " + NEW_FILE)).to_have_accessible_name("New file")
+        expect(narrow.locator(ACTIONS + " " + NEW_GROUP)).to_have_accessible_name("New editor group")
         narrow.locator(NEW_GROUP).click()
         expect(narrow.locator(GROUPS)).to_have_count(2)
         narrow.locator(NEW_FILE).click()
         expect(narrow.locator(GROUPS).nth(1).get_by_role("tab", name="Untitled 1", exact=True)).to_be_visible()
         expect(narrow.locator(GROUPS).nth(1).locator(CLOSE)).to_have_accessible_name("Close editor group 2")
         browser.close()
-    print("PASS: visible singleton New File/Split, empty-group hit/focus, local mouse/keyboard close, dirty and undo retained, titlebar fallback.")
+    print("PASS: visible singleton New File/Split, empty-group hit/focus, local mouse/keyboard close, dirty and undo retained, top toolbar independent of the status bar.")
 
 
 if __name__ == "__main__":

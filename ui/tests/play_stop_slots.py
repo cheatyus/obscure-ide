@@ -61,6 +61,8 @@ def test():
             return page.get_by_role("listbox",name="Selecionar sessão",exact=True)
 
         expect(top_stop).to_have_count(1)
+        expect(page.locator("[data-active-editor-actions] [data-stop-play]")).to_have_count(1)
+        expect(page.locator(".statusbar [data-stop-play]")).to_have_count(0)
         expect(top_stop).to_be_disabled()
         editor.press("Control+j")
         terminal.get_by_role("button",name="Nova sessão",exact=True).click()
@@ -101,16 +103,16 @@ def test():
         expect(options.filter(has_text="Build 1")).to_have_count(1)
         page.keyboard.press("Escape")
 
-        # Leaving the project reveals one Stop elsewhere; a different process
+        # Leaving the project keeps its Stop in the same top toolbar; a different process
         # stays selected and running, and it survives automatic run replacement.
         tree.get_by_role("button",name="app.js",exact=True).click()
         expect(toolbar).to_have_count(0)
         expect(top_stop).to_have_count(1)
-        expect(page.locator(".statusbar [data-stop-play]")).to_be_enabled()
+        expect(page.locator("[data-active-editor-actions] [data-stop-play]")).to_be_enabled()
         top_stop.click()
         page.wait_for_function("()=>panelFixture.stopped.length===2")
         assert page.evaluate("()=>panelFixture.stopped[1]===fixtureSlots.runs[1]")
-        expect(top_stop).to_have_count(0)
+        expect(page.locator("[data-stop-play]:not([aria-disabled=true])")).to_have_count(0)
         tree.get_by_role("button",name="Sample Game.VCXPROJ",exact=True).click()
         play.click()
         expect(terminal.locator(".wb-log")).to_contain_text("START Game 3")
