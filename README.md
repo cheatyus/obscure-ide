@@ -30,6 +30,8 @@ O Obscure IDE usa o WebView2 já instalado no Windows para exibir a interface, s
 
 Atalhos iniciais: **Ctrl+O** abre arquivos, **Ctrl+Shift+O** abre pasta, **Ctrl+Shift+P** abre a paleta de comandos, **Ctrl+F** busca no arquivo e **Ctrl+Shift+M** alterna a prévia Markdown. Você pode consultar e alterar atalhos nas preferências.
 
+Se o Terminal estiver como aba ou em uma lateral, procure **Acoplar abaixo do editor** na paleta de comandos ou no menu **Painel**. Você também pode arrastar o Terminal para o alvo na borda inferior do editor. A posição volta a **Embaixo**, com alinhamento **Centralizado**, sem reiniciar a sessão.
+
 ### Mover arquivos no Explorador
 
 Arraste um arquivo ou pasta até outra pasta ou a raiz aberta do workspace e solte quando o destino estiver destacado. As abas abertas acompanham a mudança no disco. Salve as alterações antes de mover; itens com o mesmo nome nunca são sobrescritos. Para mover pelo teclado, recorte o item, selecione o destino e cole.

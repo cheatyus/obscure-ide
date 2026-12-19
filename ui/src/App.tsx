@@ -1887,6 +1887,7 @@ export function App() {
       { label: "Configurar workspace…", run: run(() => editScope(null)), disabled: !roots.length, group: "Preferências", icon: Settings2 },
     ],
     Painel: [
+      { label: "Acoplar abaixo do editor", run: dockTerminalBelowEditor, disabled: !prefs.ready, group: "Layout", icon: PanelBottom },
       { label: "Terminal", run: () => chooseBottom("terminal"), group: "Sessões", icon: SquareTerminal },
       { label: "Console de depuração", run: () => chooseBottom("debug"), group: "Sessões", icon: Code2 },
       { label: "Problemas", run: () => chooseBottom("problems"), group: "Informações", icon: List },
