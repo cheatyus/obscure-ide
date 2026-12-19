@@ -49,13 +49,13 @@ O Terminal mostra a saída de cada ação, o início do aplicativo e o código d
 
 ## Sessões e resultados
 
-A saída da execução ou compilação aparece no **Terminal** integrado. Use o botão quadrado **Encerrar sessão** para pedir a parada. Depois que a sessão terminar e a saída for coletada, **Remover sessão encerrada** fecha a sessão sem apagar arquivos ou resultados. Para o inspetor de JavaScript, use os controles do painel **Debug**.
+A saída da execução ou compilação aparece no **Terminal** integrado. Para parar o programa aberto pelo Play, use o quadrado **Parar execução** na barra do editor, mesmo se o painel estiver oculto ou outro terminal estiver selecionado. **Encerrar sessão**, dentro do painel, atua apenas na sessão que você selecionou. Depois que a sessão terminar e a saída for coletada, **Remover sessão encerrada** fecha a sessão sem apagar arquivos ou resultados. Para o inspetor de JavaScript, use os controles do painel **Debug**.
 
 ### Terminal interativo
 
 Abra **Terminal → Nova sessão** para escolher um perfil como CMD ou PowerShell. Quando a sessão estiver em modo interativo, clique no próprio terminal para digitar. Use as setas para editar a linha e recuperar comandos conforme o shell, **Ctrl+C** para interromper um comando e **Ctrl+Shift+C / Ctrl+Shift+V** para copiar e colar. A sessão continua no mesmo diretório quando você troca de aba ou esconde o painel. Se o Windows não oferecer o modo interativo para o perfil, o campo de comando por linha continua disponível.
 
-As sessões que o Obscure abre ao executar ou compilar não são prompts de shell: elas mostram o log daquela ação. Você ainda pode abrir sessões manuais adicionais quando quiser.
+As sessões que o Obscure abre para **Executar**, **Compilar** e rodar **Tarefas** mostram logs, não prompts de shell. Cada tipo reutiliza sua aba quando a execução anterior termina, sem fechar sessões manuais nem misturar o log do último build com o programa em execução. Você pode criar sessões manuais adicionais pelo botão **+**.
 
 Cargo, .NET e MSBuild usam a pasta de saída configurada pelo projeto, como `target` ou `bin`. Um novo build do projeto pode atualizar artefatos nessas pastas. O Obscure não procura executáveis por nome nem pela data da última build.
 
