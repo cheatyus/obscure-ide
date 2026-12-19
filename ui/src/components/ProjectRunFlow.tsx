@@ -24,11 +24,15 @@ export function useProjectOptions(id:string | undefined, name:string | undefined
     let live=true;
     const api=window.pywebview?.api;
     setLoaded(undefined);setChoice(emptyPair);setError("");
-    const targets=api?.session_project_run_targets?.(id);
-    const builds=api?.session_project_build_configurations?.(id);
     void Promise.allSettled([
-      targets ? result(targets) : Promise.resolve([] as ProjectRunTarget[]),
-      builds ? result(builds) : Promise.resolve([] as GameConfiguration[]),
+      Promise.resolve().then(()=>{
+        const request=api?.session_project_run_targets?.(id);
+        return request ? result(request) : [];
+      }),
+      Promise.resolve().then(()=>{
+        const request=api?.session_project_build_configurations?.(id);
+        return request ? result(request) : [];
+      }),
     ]).then(([runnable,buildable])=>{
       if(!live)return;
       const targets=runnable.status==="fulfilled" ? runnable.value.filter(row=>row.id && row.configurations.length) : [];
@@ -60,6 +64,13 @@ export function useProjectOptions(id:string | undefined, name:string | undefined
         : choices.length===1 ? choices[0] : ""}));
     },
     platform(platform:string) { setChoice(old=>({...old,platform})); },
+    remember(selection:ProjectRunChoice) {
+      setLoaded(old=>old?.id===id && old ? {...old,targets:old.targets.map(row=>{
+        const preferred=row.id===selection.targetId;
+        return {...row,preferred,preferredConfiguration:preferred
+          ? {configuration:selection.configuration,platform:selection.platform} : undefined};
+      })} : old);
+    },
   };
 }
 export type ProjectOptionsState = ReturnType<typeof useProjectOptions>;

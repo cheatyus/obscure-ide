@@ -1729,7 +1729,10 @@ export function App() {
       return false;
     }
     const launched = await fileRunRef.current?.launchProject(intent.id, choice, error);
-    if (launched) revealRunOutput.current("terminal");
+    if (launched) {
+      projectOptions.remember(choice);
+      revealRunOutput.current("terminal");
+    }
     return launched === true;
   }
   async function buildSelectedProject() {
