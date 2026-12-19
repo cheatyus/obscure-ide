@@ -37,3 +37,10 @@ São aceitos endereços HTTPS e endereços HTTP locais de loopback. Não são ac
 - **Histórico:** fica em memória, separado por provedor. O botão **Enviar** usa o modelo e provedor selecionados; não manda rascunhos, projetos ou mensagens de outro provedor automaticamente. **Parar** interrompe a solicitação atual, não desfaz o texto já enviado nem garante estorno de uso.
 
 A prévia é validada com serviços simulados. Disponibilidade, modelos e cobrança de contas reais dependem do provedor; o Obscure não afirma que uma assinatura foi conectada sem autenticação e um teste real autorizado.
+
+## Seletores e largura do chat
+
+- Troque ou configure o provedor em **Configurações → Chat → Conexões**. O menu do compositor lista apenas os modelos disponíveis daquele provedor.
+- Abra o esforço pelo controle ao lado do modelo. A barra tem somente os níveis daquela combinação de conta, provedor e modelo. **Padrão** não envia um nível explícito.
+- **Fast (1,5×)** só aparece quando o catálogo da conexão ChatGPT anuncia o modo naquele modelo. Fica desligado por padrão, pode consumir mais franquia e não garante um ganho fixo de velocidade.
+- Arraste a borda esquerda do chat para mudar a largura. Com a divisória em foco, as setas esquerda e direita também a ajustam.

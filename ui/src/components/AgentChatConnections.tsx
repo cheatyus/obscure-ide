@@ -5,6 +5,7 @@ import {useI18n} from "../i18n";
 import "./agent-chat.css";
 import {ChatPlanConnection} from "./ChatPlanConnection";
 import {AgentChatTools} from "./AgentChatTools";
+import {WorkbenchPicker} from "./WorkbenchPicker";
 
 function ProviderForm({busy,add,close}:{busy:boolean;add:(value:AgentProviderInput)=>Promise<boolean|undefined>;close:()=>void}) {
   const {t}=useI18n();
@@ -42,6 +43,8 @@ export function AgentChatConnections({chat}:{chat:AgentChatController}) {
     // Discovery is local and should not repeat simply because App re-renders.
   },[exposed,providerStatus]);
   const busy=chat.running || chat.configuring;
+  const providersBusy=busy || providerStatus==="loading";
+  const providerLabel=t("Provedor de chat");
   return <section className="agent-chat-pane agent-chat-connections" aria-label={t("Conexões")}>
     <div className="agent-chat-heading"><Link2 size={16} aria-hidden="true"/><h3>{t("Conexões")}</h3></div>
     {!exposed ? <p className="agent-chat-muted">{t("Rascunho local · sem conexão. Nenhum arquivo é enviado.")}</p> : <>
@@ -56,6 +59,22 @@ export function AgentChatConnections({chat}:{chat:AgentChatController}) {
       </div>
       <ChatPlanConnection blocked={busy} onChange={connected=>void refreshProviders(connected?"chatgpt-plan":undefined)}/>
       {adding && <ProviderForm busy={busy} add={chat.addProvider} close={()=>setAdding(false)}/>}
+      {!!chat.providers.length && <WorkbenchPicker label={providerLabel} value={chat.provider?.id??""}
+        className="agent-chat-picker agent-chat-provider-picker" icon={<Link2 size={14} aria-hidden="true"/>}
+        placeholder={providerLabel} disabled={providersBusy}
+        options={chat.providers.map(row=>({value:row.id,label:row.label,
+          detail:row.available?undefined:t("Indisponível"),disabled:!row.available}))}
+        onChange={id=>{
+          if (!providersBusy && chat.providers.some(row=>row.id===id && row.available)) chat.chooseProvider(id);
+        }}/>}
+      {chat.provider?.available && api?.agent_chat_models && <div className="agent-chat-buttons">
+        <button type="button" className="agent-chat-model-refresh"
+          disabled={providersBusy || chat.modelStatus==="loading"}
+          onClick={()=>void chat.refreshModels()}>
+          <RefreshCw size={14} aria-hidden="true"/>{t("Consultar modelos no provedor")}
+        </button>
+      </div>}
+      {chat.modelError && <p role="status" className="agent-chat-error">{chat.modelError}</p>}
       {chat.provider?.available&&chat.provider.manualModel && <label className="agent-chat-manual">
         {t("ID exato do modelo")} · <bdi>{chat.provider.label}</bdi>
         <input aria-label={t("ID exato do modelo")} value={chat.choice?.type==="manual"?chat.choice.id:chat.provider.preferredModel??""}

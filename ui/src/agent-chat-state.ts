@@ -14,8 +14,8 @@ export type AgentProvider = {
   preferredModel?:string | null;
   manualModel?:boolean;
 };
-export type AgentEffort="low"|"medium"|"high"|"xhigh"|"max";
-export type AgentModel = {id:string;label:string;reasoningEfforts?:AgentEffort[]};
+export type AgentEffort="none"|"minimal"|"low"|"medium"|"high"|"xhigh"|"max";
+export type AgentModel = {id:string;label:string;reasoningEfforts?:AgentEffort[];supportsFast?:boolean};
 export type AgentSkill = {id:string;label:string;description?:string;fromFolder?:boolean};
 export type AgentAttachment = {id:string;name:string;size:number;kind:"text";mime:"text/plain"};
 export type AgentHistory = {role:"user"|"assistant";text:string};
@@ -94,6 +94,7 @@ export function useAgentChat(open:boolean, ready:boolean) {
   const [skillSelection,setSkillSelection]=useState<{providerId:string;ids:string[]}>({providerId:"",ids:[]});
   const selectedSkills=skillSelection.providerId===providerId ? skillSelection.ids : [];
   const [draft,setDraft]=useState("");
+  const [fastOptInKey,setFastOptInKey]=useState<string|null>(null);
   const [attachments,setAttachments]=useState<AgentAttachment[]>([]);
   const [turns,setTurns]=useState<AgentTurn[]>([]);
   const [active,setActive]=useState<string | null>(null);
@@ -117,8 +118,12 @@ export function useAgentChat(open:boolean, ready:boolean) {
   const manual=choice?.type==="manual";
   const model=choice?.type==="default" ? null : choice?.id.trim();
   const exactListed=choice?.type==="listed" && availableModels.some(item=>item.id===model);
-  const reasoningEfforts=availableModels.find(item=>item.id===model)?.reasoningEfforts??[];
+  const chosenModel=exactListed?availableModels.find(item=>item.id===model):undefined;
+  const reasoningEfforts=chosenModel?.reasoningEfforts??[];
   const effortKey=JSON.stringify([modelKey,model]);
+  const supportsFast=!!provider?.available && provider.id==="chatgpt-plan" && provider.sessionScope!=null && chosenModel?.supportsFast===true;
+  const fastEnabled=supportsFast && fastOptInKey===effortKey;
+
   const rememberedEffort=effortByModel[effortKey];
   const reasoning=rememberedEffort&&reasoningEfforts.includes(rememberedEffort)?rememberedEffort:undefined;
   function chooseReasoning(value:AgentEffort|undefined) {
@@ -129,6 +134,15 @@ export function useAgentChat(open:boolean, ready:boolean) {
     : !!model && model.length<=200 && !/[\x00-\x1f\x7f]/.test(model)
       && (exactListed || manual && provider.manualModel===true));
   const running=active!==null || starting;
+  function toggleFast() {
+    if (!supportsFast || running || configuring || startLock.current) return;
+    setFastOptInKey(current=>current===effortKey?null:effortKey);
+  }
+  function chooseProvider(next:string) {
+    if(next!==providerId) setFastOptInKey(null);
+    setProvider(next);
+  }
+
   const slash=draft.trimStart().startsWith("/");
   const canRunCommand=exposed && !running && slash;
   const canSend=exposed && !slash && !running && !configuring && !!provider?.available && validModel &&
@@ -137,6 +151,7 @@ export function useAgentChat(open:boolean, ready:boolean) {
   async function refreshProviders(preferred?:string) {
     if (!exposed || providerLoadLock.current) return;
     providerLoadLock.current=true;
+    setFastOptInKey(null);
     setProviderStatus("loading");
     try {
       const get=bridge().agent_chat_providers;
@@ -179,6 +194,7 @@ export function useAgentChat(open:boolean, ready:boolean) {
     const get=bridge().agent_chat_models;
     if (!get) return;
     loadingModels.current.add(key);
+    setFastOptInKey(null);
     setModels(old=>({...old,[key]:{state:"loading",items:old[key]?.items??[]}}));
     try {
       const rows=await result(id==="chatgpt-plan" ? get(id,provider.sessionScope??null) : get(id));
@@ -275,7 +291,10 @@ export function useAgentChat(open:boolean, ready:boolean) {
     });
   }
   function chooseModel(next:ModelChoice) {
-    if (modelKey && !running) setChoices(old=>({...old,[modelKey]:next}));
+    if (!modelKey || running) return;
+    const picked=next.type==="default"?null:next.id.trim();
+    if(next.type!==choice?.type || picked!==model) setFastOptInKey(null);
+    setChoices(old=>({...old,[modelKey]:next}));
   }
 
   function runLocalCommand() {
@@ -314,9 +333,13 @@ export function useAgentChat(open:boolean, ready:boolean) {
     try {
       const launch=bridge().agent_chat_start;
       if (!launch) return;
-      const started=await result(providerKey==="chatgpt-plan" ? (reasoning
-        ? launch(providerKey,model,history,selectedSkills,agentId||null,attachments.map(row=>row.id),provider.sessionScope??null,reasoning)
-        : launch(providerKey,model,history,selectedSkills,agentId||null,attachments.map(row=>row.id),provider.sessionScope??null))
+      const started=await result(providerKey==="chatgpt-plan"
+        ? fastEnabled
+          ? launch(providerKey,model,history,selectedSkills,agentId||null,attachments.map(row=>row.id),provider.sessionScope??null,reasoning??null,"fast")
+          : reasoning
+            ? launch(providerKey,model,history,selectedSkills,agentId||null,attachments.map(row=>row.id),provider.sessionScope??null,reasoning)
+            : launch(providerKey,model,history,selectedSkills,agentId||null,attachments.map(row=>row.id),provider.sessionScope??null)
+
         : attachments.length ? launch(providerKey,model,history,selectedSkills,agentId||null,attachments.map(row=>row.id))
         : agentId ? launch(providerKey,model,history,selectedSkills,agentId) : launch(providerKey,model,history,selectedSkills));
       if (started && attachments.length) setAttachments([]);
@@ -372,9 +395,9 @@ export function useAgentChat(open:boolean, ready:boolean) {
   },[active,exposed,streamError]);
 
   return {
-    exposed,providers,provider,providerStatus,chooseProvider:setProvider,refreshProviders,
+    exposed,providers,provider,providerStatus,chooseProvider,refreshProviders,
     availableModels,modelStatus:modelKey ? models[modelKey]?.state ?? "idle" : "idle",
-    modelError:modelKey ? models[modelKey]?.error : undefined,model,choice,chooseModel,refreshModels,reasoning,reasoningEfforts,chooseReasoning,
+    modelError:modelKey ? models[modelKey]?.error : undefined,model,choice,chooseModel,refreshModels,reasoning,reasoningEfforts,chooseReasoning,supportsFast,fastEnabled,toggleFast,
     skills,agents,agentId,chooseAgent:setAgentId,refreshSkills,selectedSkills,toggleSkill,importSkill,removeSkill,chooseSkillCommand,addProvider,removeProvider,configuring,
     attachments,addAttachments,removeAttachment,draft,setDraft,turns,starting,running,active,cancelling,cancel,canSend,canRunCommand,send,
     notice,streamError,retryStream:()=>setStreamError(""),

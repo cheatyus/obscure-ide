@@ -109,7 +109,7 @@ export type Reply<T> = { ok: boolean; data?: T; error?: string };
 export interface Api {
   agent_chat_providers?(): Promise<Reply<AgentProvider[]>>;
   agent_chat_models?(provider: string, expectedScope?: string|null): Promise<Reply<AgentModel[]>>;
-  agent_chat_start?(provider: string, model: string | null, history: AgentHistory[], skillIds?: string[], agentId?: string|null, attachmentIds?: string[], expectedScope?: string|null, reasoningEffort?: AgentEffort): Promise<Reply<{id:string} | null>>;
+  agent_chat_start?(provider: string, model: string | null, history: AgentHistory[], skillIds?: string[], agentId?: string|null, attachmentIds?: string[], expectedScope?: string|null, reasoningEffort?: AgentEffort | null, serviceTier?: "fast"): Promise<Reply<{id:string} | null>>;
   agent_chat_poll?(id: string, after: number): Promise<Reply<AgentChatSnapshot>>;
   agent_chat_cancel?(id: string): Promise<Reply<{cancelled:boolean}>>;
   agent_chat_local_catalog?(): Promise<Reply<{skills: AgentSkill[]; agents: AgentSkill[]}>>;

@@ -1,5 +1,5 @@
-import {Fragment,memo,useId,useLayoutEffect,useRef,useState,type KeyboardEvent,type MouseEvent} from "react";
-import {ArrowUp, Bookmark, Bot, Check, ChevronDown, ChevronLeft, ChevronRight, Command, Eye, Mic, Paperclip, Plus, RotateCcw, ShieldCheck, Square, X, Zap} from "lucide-react";
+import {Fragment,memo,useId,useLayoutEffect,useRef,useState,type CSSProperties,type KeyboardEvent,type MouseEvent} from "react";
+import {ArrowUp, Bookmark, Bot, Check, ChevronDown, ChevronRight, Command, Eye, Gauge, Mic, Paperclip, Plus, RotateCcw, ShieldCheck, SlidersHorizontal, Square, X, Zap} from "lucide-react";
 import ReactMarkdown from "react-markdown";
 import {AGENT_TEXT_LIMIT,canIncludeAgentTurn,
   type AgentChatController,type AgentEffort,type AgentTurn} from "../agent-chat-state";
@@ -11,7 +11,7 @@ import "./agent-chat.css";
 import {useChatSlashMenu} from "./ChatSlashMenu";
 
 type ComposerMenu = "add" | "access" | "model" | "agent" | "effort";
-type MenuItem = {value:string; label:string; detail?:string; group?:string; disabled?:boolean};
+type MenuItem = {value:string; label:string; detail?:string; disabled?:boolean};
 
 const AssistantText=memo(function AssistantText({text}:{text:string}) {
   const {t}=useI18n();
@@ -75,11 +75,12 @@ export function AgentChatPane({chat,references,removeReference,openSettings}:{
   const popupId=useId();
   const popup=useRef<HTMLDivElement>(null);
   const opener=useRef<HTMLButtonElement|null>(null);
+  const modelTrigger=useRef<HTMLButtonElement>(null);
   function closeMenu(restore=false) {
     setMenu(null);
     if(restore) opener.current?.focus({preventScroll:true});
   }
-  function triggerProps(kind:ComposerMenu,label:string,role:"menu"|"listbox") {
+  function triggerProps(kind:ComposerMenu,label:string,role:"menu"|"listbox"|"dialog") {
     return {
       type:"button" as const,"aria-label":label,title:label,"aria-haspopup":role,
       "aria-expanded":menu===kind,"aria-controls":menu===kind?popupId:undefined,
@@ -145,28 +146,22 @@ export function AgentChatPane({chat,references,removeReference,openSettings}:{
   const choice=chat.choice;
   const slash=useChatSlashMenu({draft:chat.draft,skills:chat.skills,busy:chat.running,
       write:chat.setDraft,pickSkill:chat.chooseSkillCommand});
-  const effortLabels:Record<AgentEffort,string>={low:"Baixo",medium:"Médio",high:"Alto",xhigh:"Extra High",max:"Máximo"};
+  const effortLabels:Record<AgentEffort,string>={none:"Sem raciocínio",minimal:"Mínimo",low:"Baixo",medium:"Médio",high:"Alto",xhigh:"Extra High",max:"Máximo"};
   const modelValue=choice?.type==="listed" ? "model:"+choice.id : choice?.type??"";
   const modelName=choice?.type==="listed"
     ? chat.availableModels.find(row=>row.id===choice.id)?.label ?? choice.id
-    : choice?.type==="manual" ? choice.id.trim() : choice?.type==="default" ? t("Padrão do provedor") : "";
-  const selectedProvider=provider?.available ? provider.label : "";
-  const modelCaption=[modelName||selectedProvider||t("Escolha um modelo"),chat.reasoning?t(effortLabels[chat.reasoning]):""].filter(Boolean).join(" · ");
+    : choice?.type==="manual" ? choice.id.trim() : choice?.type==="default" ? t("Padrão") : "";
+  const modelCaption=modelName||t("Escolha um modelo");
+  const effortSupported=chat.reasoningEfforts.length>0;
+  const effortCaption=chat.reasoning?t(effortLabels[chat.reasoning]):t("Padrão");
+  const effortUnsupported=t("Este modelo não oferece ajuste de esforço.");
   const agentCaption=chat.agents.find(a=>a.id===chat.agentId)?.label||t("Agente");
-  const modelOptions:MenuItem[]=[
-    ...(provider?.available ? [
-      ...(provider.supportsDefault?[{value:"default",label:t("Padrão do provedor"),group:provider.label}]:[]),
-      ...chat.availableModels.map(item=>({value:"model:"+item.id,label:item.label,group:provider.label})),
-      ...(provider.manualModel?[{value:"manual",label:t("Informar ID do modelo"),group:provider.label}]:[]),
-      ...(api?.agent_chat_models?[{value:"refresh",label:t("Consultar modelos no provedor"),group:provider.label,
-        disabled:chat.modelStatus==="loading"}]:[]),
-    ]:[]),
-    ...(chat.reasoningEfforts.length?[{value:"effort",label:t("Esforço de raciocínio"),
-      detail:chat.reasoning?t(effortLabels[chat.reasoning]):t("Padrão do provedor")}]:[]),
-    ...chat.providers.map(row=>({value:"provider:"+row.id,label:row.label,group:t("Provedor de chat"),
-      detail:row.available?undefined:t("Indisponível"),disabled:!row.available})),
-    {value:"settings",label:t("Configurar conexões")},
-  ];
+  const modelOptions:MenuItem[]=provider?.available ? [
+    ...(provider.supportsDefault?[{value:"default",label:t("Padrão"),detail:t("Seleção recomendada de modelos")}]:[]),
+    ...chat.availableModels.map(item=>({value:"model:"+item.id,label:item.label})),
+    ...(choice?.type==="manual"&&modelName?[{value:"manual",label:modelName}]:[]),
+  ]:[];
+
   const agentOptions:MenuItem[]=[
     {value:"none",label:t("Sem agente local")},
     ...chat.agents.map(row=>({value:"local:"+row.id,label:row.label,detail:row.description})),
@@ -188,20 +183,22 @@ export function AgentChatPane({chat,references,removeReference,openSettings}:{
     agent:{label:t("Agente local"),rows:agentOptions,value:chat.agentId?"local:"+chat.agentId:"none"},
   };
   function selectMenu(value:string) {
-    if(menu==="model" && value==="effort"){setMenu("effort");return;}
     closeMenu(true);
     if(menu==="add"){
       if(value==="attach") void chat.addAttachments();
       if(value==="commands"){chat.setDraft("/");input.current?.focus();}
-    }else if(value==="settings") openSettings();
-    else if(menu==="model"){
-      if(value==="refresh") void chat.refreshModels();
-      else if(value.startsWith("provider:")) chat.chooseProvider(value.slice(9));
-      else if(value==="default") chat.chooseModel({type:"default"});
-      else if(value==="manual") openSettings();
+    }else if(menu==="model"){
+      if(value==="default") chat.chooseModel({type:"default"});
       else if(value.startsWith("model:")) chat.chooseModel({type:"listed",id:value.slice(6)});
-    }else if(menu==="agent") chat.chooseAgent(value==="none"?"":value.slice(6));
+    }else if(menu==="agent"){
+      if(value==="settings") openSettings();
+      else chat.chooseAgent(value==="none"?"":value.slice(6));
+    }
   }
+  function showModelFromEffort() {
+    opener.current=modelTrigger.current;setMenu("model");
+  }
+
   const busy=chat.running||chat.configuring;
   const steps=[undefined,...chat.reasoningEfforts];
   const activeStep=Math.max(0,steps.indexOf(chat.reasoning));
@@ -241,42 +238,6 @@ export function AgentChatPane({chat,references,removeReference,openSettings}:{
               aria-label={t("Retirar {name}",{name:file.name})} onClick={()=>void chat.removeAttachment(file.id)}><X size={13}/></button>
           </li>)}
         </ul>}
-        {menu && <div id={popupId} ref={popup} data-composer-menu={menu} className="agent-chat-popover" tabIndex={-1}
-          role={menu==="effort"?"dialog":menu==="add"?"menu":"listbox"}
-          aria-label={menu==="effort"?t("Esforço de raciocínio"):menus[menu].label}
-          aria-describedby={menu==="access"?popupId+"-access-note":undefined} onKeyDown={popupKeys}>
-          {menu==="effort"?<>
-            <div className="agent-chat-menu-caption agent-chat-menu-section">{t("Esforço de raciocínio")}</div>
-            <output className="agent-chat-effort-value">{chat.reasoning?t(effortLabels[chat.reasoning]):t("Padrão do provedor")}</output>
-            <input className="agent-chat-effort-range" type="range" min={0} max={steps.length-1} step={1} value={activeStep}
-              aria-label={t("Esforço de raciocínio")} aria-valuetext={chat.reasoning?t(effortLabels[chat.reasoning]):t("Padrão do provedor")}
-              onChange={event=>chat.chooseReasoning(steps[event.currentTarget.valueAsNumber])}/>
-            <div className="agent-chat-effort-actions">
-              <button type="button" onClick={()=>setMenu("model")}><ChevronLeft size={13}/>{t("Modelo de chat")}</button>
-              <button type="button" onClick={()=>chat.chooseReasoning(undefined)}><RotateCcw size={13}/>{t("Restaurar padrão")}</button>
-            </div>
-          </>:<>
-            {menus[menu].rows.map((row,i,rows)=>{
-              const checked=menus[menu].value===row.value;
-              const RowIcon=menu==="access"?(row.value==="review"?Eye:row.value==="auto"?ShieldCheck:Zap):
-                menu==="add"?(row.value==="attach"?Paperclip:Command):null;
-              return <Fragment key={row.value}>
-                {(row.group && rows[i-1]?.group!==row.group || i===0 && !row.group) &&
-                  <div aria-hidden="true" className="agent-chat-menu-caption agent-chat-menu-section">{row.group||(menu==="access"?t("Modos de acesso · prévia"):menus[menu].label)}</div>}
-                <button type="button" className="agent-chat-menu-item agent-chat-menu-row"
-                  role={menu==="add"?"menuitem":"option"} tabIndex={-1} aria-selected={menu==="add"?undefined:checked}
-                  disabled={row.disabled} aria-disabled={row.disabled||undefined} onClick={()=>selectMenu(row.value)}>
-                  {RowIcon&&<RowIcon size={15} aria-hidden="true"/>}
-                  <span className="agent-chat-menu-copy"><strong>{row.label}</strong>{row.detail&&<small>{row.detail}</small>}</span>
-                  {checked?<Check size={14} aria-hidden="true"/>:row.value==="effort"?<ChevronRight size={14} aria-hidden="true"/>:null}
-                </button>
-              </Fragment>;
-            })}
-            {menu==="access"&&<p id={popupId+"-access-note"} className="agent-chat-menu-caption agent-chat-access-note">
-              {t("Somente o modo Só conversar está disponível nesta versão.")}
-            </p>}
-          </>}
-        </div>}
         {!menu && slash.menu}
 
         <textarea {...slash.props} ref={input} aria-label={t("Mensagem do chat")} value={chat.draft} maxLength={AGENT_TEXT_LIMIT}
@@ -297,11 +258,29 @@ export function AgentChatPane({chat,references,removeReference,openSettings}:{
             </button>
           </div>
           <div className="agent-chat-choices" data-agent-chat-recipient={provider?.id}>
-            <button {...triggerProps("model",t("Modelo de chat"),"listbox")} className="wb-picker agent-chat-picker agent-chat-model"
-              disabled={busy} data-selected-value={modelValue} title={modelCaption}>
-              <Zap size={14} aria-hidden="true"/><span className="wb-picker-label">{modelCaption}</span>
-              <ChevronDown className="wb-picker-chevron" size={12} aria-hidden="true"/>
-            </button>
+            <div className="agent-chat-model-chip">
+              <button {...triggerProps("model",t("Modelo de chat"),"listbox")} ref={modelTrigger} className="wb-picker agent-chat-picker agent-chat-model"
+                disabled={busy} data-selected-value={modelValue} title={modelCaption}>
+                <Zap size={14} aria-hidden="true"/><span className="wb-picker-label">{modelCaption}</span>
+                <ChevronDown className="wb-picker-chevron" size={12} aria-hidden="true"/>
+              </button>
+              <button {...triggerProps("effort",t("Esforço de raciocínio"),"dialog")}
+                className="agent-chat-effort-trigger" disabled={busy} title={effortSupported?t("Esforço de raciocínio: {effort}",{effort:effortCaption}):effortUnsupported}
+                data-effort-supported={effortSupported}>
+                <SlidersHorizontal size={13} aria-hidden="true"/>
+                <span className="agent-chat-effort-label">{effortSupported?effortCaption:t("Esforço")}</span>
+              </button>
+              {chat.supportsFast && <button type="button" className="agent-chat-fast-trigger" disabled={busy}
+                aria-label={t("Fast 1,5×")} aria-pressed={chat.fastEnabled}
+                title={t("Fast 1,5×: a velocidade real pode variar e o modo pode consumir mais do plano.")}
+                data-fast-enabled={chat.fastEnabled} onClick={chat.toggleFast}>
+                <Gauge size={13} aria-hidden="true"/>
+                <span className="agent-chat-fast-label">{t("Fast")}</span>
+                <span className="agent-chat-fast-rate">1,5×</span>
+              </button>}
+
+            </div>
+
             {showCatalog && <button {...triggerProps("agent",t("Agente local"),"listbox")} className="wb-picker agent-chat-picker agent-chat-agent"
               disabled={busy} data-selected-value={chat.agentId?"local:"+chat.agentId:"none"} title={agentCaption}>
               <Bot size={14} aria-hidden="true"/><span className="wb-picker-label">{agentCaption}</span>
@@ -316,6 +295,57 @@ export function AgentChatPane({chat,references,removeReference,openSettings}:{
           </button> : <button type="submit" className="agent-chat-accent agent-chat-icon agent-chat-send" disabled={!readyToSend}
             title={t("Enviar mensagem")} aria-label={t("Enviar mensagem")}><ArrowUp size={16} aria-hidden="true"/></button>}
         </div>
+        {menu && <div id={popupId} ref={popup} data-composer-menu={menu} className="agent-chat-popover" tabIndex={-1}
+          role={menu==="effort"?"dialog":menu==="add"?"menu":"listbox"}
+          aria-label={menu==="effort"?t("Esforço de raciocínio"):menus[menu].label}
+          aria-describedby={menu==="access"?popupId+"-access-note":undefined} onKeyDown={popupKeys}>
+          {menu==="effort"?<>
+            <div className="agent-chat-effort-heading" data-effort-supported={effortSupported}>
+              <Zap className="agent-chat-effort-bolt" size={16} aria-hidden="true"/>
+              <div className="agent-chat-effort-header-copy">
+                <output className="agent-chat-effort-value">{effortSupported?effortCaption:t("Esforço indisponível")}</output>
+                <button type="button" className="agent-chat-effort-back" aria-label={t("Voltar à seleção de modelo")}
+                  title={modelCaption} onClick={showModelFromEffort}>
+                  <span>{modelCaption}</span><ChevronRight size={13} aria-hidden="true"/>
+                </button>
+              </div>
+              <button type="button" className="agent-chat-effort-reset" aria-label={t("Restaurar padrão")}
+                title={t("Restaurar padrão")} disabled={!effortSupported || activeStep===0}
+                onClick={()=>chat.chooseReasoning(undefined)}><RotateCcw size={15} aria-hidden="true"/></button>
+            </div>
+            {effortSupported?<div className="agent-chat-effort-scale">
+              <input className="agent-chat-effort-range" type="range" min={0} max={steps.length-1} step={1} value={activeStep}
+                style={{"--agent-chat-effort-progress":(activeStep/(steps.length-1)*100)+"%"} as CSSProperties}
+                aria-label={t("Esforço de raciocínio")} aria-valuetext={effortCaption}
+                onChange={event=>chat.chooseReasoning(steps[event.currentTarget.valueAsNumber])}/>
+            </div>:<p className="agent-chat-effort-unavailable">{effortUnsupported}</p>}
+          </>:<>
+            {menu==="model"&&<div aria-hidden="true" className="agent-chat-menu-caption agent-chat-menu-section">{t("Selecionar modelo")}</div>}
+            {menu==="model"&&!modelOptions.length&&<p className="agent-chat-menu-caption">
+              {t(chat.modelStatus==="loading"?"Carregando modelos.":"Nenhum modelo disponível.")}
+            </p>}
+
+            {menus[menu].rows.map((row,i)=>{
+              const checked=menus[menu].value===row.value;
+              const RowIcon=menu==="access"?(row.value==="review"?Eye:row.value==="auto"?ShieldCheck:Zap):
+                menu==="add"?(row.value==="attach"?Paperclip:Command):null;
+              return <Fragment key={row.value}>
+                {menu!=="model" && i===0 &&
+                  <div aria-hidden="true" className="agent-chat-menu-caption agent-chat-menu-section">{menu==="access"?t("Modos de acesso · prévia"):menus[menu].label}</div>}
+                <button type="button" className="agent-chat-menu-item agent-chat-menu-row"
+                  role={menu==="add"?"menuitem":"option"} tabIndex={-1} aria-selected={menu==="add"?undefined:checked}
+                  disabled={row.disabled} aria-disabled={row.disabled||undefined} onClick={()=>selectMenu(row.value)}>
+                  {RowIcon&&<RowIcon size={15} aria-hidden="true"/>}
+                  <span className="agent-chat-menu-copy"><strong>{row.label}</strong>{row.detail&&<small>{row.detail}</small>}</span>
+                  {checked&&<Check size={14} aria-hidden="true"/>}
+                </button>
+              </Fragment>;
+            })}
+            {menu==="access"&&<p id={popupId+"-access-note"} className="agent-chat-menu-caption agent-chat-access-note">
+              {t("Somente o modo Só conversar está disponível nesta versão.")}
+            </p>}
+          </>}
+        </div>}
       </div>
       {chat.starting && <span className="agent-chat-sr-only" role="status">{t("Iniciando conversa…")}</span>}
     </form>
