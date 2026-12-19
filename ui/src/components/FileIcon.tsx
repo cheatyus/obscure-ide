@@ -1,21 +1,29 @@
 import type { CSSProperties } from "react";
 import {
+  AppWindow,
+  Box,
+  Boxes,
   FolderClosed,
   FolderCog,
   FolderGit2,
   FolderOpen,
   Link,
+  ListFilter,
+  SquareCode,
+  type LucideIcon,
 } from "lucide-react";
 import seti from "../assets/seti/seti-dark.json";
 import ink from "../assets/seti/ink.json";
 import "./file-icons.css";
 
 type Glyph = readonly [character: string, color: string];
-type Kind = "seti" | "folder" | "config-folder" | "git-folder" | "link";
+type Kind = "seti" | "file-vector" | "file-badge" | "folder" | "config-folder" | "git-folder" | "link";
 type Style = {
   type: string;
   kind: Kind;
   glyph?: Glyph;
+  icon?: LucideIcon;
+  initials?: { text: string; frame?: boolean };
   color?: string;
 };
 
@@ -106,6 +114,21 @@ function glyph(id: string): Glyph {
   return [pair[0], pair[1]];
 }
 
+const solution = { type: "Solução do Visual Studio", kind: "file-vector", icon: Boxes, color: "#ab94ed" } as const;
+const specialFileStyles: Record<string, Style> = {
+  sln: solution,
+  slnx: solution,
+  vcxproj: { type: "Projeto C++", kind: "file-vector", icon: SquareCode, color: "#75bae9" },
+  "vcxproj.filters": { type: "Filtros do projeto C++", kind: "file-vector", icon: ListFilter, color: "#7bbdcb" },
+  csproj: { type: "Projeto C#", kind: "seti", glyph: glyph("_c-sharp") },
+  fsproj: { type: "Projeto F#", kind: "seti", glyph: glyph("_f-sharp") },
+  vbproj: { type: "Projeto Visual Basic", kind: "file-badge", initials: { text: "VB", frame: true }, color: "#98b7f5" },
+  vb: { type: "Visual Basic", kind: "file-badge", initials: { text: "VB" }, color: "#98b7f5" },
+  exe: { type: "Executável do Windows", kind: "file-vector", icon: AppWindow, color: "#8cbcea" },
+  // The extension also belongs to Wavefront meshes; no COFF or text claim.
+  obj: { type: "Arquivo .obj", kind: "file-vector", icon: Box, color: "#a6acbe" },
+};
+
 export function fileStyle(name: string, kind = "file"): Style {
   const lower = name.toLowerCase();
   if (kind === "link")
@@ -136,6 +159,8 @@ export function fileStyle(name: string, kind = "file"): Style {
 
   const parts = lower.split(".");
   const ext = parts.at(-1) || "";
+  const special = own(specialFileStyles, parts.slice(-2).join(".")) || own(specialFileStyles, ext);
+  if (special) return special;
   const [type, lang] = own(known, ext) || ["Arquivo", ""];
   const exact = own(exactLocal, lower);
   if (exact) return { type: exact[0], kind: "seti", glyph: glyph(exact[1]) };
@@ -174,7 +199,7 @@ export function FileGlyph({
   expanded?: boolean;
 }) {
   const style = fileStyle(name, kind);
-  const Vector =
+  const Vector = style.icon || (
     style.kind === "link"
       ? Link
       : style.kind === "git-folder"
@@ -183,7 +208,7 @@ export function FileGlyph({
           ? FolderCog
           : expanded
             ? FolderOpen
-            : FolderClosed;
+            : FolderClosed);
 
   const mark = style.glyph?.[0];
   const [centerX, centerY, box] =
@@ -217,6 +242,12 @@ export function FileGlyph({
           >
             {mark}
           </text>
+        </svg>
+      ) : style.initials ? (
+        <svg className="file-icon-viewport file-icon-initials" viewBox="0 0 20 20" aria-hidden="true">
+          {style.initials.frame && <rect x="2.5" y="3.5" width="15" height="13" rx="2" fill="none" stroke="currentColor"/>}
+          <text x="10" y="10.25" textAnchor="middle" dominantBaseline="central"
+            fontSize={style.initials.frame ? 8 : 10}>{style.initials.text}</text>
         </svg>
       ) : (
         <Vector size={vectorSize} />

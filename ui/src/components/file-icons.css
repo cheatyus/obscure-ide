@@ -19,6 +19,12 @@
   text-rendering: geometricPrecision;
   transform: none;
 }
+.file-icon-initials text {
+  fill:currentColor;
+  font-family:var(--font-sans);
+  font-weight:700;
+  letter-spacing:-.3px;
+}
 :root .tree-item.tree-item:has(> .file-icon),
 :root .open-editor > button:first-child:has(> .file-icon) {
   gap: 8px;
