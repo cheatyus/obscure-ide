@@ -4,6 +4,7 @@ import os
 from playwright.sync_api import expect, sync_playwright
 
 from context_menu import served
+from editor_group_menu import editor_group_action
 from panel_alignment import right
 from panel_docking import close_layout, open_layout
 from terminal_below_editor import near, rect, start_drag, point
@@ -109,19 +110,19 @@ def run():
         edge(maps)
 
         # Focused or equal-width interior editors cannot choose the panel edge.
-        main.get_by_role("button",name="Dividir à direita",exact=True).click()
+        editor_group_action(page,main,"Dividir à direita")
         groups=page.locator("[data-editor-group]")
         expect(groups).to_have_count(2)
         side=groups.nth(1)
         edge(editor)
-        side.get_by_role("button",name="Nova aba no grupo lateral",exact=True).click()
+        editor_group_action(page,side,"Nova aba")
         side_map=side.locator(".obscure-minimap-shell")
         expect(side_map).to_be_visible()
         main.locator(".cm-content").focus()
         edge(side_map)
         # Bottom traverses the nearest vertical row, not the populated upper
         # group. Docking to top rejoins the upper-right minimap instead.
-        side.get_by_role("button",name="Dividir abaixo",exact=True).click()
+        editor_group_action(page,side,"Dividir abaixo")
         expect(groups).to_have_count(3)
         edge(editor)
         preview=move_panel("top")
