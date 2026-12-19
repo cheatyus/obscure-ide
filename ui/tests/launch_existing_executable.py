@@ -62,16 +62,18 @@ def test():
             return tree.get_by_role("button", name=name, exact=True)
         def rec():
             return page.evaluate("()=>exeFixture")
+        def pick_exe():
+            page.locator("[data-run-file-options]").click()
+            return page.get_by_role("menuitem",name="Escolher e executar .exe…",exact=True)
 
         for name in ("broken.json", "sample.cpp"):
             row(name).click()
             expect(play).to_have_count(0)
             expect(page.locator("[data-run-active-file]")).to_have_count(0)
         row("Sample Game.VCXPROJ").click()
-        expect(play).to_have_count(1)
-        expect(play).to_have_accessible_name("Escolher e executar .exe…")
-        expect(play.locator("svg.lucide-play")).to_be_visible()
-        expect(play).to_have_attribute("data-launch-executable","picker")
+        expect(play).to_have_count(0)
+        expect(pick_exe()).to_be_enabled()
+        page.keyboard.press("Escape")
         expect(page.locator("[data-run-active-file]")).to_have_attribute("data-file-action","build")
         page.locator("[data-run-file-options]").click()
         expect(page.get_by_role("menuitem", name="Compilar e executar", exact=True)).to_be_visible()
@@ -83,21 +85,21 @@ def test():
         editor.press("Control+End")
         page.keyboard.insert_text("<!-- keep draft -->")
         expect(page.locator("[data-run-active-file]")).to_be_disabled()
-        expect(play).to_be_enabled()
-        play.press("Enter")
-        play.dispatch_event("click")
-        expect(play).to_be_disabled()
-        expect(play).to_be_enabled()
+        pick_exe().press("Enter")
+        pending=pick_exe()
+        expect(pending).to_be_disabled()
+        expect(pending).to_be_enabled()
+        page.keyboard.press("Escape")
         expect(panel).to_be_hidden()
         expect(editor).to_contain_text("keep draft")
         assert rec()["calls"] == [[None]]
 
         row("Other.slnx").click()
-        expect(play).to_have_attribute("data-launch-executable","picker")
+        expect(pick_exe()).to_be_enabled()
+        page.keyboard.press("Escape")
         row("Game Suite.sln").click()
-        expect(play).to_have_attribute("data-launch-executable","picker")
         page.evaluate("()=>{exeFixture.outcome='error'}")
-        play.click()
+        pick_exe().click()
         expect(page.get_by_role("status").filter(has_text="Arquivo .exe não aprovado.")).to_be_visible()
         expect(panel).to_be_hidden()
         assert rec()["calls"][-1] == [None]
@@ -130,13 +132,13 @@ def test():
 
         # Native picker result selects the new session; the binary is not reused implicitly.
         row("Game Suite.sln").click()
-        play.click()
+        pick_exe().click()
         expect(terminal.get_by_text("Picked Game.exe · iniciado sem compilar",exact=False)).to_be_visible()
         assert rec()["calls"] == [[None], [None], ["runner-id"], ["runner-id"], [None]]
         assert page.evaluate("()=>modeCalls.length + gameFixture.calls.length + runFixture.saves.length + panelFixture.input.length") == 0
         assert not errors, errors
         browser.close()
-    print("PASS: separate visible solution/project Play, exact selected .exe including hex, native cancel/errors, no build/save/argv, Terminal selection and Stop.")
+    print("PASS: secondary project exe picker, exact selected .exe including hex, native cancel/errors, no build/save/argv, Terminal selection and Stop.")
 
 
 if __name__ == "__main__":

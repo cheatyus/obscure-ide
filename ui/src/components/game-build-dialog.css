@@ -9,3 +9,17 @@
 .game-build-options select:focus-visible {
   outline:1px solid var(--theme-focus,var(--accent)); outline-offset:1px;
 }
+.game-build-options .project-run-target { grid-column:1/-1; }
+.project-start-toolbar {
+  flex:none;display:flex;align-items:center;gap:4px;min-height:29px;padding:2px 7px;
+  background:var(--tab);border-bottom:1px solid var(--line);overflow:auto;
+}
+.project-start-toolbar select {
+  min-inline-size:64px;max-inline-size:128px;height:23px;
+  padding-inline:4px;border:1px solid var(--line);border-radius:4px;
+  color:var(--field-text,var(--text));background:var(--field,var(--editor));font:inherit;
+}
+.project-start-toolbar button {gap:4px;min-inline-size:24px;height:24px;border-radius:4px;padding-inline:4px;}
+.project-start-toolbar button span {max-inline-size:116px;text-overflow:ellipsis;white-space:nowrap;overflow:hidden;}
+.project-start-toolbar button[aria-disabled="true"] {opacity:.65;cursor:default;}
+.project-start-toolbar :is(select,button):focus-visible {outline:1px solid var(--theme-focus,var(--accent));outline-offset:-2px;}

@@ -109,6 +109,7 @@ import { PreferencesPanel } from "./PreferencesPanel";
 import { BottomPanel, type FileRunHandle } from "./components/BottomPanel";
 import { defaultFileAction, fileActions, runCapability, useRunCapabilities } from "./run-active-file";
 import { EditorRunControl } from "./components/EditorRunControl";
+import { ProjectRunFlow, ProjectToolbar, useProjectOptions, type ProjectRunIntent } from "./components/ProjectRunFlow";
 import { HiddenToolTargets, TerminalBelowPreview, TerminalBelowTarget, ToolDestinationMenu, ToolDragPreview, ToolSurface, ToolTitleGrip, ToolTree, toolGroups, useToolWorkspace } from "./components/ToolWorkspace";
 import { locateToolView, moveToolView, type ToolRegion, type ToolViewId } from "./tool-layout";
 import { CommandPicker, PaletteTrigger } from "./components/CommandPicker";
@@ -142,6 +143,7 @@ import {
   type RecentWorkspace,
   type RunAction,
   type GameConfiguration,
+  type ProjectRunChoice,
   type TimelineEvent,
   type WorkspaceSettings,
   type Folder as Workspace,
@@ -157,7 +159,7 @@ import { semantic, setSemanticLocale, type SemanticDoc, type SemanticEdits, type
 
 type Panel = "explorer" | "extensions";
 const isExecutableName = (name: string) => /\.exe$/i.test(name);
-const hasExecutablePicker = (name: string) => /\.(?:vcxproj|slnx?)$/i.test(name);
+const isVisualStudioProject = (name: string) => /\.(?:vcxproj|slnx?)$/i.test(name);
 const executableActionLabel = (kind: "file" | "picker") => kind === "file"
   ? "Executar este .exe" : "Escolher e executar .exe…";
 type CodeMenu = {target:EditorActionTarget; x:number; y:number};
@@ -243,6 +245,8 @@ export function App() {
   const [startupPanelOpen, setStartupPanelOpen] = useState(false);
   const [terminalBusy, setTerminalBusy] = useState(false);
   const fileRunRef = useRef<FileRunHandle>(null);
+  const [projectRun, setProjectRun] = useState<ProjectRunIntent | null>(null);
+  const projectPlayButton = useRef<HTMLButtonElement>(null);
   const revealRunOutput = useRef<(view: "terminal" | "debug") => void>(() => {});
   const [launchRequest, setLaunchRequest] = useState<{profile:string;folderId:string|null;seq:number}|null>(null);
   const terminalSlots = {
@@ -453,8 +457,17 @@ export function App() {
   const groupIds = listGroups(groups.root);
   const primarySeat = groups.groups.main ? "main" : groupIds[0];
   const documents = new Map(tabs.map(tab=>[tab.uid,tab]));
+  const pendingProject = projectRun && documents.get(projectRun.uid);
+  const validProjectRun = projectRun && pendingProject?.id === projectRun.id && pendingProject.name === projectRun.name;
+  useEffect(() => { if (projectRun && !validProjectRun) setProjectRun(null); }, [projectRun, validProjectRun]);
   const currentIn = (seat:GroupId) => documents.get(groups.groups[seat]?.selected || "");
   const focused = currentIn(groups.focus);
+  const activeProject = focused?.id && isVisualStudioProject(focused.name) && projectRunAvailable() ? focused : undefined;
+  const projectOptions = useProjectOptions(activeProject?.id ?? undefined, activeProject?.name);
+  const projectBusy = terminalBusy || !!projectRun;
+  const canPlayProject = !!activeProject && !projectBusy && !!projectOptions.eligible.length;
+  const canBuildProject = !!activeProject && !projectBusy && !saving && activeProject.saved===activeProject.text
+    && projectOptions.buildable && typeof window.pywebview?.api.session_project_build==="function";
   // Docking can reveal the code from behind a Terminal editor tab, or widen
   // it from a side dock. Predict the effective lane without moving the editor
   // or session during a drag; a settled dock uses the actual rendered edge.
@@ -1541,7 +1554,7 @@ export function App() {
       ({group,label,run:run(async()=>{await fn()}),...opts});
     const opening="Abrir", location="Localização", edit="Edição", tools="Ferramentas", change="Modificar";
     const launchExe = file && executableLaunchAvailable()
-      ? isExecutableName(entry.name) ? "file" : hasExecutablePicker(entry.name) ? "picker" : undefined
+      ? isExecutableName(entry.name) ? "file" : isVisualStudioProject(entry.name) ? "picker" : undefined
       : undefined;
     return [
       ...(file?[
@@ -1694,6 +1707,37 @@ export function App() {
     if (!executableLaunchAvailable() || terminalBusy) return;
     // null is the native file picker; never derive an exe or a path from a project.
     if (await fileRunRef.current?.launchExecutable(fileId, notify)) revealRunOutput.current("terminal");
+  }
+  function projectRunAvailable() {
+    const api = window.pywebview?.api;
+    return ready && typeof api?.session_project_run_targets === "function" && typeof api.session_project_run === "function";
+  }
+  function prepareProjectRun(tab: Tab, anchor: HTMLButtonElement, choose=false) {
+    const pair=projectOptions.selected;
+    if (!tab.id || tab.uid!==activeProject?.uid || !canPlayProject || !pair) return;
+    const id = tab.id;
+    setProjectRun(current => current ?? { uid:tab.uid, id, name:tab.name, anchor, choose, pair, targets:projectOptions.eligible });
+  }
+  async function launchProject(intent: ProjectRunIntent, choice: ProjectRunChoice, error: (message: string) => void) {
+    const current = docs.current.find(tab=>tab.uid === intent.uid);
+    if (!projectRunAvailable() || current?.id !== intent.id || current.name !== intent.name) {
+      error(t("A execução deste projeto não está disponível."));
+      return false;
+    }
+    if (terminalBusy) {
+      error(t("Aguarde a operação atual do terminal."));
+      return false;
+    }
+    const launched = await fileRunRef.current?.launchProject(intent.id, choice, error);
+    if (launched) revealRunOutput.current("terminal");
+    return launched === true;
+  }
+  async function buildSelectedProject() {
+    if (!canBuildProject || !activeProject?.id || !projectOptions.selected) return;
+    const tab=docs.current.find(item=>item.uid===activeProject.uid);
+    if (tab?.id!==activeProject.id || tab.saved!==tab.text) return;
+    if (await fileRunRef.current?.buildProject(tab.id, projectOptions.selected, notify))
+      revealRunOutput.current("terminal");
   }
   function dockTerminalBelowEditor() {
     if (!prefs.ready) return;
@@ -1864,6 +1908,16 @@ export function App() {
   function resizeEditorGroups(id:string,sizes:readonly number[]) {
     changeGrid(state=>resizeSplit(state,id,sizes));
   }
+  // Preserve every customized shortcut and the existing Ctrl+B sidebar route.
+  const solutionBuildKey = Object.values(prefs.bindings).includes("Ctrl+Shift+B") ? undefined : "Ctrl+Shift+B";
+  const projectPlayKey = Object.values(prefs.bindings).includes("Ctrl+F5") ? undefined : "Ctrl+F5";
+  const solutionBuildCommand: Cmd | undefined = focused?.id && isVisualStudioProject(focused.name) ? {
+    label:/\.slnx?$/i.test(focused.name) ? "Compilar solução" : "Compilar projeto ativo",
+    key:solutionBuildKey,
+    disabled:activeProject ? !canBuildProject : saving || terminalBusy || focused.saved!==focused.text ||
+      !fileActions(runCapability(runCaps,focused)).some(action=>action.id==="build" && action.available),
+    run:activeProject ? ()=>void buildSelectedProject() : ()=>void runEditorFile(focused.uid,"build"),
+  } : undefined;
   const commands: Cmd[] = [
     { label:"Dividir à direita",run:()=>splitGroups("right"),disabled:groupIds.length>=MAX_EDITOR_GROUPS },
     { label:"Dividir abaixo",run:()=>splitGroups("bottom"),disabled:groupIds.length>=MAX_EDITOR_GROUPS },
@@ -2027,7 +2081,11 @@ export function App() {
       ? flattenMenu(item.children)
       : [{ label: t(item.label), key: item.key, disabled: item.disabled, run: item.run }]);
   }
-  const paletteCommands = Object.values(menus).flatMap(flattenMenu);
+  const paletteCommands = [...Object.values(menus).flatMap(flattenMenu),
+    ...(solutionBuildCommand ? [solutionBuildCommand] : []),
+    ...(activeProject ? [{label:"Iniciar sem depurar",key:projectPlayKey,disabled:!canPlayProject,run:()=>{
+      if(projectPlayButton.current)prepareProjectRun(activeProject,projectPlayButton.current);
+    }}] : [])];
   useEffect(() => {
     let mounted = true;
     const stop = watchDesktopApi(["builtin_theme", "list_plugins", "set_dirty"], (api) => {
@@ -2301,6 +2359,12 @@ export function App() {
         settings: () => setPreferenceSection("settings"),
       };
       let action = configurable ? tasks[configurable] : undefined;
+      if (!action && projectPlayKey && canPlayProject && activeProject && projectPlayButton.current
+          && !e.isComposing && !e.repeat && e.ctrlKey && !e.shiftKey && !e.altKey && !e.metaKey && k==="f5")
+        action = () => { if(projectPlayButton.current)prepareProjectRun(activeProject,projectPlayButton.current); };
+      if (!action && solutionBuildKey && solutionBuildCommand && !solutionBuildCommand.disabled
+          && !e.isComposing && !e.repeat && e.ctrlKey && e.shiftKey && !e.altKey && !e.metaKey && k==="b")
+        action = solutionBuildCommand.run;
       if (!action && element?.closest(".cm-editor") && !e.isComposing) {
         const group = element.closest<HTMLElement>("[data-editor-group]")?.dataset.editorGroup;
         const code = captureCodeTarget(group ? currentIn(group) : undefined);
@@ -2447,10 +2511,8 @@ export function App() {
     const folder=groups.focus===seat ? folderLocation : null;
     const mode=doc?.hexView ? "hex" : doc?.readonlyMode;
     const capability = doc && !mode ? runCapability(runCaps, doc) : undefined;
-    const launchExe = doc?.id && executableLaunchAvailable()
-      ? isExecutableName(doc.name) ? "file" : hasExecutablePicker(doc.name) ? "picker" : undefined
-      : undefined;
-    const exeLabel = launchExe && t(executableActionLabel(launchExe));
+    const launchExe = doc?.id && executableLaunchAvailable() && isExecutableName(doc.name);
+    const vsProject = !!doc?.id && isVisualStudioProject(doc.name);
     const exeHint = t(terminalBusy ? "Aguarde a operação atual do terminal." : "Executa um .exe existente, sem compilar.");
     const canPreview=!!doc && isMd(doc.name) && !mode;
     const showing=canPreview && !previewHidden.has(doc.uid);
@@ -2499,14 +2561,16 @@ export function App() {
           {canPreview && button("Prévia Markdown",()=>setMarkdownPreview(doc.uid,!showing),<PanelRightOpen size={15}/>,showing)}
           {doc.id && doc.readonlyMode!=="hex" && button(doc.hexView ? "Voltar à visualização normal" : "Visualizar bytes em hexadecimal",
             ()=>toggleHex(doc),<Hash size={15}/>,mode==="hex")}
-          {launchExe && <button type="button" className="editor-launch-exe" data-launch-executable={launchExe}
-            aria-label={exeLabel} aria-description={exeHint} aria-disabled={terminalBusy}
-            title={terminalBusy ? exeHint : exeLabel}
-            onClick={run(()=>launchExistingExecutable(launchExe==="file"?doc.id:null))}>
+          {launchExe && <button type="button" className="editor-launch-exe" data-launch-executable="file"
+            aria-label={t(executableActionLabel("file"))} aria-description={exeHint} aria-disabled={terminalBusy}
+            title={terminalBusy ? exeHint : t(executableActionLabel("file"))}
+            onClick={run(()=>launchExistingExecutable(doc.id))}>
             <Play size={14} fill="currentColor" aria-hidden="true"/>
           </button>}
-          {capability?.supported && <EditorRunControl key={JSON.stringify([doc.uid,doc.id,doc.name])} capability={capability} busy={saving || terminalBusy}
+          {capability?.supported && !(vsProject && projectRunAvailable()) && <EditorRunControl key={JSON.stringify([doc.uid,doc.id,doc.name])} capability={capability} busy={saving || terminalBusy}
             dirty={doc.text !== doc.saved} run={action=>void runEditorFile(doc.uid, action)}
+            chooseExecutable={vsProject && executableLaunchAvailable() ? ()=>void launchExistingExecutable(null) : undefined}
+            buildKey={vsProject ? solutionBuildKey : undefined}
             game={doc.id && /\.vcxproj$/i.test(doc.name) && capability.gameBuildAndRun
               ? {id:doc.id,name:doc.name,run:(choice,error)=>runGameProject(doc,choice,error)} : undefined}/>}
           {!mode && <button type="button" title={t(side ? "Salvar editor lateral" : "Salvar")}
@@ -2702,6 +2766,23 @@ export function App() {
           data-panel-position={fitted.panelPosition}
           data-panel-visible={(panelOpen && !terminalInEditor && !widePanel) || undefined}>
           <div className="editor-workspace" ref={editorWorkspace}>
+          {activeProject && !terminalExpanded && <ProjectToolbar options={projectOptions} busy={projectBusy}
+            canPlay={canPlayProject} canBuild={canBuildProject} solution={/\.slnx?$/i.test(activeProject.name)}
+            playKey={projectPlayKey} buildKey={solutionBuildKey} playRef={projectPlayButton}
+            play={anchor=>prepareProjectRun(activeProject,anchor)} build={()=>void buildSelectedProject()}>
+            {(() => {
+              const capability = runCapability(runCaps,activeProject);
+              return capability?.supported && <EditorRunControl
+                key={activeProject.uid} capability={capability} dirty={activeProject.text!==activeProject.saved}
+                busy={projectBusy||saving} hidePrimary buildKey={solutionBuildKey} buildEnabled={canBuildProject}
+                run={action=>action==="build" ? void buildSelectedProject() : void runEditorFile(activeProject.uid,action)}
+                chooseExecutable={executableLaunchAvailable() ? ()=>void launchExistingExecutable(null) : undefined}
+                chooseStartup={canPlayProject ? anchor=>prepareProjectRun(activeProject,anchor,true) : undefined}
+                game={activeProject.id && /\.vcxproj$/i.test(activeProject.name) && capability.gameBuildAndRun
+                  ? {id:activeProject.id,name:activeProject.name,run:(choice,error)=>runGameProject(activeProject,choice,error)}
+                  : undefined}/>;
+            })()}
+          </ProjectToolbar>}
           {(comparison || terminalExpanded) && (tabs.length > 0 || terminalInEditor) && (
             <EditorGroupTabStrip tabs={orderedTabs} active={terminalEditorVisible ? "" : focused?.uid || ""}
               label={terminalInEditor ? t("Editores abertos") : t("Arquivos abertos")}
@@ -2748,7 +2829,8 @@ export function App() {
               onOpenNewWindow={window.pywebview?.api.new_terminal_window
                 ? (profile: string, folderId: string | null) => run(async () => { await result(bridge().new_terminal_window!(profile, folderId)); })()
                 : undefined}
-              onRunActiveFile={focused && !saving && !focused.hexView && !focused.readonlyMode && focused.saved===focused.text && focusedAction?.available ? ()=>void runEditorFile(focused.uid) : undefined}
+              onRunActiveFile={activeProject ? (canBuildProject ? ()=>void buildSelectedProject() : undefined) :
+                focused && !saving && !focused.hexView && !focused.readonlyMode && focused.saved===focused.text && focusedAction?.available ? ()=>void runEditorFile(focused.uid) : undefined}
               activeFileAction={focusedAction?.id}
               getSelectedText={() => focused && !focused.hexView && !focused.readonlyMode
                 ? codeEditor(focused.uid)?.selectedText() || ""
@@ -3183,6 +3265,12 @@ export function App() {
         icon={carriedDocument ? <FileGlyph name={carriedDocument.name} size={16}/> : <Columns2 size={16}/>}
         allowed={!!drop && !drop.insert?.unchanged}/>
       <ToolDragPreview tools={tools}/>
+      {validProjectRun && projectRun && <ProjectRunFlow intent={projectRun} busy={terminalBusy}
+        launch={(choice,error)=>launchProject(projectRun,choice,error)} notify={notify}
+        close={(restoreFocus)=>{
+          setProjectRun(current=>current===projectRun?null:current);
+          if (restoreFocus) requestAnimationFrame(()=>projectRun.anchor.focus({preventScroll:true}));
+        }}/>}
       <footer className="statusbar" hidden={!layout.statusBarVisible}>
         <span className="status-logo">
           <SquareTerminal size={13} />

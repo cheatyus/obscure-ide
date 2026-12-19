@@ -4,7 +4,7 @@ import type { PanelPosition } from "../workbench-layout";
 import { useI18n } from "../i18n";
 import { useEffect, useImperativeHandle, useMemo, useRef, useState } from "react";
 import type { ReactNode, Ref } from "react";
-import type { GameConfiguration, RunAction } from "../bridge";
+import type { GameConfiguration, ProjectRunChoice, RunAction } from "../bridge";
 import {
   Activity, AlertCircle, ArrowDownToLine, ArrowRight, ArrowUpFromLine, Bug,
   ChevronRight, CircleHelp, Filter, GripVertical, Maximize2, Minimize2, PanelBottom, Pause, Play, Plug2,
@@ -24,6 +24,8 @@ export type FileRunHandle = {
   run: (id: string, onError: (message: string) => void, action?: RunAction) => Promise<"terminal" | "debug" | null>;
   runGame: (id: string, choice: GameConfiguration, onError: (message: string) => void) => Promise<boolean>;
   launchExecutable: (id: string | null, onError: (message: string) => void) => Promise<boolean>;
+  launchProject: (id: string, choice: ProjectRunChoice, onError: (message: string) => void) => Promise<boolean>;
+  buildProject: (id: string, choice: GameConfiguration, onError: (message: string) => void) => Promise<boolean>;
 };
 
 export type WorkbenchDiagnostic = {
@@ -320,7 +322,7 @@ export function BottomPanel({
   const [terminalSelected, setTerminalSelected] = useState("");
   const [debugSelected, setDebugSelected] = useState("");
   const shell = useWorkbenchSessions(open || !!sideToolVisible, ready);
-  const { runFile, runGame, launchExecutable } = shell;
+  const { runFile, runGame, launchExecutable, launchProject, buildProject } = shell;
   useImperativeHandle(fileRunRef, () => ({
     async run(id, onError, action) {
       const session = await runFile(id, onError, action);
@@ -344,7 +346,19 @@ export function BottomPanel({
       setTerminalSelected(session.id);
       return true;
     },
-  }), [runFile, runGame, launchExecutable]);
+    async launchProject(id, choice, onError) {
+      const session = await launchProject(id, choice, onError);
+      if (!session) return false;
+      setTerminalSelected(session.id);
+      return true;
+    },
+    async buildProject(id, choice, onError) {
+      const session = await buildProject(id, choice, onError);
+      if (!session) return false;
+      setTerminalSelected(session.id);
+      return true;
+    },
+  }), [runFile, runGame, launchExecutable, launchProject, buildProject]);
   const busy = !!shell.pending;
   useEffect(() => { onSessionBusy(busy); }, [busy, onSessionBusy]);
   const [memory] = useState(terminalMemory);

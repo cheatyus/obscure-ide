@@ -90,6 +90,11 @@ export interface TimelineEvent {
 export type RunAction = "run" | "build" | "release" | "debug";
 export type FileActionCapability = { id: RunAction; available: boolean; reason?: string; tool?: string; target?: string };
 export type GameConfiguration = { configuration: string; platform: string };
+export type ProjectRunTarget = {
+  id: string; name: string; configurations: GameConfiguration[];
+  preferred?: boolean; preferredConfiguration?: GameConfiguration;
+};
+export type ProjectRunChoice = GameConfiguration & { targetId: string };
 export type RunCapability = {
   supported: boolean; available: boolean; reason?: string; action?: RunAction;
   tool?: string; target?: string; actions?: readonly FileActionCapability[];
@@ -113,6 +118,10 @@ export interface Api {
   ): Promise<Reply<LocalSession>>;
   session_run_capability?(file_id: string): Promise<Reply<RunCapability>>;
   session_launch_executable?(file_id: string | null): Promise<Reply<LocalSession | null>>;
+  session_project_run_targets?(file_id: string): Promise<Reply<ProjectRunTarget[]>>;
+  session_project_build_configurations?(file_id: string): Promise<Reply<GameConfiguration[]>>;
+  session_project_build?(file_id: string, configuration: string, platform: string): Promise<Reply<LocalSession | null>>;
+  session_project_run?(file_id: string, target_id: string, configuration: string, platform: string): Promise<Reply<LocalSession | null>>;
   session_game_configurations?(file_id: string): Promise<Reply<GameConfiguration[]>>;
   session_game_build_and_run?(file_id: string, configuration: string, platform: string): Promise<Reply<LocalSession | null>>;
   session_file_action?(action: RunAction, file_id: string): Promise<Reply<LocalSession | null>>;

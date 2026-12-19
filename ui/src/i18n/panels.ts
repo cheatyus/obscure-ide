@@ -577,6 +577,44 @@ export const panelLabels: Record<string, readonly [string,string,string,string]>
     "Esegui file attivo",
     "Запустить активный файл"
   ],
+  "Controles do projeto": ["Project controls", "Commandes du projet", "Comandi del progetto", "Управление проектом"],
+  "Iniciar sem depurar": ["Start without debugging", "Démarrer sans débogage", "Avvia senza debug", "Запустить без отладки"],
+  "Selecione uma configuração e plataforma disponíveis.": [
+    "Select an available configuration and platform.", "Sélectionnez une configuration et une plateforme disponibles.",
+    "Seleziona una configurazione e una piattaforma disponibili.", "Выберите доступную конфигурацию и платформу."
+  ],
+  "A compilação deste projeto não está disponível.": [
+    "Building this project is not available.", "La compilation de ce projet est indisponible.",
+    "La compilazione di questo progetto non è disponibile.", "Сборка этого проекта недоступна."
+  ],
+  "Executar projeto": ["Run project", "Exécuter le projet", "Esegui progetto", "Запустить проект"],
+  "A execução deste projeto não está disponível.": [
+    "Running this project is not available.", "L’exécution de ce projet est indisponible.",
+    "L’esecuzione di questo progetto non è disponibile.", "Запуск этого проекта недоступен."
+  ],
+  "Executa o resultado já compilado, sem compilar.": [
+    "Runs the already built output without building.", "Exécute le résultat déjà compilé sans recompiler.",
+    "Esegue il risultato già compilato senza ricompilarlo.", "Запускает готовую сборку без пересборки."
+  ],
+  "Compilar solução": ["Build solution", "Compiler la solution", "Compila soluzione", "Собрать решение"],
+  "Nenhum projeto de inicialização foi encontrado.": [
+    "No startup project was found.", "Aucun projet de démarrage n’a été trouvé.",
+    "Nessun progetto di avvio trovato.", "Проект запуска не найден."
+  ],
+  "Não foi possível consultar o projeto de inicialização.": [
+    "Could not find the startup project.", "Impossible de consulter le projet de démarrage.",
+    "Impossibile consultare il progetto di avvio.", "Не удалось проверить проект запуска."
+  ],
+  "Escolher projeto de inicialização…": [
+    "Choose startup project…", "Choisir le projet de démarrage…", "Scegli il progetto di avvio…", "Выбрать проект запуска…"
+  ],
+  "Projeto de inicialização": ["Startup project", "Projet de démarrage", "Progetto di avvio", "Проект запуска"],
+  "Escolha o projeto de inicialização. O resultado já compilado será executado sem uma nova compilação.": [
+    "Choose the startup project. The existing build runs without rebuilding.",
+    "Choisissez le projet de démarrage. Le résultat déjà compilé s’exécute sans recompilation.",
+    "Scegli il progetto di avvio. La build già compilata viene eseguita senza ricompilazione.",
+    "Выберите проект запуска. Готовая сборка запустится без пересборки."
+  ],
   "Escolher e executar .exe…": [
     "Choose and run .exe…", "Choisir et exécuter un .exe…", "Scegli ed esegui un .exe…", "Выбрать и запустить .exe…"
   ],
