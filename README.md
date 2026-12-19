@@ -32,7 +32,13 @@ Atalhos iniciais: **Ctrl+O** abre arquivos, **Ctrl+Shift+O** abre pasta, **Ctrl+
 
 ### Mover arquivos no Explorador
 
-Arraste um arquivo até uma pasta ou a raiz aberta do workspace e solte quando o destino estiver destacado. O arquivo muda de lugar no disco, e a aba aberta segue o novo caminho. O Explorador não sobrescreve nomes existentes. Para mover pelo teclado, recorte o arquivo, selecione a pasta de destino e cole.
+Arraste um arquivo ou pasta até outra pasta ou a raiz aberta do workspace e solte quando o destino estiver destacado. As abas abertas acompanham a mudança no disco. Salve as alterações antes de mover; itens com o mesmo nome nunca são sobrescritos. Para mover pelo teclado, recorte o item, selecione o destino e cole.
+
+### Organizar a área de trabalho
+
+Abra **Visualizar → Organizar áreas** ou procure o comando desejado na paleta. O painel pode ficar acima, abaixo ou ao lado do editor. Arraste a alça do painel para uma das áreas destacadas, ou escolha a posição pelo menu. As barras laterais e a de atividades têm posição própria; os divisores aceitam mouse e teclado. Posições, visibilidade e tamanhos são salvos no perfil, e **Restaurar layout padrão** não altera temas, atalhos ou arquivos.
+
+O editor permite dois grupos de abas, lado a lado ou empilhados. Mover uma aba não descarta a edição; fechar um grupo reúne as abas no outro. A posição dos grupos vale para a sessão.
 
 ### Ler código pelo minimapa
 
