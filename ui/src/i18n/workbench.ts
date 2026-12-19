@@ -13,6 +13,8 @@ export const workbenchLabels: Record<string, readonly [string, string, string, s
   "Nenhuma ferramenta nesta região": ["No tools in this region","Aucun outil dans cette zone","Nessuno strumento in questa area","В этой области нет инструментов"],
   "Grupo {number}: {view}": ["Group {number}: {view}","Groupe {number} : {view}","Gruppo {number}: {view}","Группа {number}: {view}"],
   "Mover ferramenta para…": ["Move tool to…","Déplacer l’outil vers…","Sposta strumento in…","Переместить инструмент в…"],
+  "Fechar barra lateral principal": ["Close primary sidebar", "Fermer la barre latérale principale", "Chiudi barra laterale principale", "Закрыть основную боковую панель"],
+  "Fechar barra lateral secundária": ["Close secondary sidebar", "Fermer la barre latérale secondaire", "Chiudi barra laterale secondaria", "Закрыть дополнительную боковую панель"],
   "Ocultar painel": ["Hide panel", "Masquer le panneau", "Nascondi pannello", "Скрыть панель"],
   "Mover painel": ["Move panel", "Déplacer le panneau", "Sposta pannello", "Переместить панель"],
   "Arraste para encaixar o painel; clique para configurar": ["Drag to dock the panel; click for settings", "Faire glisser pour ancrer le panneau ; cliquer pour les réglages", "Trascina per agganciare il pannello; fai clic per configurare", "Перетащите для закрепления панели или нажмите для настройки"],

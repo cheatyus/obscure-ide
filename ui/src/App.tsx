@@ -2374,6 +2374,15 @@ export function App() {
       </div>}
     </section>;
   }
+  function closeSidebarButton(region: "primary" | "secondary") {
+    const title = t(region === "primary" ? "Fechar barra lateral principal" : "Fechar barra lateral secundária");
+    return <button type="button" className="wb-icon-button sidebar-close" aria-label={title} title={title}
+      onClick={() => {
+        centerStage.current?.focus({preventScroll:true});
+        if (region === "primary") showPrimary(false);
+        else run(() => prefs.update({secondarySidebar:false}))();
+      }}><X size={14} aria-hidden="true"/></button>;
+  }
   const confirmTab = tabs.find((t) => t.uid === confirm),
     snippets = plugins.flatMap((p) =>
       p.snippets.map((s) => ({ ...s, plugin: p.name })),
@@ -2514,7 +2523,8 @@ export function App() {
         </nav>
         {sidebar && (
           <aside className="side primary-side" style={{ width: fitted.primarySize.value }} aria-label={t("Barra lateral principal")}>
-            <ToolTree tools={tools} region="primary" node={primaryTools} hideRootTabs={compactNavigation}/>
+            <ToolTree tools={tools} region="primary" node={primaryTools} hideRootTabs={compactNavigation}
+              end={compactNavigation ? undefined : closeSidebarButton("primary")}/>
           </aside>
         )}
         {sidebar && (
@@ -2523,7 +2533,7 @@ export function App() {
             label={t("Largura da barra lateral")} title={t("Arraste para redimensionar a barra lateral")}
             {...resizeLayout("primaryWidth", fitted.primarySize)} />
         )}
-        <section className="stage" ref={centerStage} aria-label={t("Coluna central")}
+        <section className="stage" ref={centerStage} aria-label={t("Coluna central")} tabIndex={-1}
           data-terminal-full={terminalExpanded || undefined}
           data-terminal-editor={terminalEditorVisible || undefined}
           data-panel-position={fitted.panelPosition}
@@ -2607,7 +2617,7 @@ export function App() {
         {prefs.settings.secondarySidebar && (
           <aside className="side secondary-side" style={{ width: fitted.secondarySize.value }}
             aria-label={t("Barra lateral secundária")}>
-            <ToolTree tools={tools} region="secondary" node={toolLayout.regions.secondary}/>
+            <ToolTree tools={tools} region="secondary" node={toolLayout.regions.secondary} end={closeSidebarButton("secondary")}/>
           </aside>
         )}
         {prefs.settings.secondarySidebar && (
@@ -2621,7 +2631,7 @@ export function App() {
       <ToolSurface view="explorer" tools={tools}>
         <div className="tool-navigation-content"
           onDragOverCapture={explorerDrop.preventExternalFiles} onDropCapture={explorerDrop.preventExternalFiles}>
-          <div className="side-title">
+          <div className="side-title" data-sidebar-compact={compactNavigation || undefined}>
             <ToolTitleGrip view="explorer" tools={tools}>{t("EXPLORADOR")}</ToolTitleGrip>
                 <ExplorerToolbar
                   create={(kind) => startCreate(kind)}
@@ -2639,6 +2649,7 @@ export function App() {
                   sectionsOpen={!!treeDialog}
                   canCreate={roots.length > 0}
                 />
+            {compactNavigation && closeSidebarButton("primary")}
           </div>
               <div className="explorer-content">
                 {explorerOrder.visibleSections.map((section) => {
@@ -2925,7 +2936,7 @@ export function App() {
       <ToolSurface view="extensions" tools={tools}>
         <div className="side-title">
           <ToolTitleGrip view="extensions" tools={tools}>{t("EXTENSÕES")}</ToolTitleGrip>
-          <Puzzle size={13}/>
+          {compactNavigation ? closeSidebarButton("primary") : <Puzzle size={13}/>}
         </div>
               <div className="extensions">
                 <p>{t("Temas e snippets locais.")}</p>

@@ -108,6 +108,53 @@
 .body[data-primary-side="left"] > .secondary-divider::before {
   inset-inline: auto 2px;
 }
+/* Sidebar controls stay in the first header, not over the view or a sash. */
+.side .sidebar-close {
+  inline-size: 25px;
+  block-size: 25px;
+  min-inline-size: 25px;
+  flex: none;
+}
+.side .sidebar-close:focus-visible {
+  outline: 1px solid var(--theme-focus);
+  outline-offset: -2px;
+}
+.sidebar-tool-actions {
+  display: flex;
+  flex: 0 0 27px;
+  justify-content: flex-end;
+  align-items: center;
+  background: var(--top-surface);
+  box-shadow: inset 0 -1px var(--line);
+}
+.primary-side .side-title[data-sidebar-compact] {
+  display: grid;
+  grid-template: "label actions close" / minmax(0,1fr) auto auto;
+  gap: 3px;
+  padding-inline: 7px 3px;
+}
+.primary-side [data-sidebar-compact] > .tool-title-grip {
+  grid-area: label;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.primary-side [data-sidebar-compact] > .explorer-tools { grid-area: actions; }
+.primary-side [data-sidebar-compact] > .sidebar-close { grid-area: close; }
+@container (max-width: 240px) {
+  .primary-side .side-title[data-sidebar-compact] {
+    grid-template: "label close" auto "actions actions" auto / minmax(0,1fr) auto;
+    min-height: 0;
+    height: auto;
+    padding-block: 3px;
+  }
+  .primary-side [data-sidebar-compact] > .explorer-tools {
+    margin-inline-start: 0;
+    flex-wrap: wrap;
+  }
+}
+
 @container (max-width: 208px) {
   .primary-side > .side-title {
     height: auto;

@@ -195,9 +195,9 @@ const attrs = (tools:ToolWorkbench,target:ToolDropTarget) => ({
   "data-tool-before":target.before,"data-tool-preview":sameTarget(tools.preview,target)||undefined,
 });
 
-export function ToolTabs({tools,group,region,onSelect,counters={},hideGroupGrip=false}:{
+export function ToolTabs({tools,group,region,onSelect,counters={},hideGroupGrip=false,end}:{
   tools:ToolWorkbench;group:ToolGroup;region:ToolRegion;onSelect?:(view:ToolViewId)=>void;
-  counters?:Partial<Record<ToolViewId,number>>; hideGroupGrip?:boolean;
+  counters?:Partial<Record<ToolViewId,number>>; hideGroupGrip?:boolean; end?:ReactNode;
 }){
   const {t}=useI18n();
   const active=tools.activeIn(group);
@@ -248,12 +248,13 @@ export function ToolTabs({tools,group,region,onSelect,counters={},hideGroupGrip=
       aria-label={t("Mover grupo de ferramentas")} data-tool-group-grip={group.id} {...tools.grip({group:group.id})}>
       <GripVertical size={13} aria-hidden="true"/>
     </button>}
+    {end}
   </div>;
 }
 
-function ToolLeaf({tools,group,region,hideTabs=false,onSelect,counters}:{
+function ToolLeaf({tools,group,region,hideTabs=false,onSelect,counters,end}:{
   tools:ToolWorkbench;group:ToolGroup;region:ToolRegion;hideTabs?:boolean;onSelect?:(view:ToolViewId)=>void;
-  counters?:Partial<Record<ToolViewId,number>>;
+  counters?:Partial<Record<ToolViewId,number>>; end?:ReactNode;
 }) {
   const {t}=useI18n();
   const active=tools.activeIn(group), leaf=useRef<HTMLDivElement>(null);
@@ -270,7 +271,7 @@ function ToolLeaf({tools,group,region,hideTabs=false,onSelect,counters}:{
     return ()=>observer.disconnect();
   },[]);
   return <div className="tool-group" data-tool-container={group.id} ref={leaf}>
-    {!hideTabs && <ToolTabs tools={tools} group={group} region={region} onSelect={onSelect} counters={counters}/>}
+    {!hideTabs && <ToolTabs tools={tools} group={group} region={region} onSelect={onSelect} counters={counters} end={end}/>}
     <div className="tool-group-body">
       {group.views.map(view=><ToolSlot key={view} view={view} tools={tools} hidden={view!==active} />)}
       {tools.source && <div className="tool-drop-zones" aria-hidden="true">
@@ -334,17 +335,22 @@ function ToolFork({tools,region,node,onSelect,counters}:{tools:ToolWorkbench;reg
   </div>;
 }
 
-export function ToolTree({tools,node,region,hideRootTabs=false,onSelect,counters}:{
+export function ToolTree({tools,node,region,hideRootTabs=false,onSelect,counters,end}:{
   tools:ToolWorkbench;node:ToolNode|null;region:ToolRegion;hideRootTabs?:boolean;
-  onSelect?:(view:ToolViewId)=>void;counters?:Partial<Record<ToolViewId,number>>;
+  onSelect?:(view:ToolViewId)=>void;counters?:Partial<Record<ToolViewId,number>>;end?:ReactNode;
 }){
   const {t}=useI18n();
-  if(!node)return <div className="tool-region-empty" {...(tools.source ? attrs(tools,{region,mode:"join"}) : {})}>
-    {t(tools.source?"Solte a ferramenta aqui":"Nenhuma ferramenta nesta região")}
-  </div>;
-  return node.kind==="group"
-    ? <ToolLeaf key={node.id} tools={tools} region={region} group={node} hideTabs={hideRootTabs} onSelect={onSelect} counters={counters}/>
-    : <ToolFork key={node.id} tools={tools} region={region} node={node} onSelect={onSelect} counters={counters}/>;
+  if(node?.kind==="group") return <ToolLeaf key={node.id} tools={tools} region={region}
+    group={node} hideTabs={hideRootTabs} onSelect={onSelect} counters={counters} end={end}/>;
+  // A region without a root tabstrip still needs one stable close action,
+  // independent of which groups/views happen to be docked there.
+  return <>
+    {end && <div className="sidebar-tool-actions">{end}</div>}
+    {node ? <ToolFork key={node.id} tools={tools} region={region} node={node} onSelect={onSelect} counters={counters}/> :
+      <div className="tool-region-empty" {...(tools.source ? attrs(tools,{region,mode:"join"}) : {})}>
+        {t(tools.source?"Solte a ferramenta aqui":"Nenhuma ferramenta nesta região")}
+      </div>}
+  </>;
 }
 
 export function HiddenToolTargets({tools,hidden}:{tools:ToolWorkbench;hidden:readonly ToolRegion[]}) {
