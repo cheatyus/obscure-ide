@@ -1,11 +1,22 @@
 """ChatGPT OAuth profile lifecycle. Native caller supplies secure storage and consent UI."""
 from datetime import datetime
+from hashlib import sha256
+import threading
 import time
 
 try:
     from .siwc_oidc import SCOPE, SignInError, browser_authorization, verify_id_token
 except ImportError:
     from siwc_oidc import SCOPE, SignInError, browser_authorization, verify_id_token
+
+
+_CATALOG_TTL_SECONDS = 15 * 60
+
+
+def _catalog_binding(account_id, bearer):
+    # Never retain an access token in the metadata cache, or share capabilities
+    # across credentials even for the same saved registration.
+    return account_id, sha256(bearer.encode("ascii")).digest()
 
 
 def _credentials(response, previous=None):
@@ -68,11 +79,23 @@ class PlanSessions:
         self._store = store
         self._transport = transport
         self._open_browser = open_browser
+        self._catalog_lock = threading.Lock()
+        self._catalog = None
+
+    def _forget_catalog(self):
+        with self._catalog_lock:
+            self._catalog = None
 
     def status(self):
         with self._store.transaction() as state:
             active = state.get("active")
             rows = state.get("accounts", {})
+            with self._catalog_lock:
+                if self._catalog is not None:
+                    binding, deadline, _models = self._catalog
+                    token = rows.get(active, {}).get("access_token")
+                    if not token or binding != _catalog_binding(active, token) or deadline <= time.monotonic():
+                        self._catalog = None
             return {"active": active, "accounts": [
                 {"id": key, "label": record["label"], "connected": "access_token" in record,
                  "signedIn": "id_token" in record, "sharingEnabled": SCOPE in record.get("scopes", ())}
@@ -121,18 +144,24 @@ class PlanSessions:
             private["label"] = previous.get("label") or f"{nickname} ({client_id[-6:]})"
             rows[client_id] = private
             state["active"] = client_id
+        self._forget_catalog()
         return self.status()
 
-    def _bearer(self, account_id=None):
+    def _bearer(self, account_id=None, *, refresh=True):
         issue = None
         with self._store.transaction() as state:
-            if account_id is not None and account_id != state.get("active"):
+            active = state.get("active")
+            if account_id is not None and account_id != active:
+                self._forget_catalog()
                 raise SignInError("account_changed")
-            record = state.get("accounts", {}).get(state.get("active"))
+            record = state.get("accounts", {}).get(active)
             if record is None or "refresh_token" not in record:
                 raise SignInError("sign_in_required")
             now = time.time()
-            if record["expiry"] < now + 60:
+            if not refresh and record["expiry"] <= now:
+                self._forget_catalog()
+                raise SignInError("model_catalog_stale")
+            if refresh and record["expiry"] < now + 60:
                 if record.get("earliest_refresh_at", 0) > now:
                     if record["expiry"] <= now:
                         raise SignInError("refresh_not_available")
@@ -140,15 +169,19 @@ class PlanSessions:
                     try:
                         reply = self._transport.refresh(record["client_id"], record["refresh_token"])
                         record.update(_credentials(reply, record))
+                        self._forget_catalog()
                     except SignInError as error:
                         if str(error) not in _TERMINAL_REFRESH | {"sharing_required"}:
                             raise
                         _clear_credentials(record, retain_identity=str(error) == "sharing_required")
+                        self._forget_catalog()
                         issue = "sharing_required" if str(error) == "sharing_required" else "reauth_required"
             bearer = record.get("access_token")
         if issue:
             raise SignInError(issue)
-        return bearer
+        if not bearer:
+            raise SignInError("sign_in_required")
+        return active, bearer
 
     def disconnect(self, account_id=None):
         confirmed = True
@@ -169,13 +202,60 @@ class PlanSessions:
                 _clear_credentials(record)
                 if state.get("active") == account_id:
                     state["active"] = None
+        self._forget_catalog()
         return {"revoked": confirmed, **self.status()}
 
     def models(self, account_id=None):
-        return self._transport.models(self._bearer(account_id))
+        # A failed refresh must not leave an old cached capability usable.
+        self._forget_catalog()
+        active, bearer = self._bearer(account_id)
+        rows = self._transport.models(bearer)
+        if not isinstance(rows, list):
+            raise SignInError("provider_reply_invalid")
+        binding = _catalog_binding(active, bearer)
+        if binding != _catalog_binding(*self._bearer(active, refresh=False)):
+            raise SignInError("account_changed")
+        capabilities = {
+            row["id"]: (tuple(row.get("reasoningEfforts", ())), row.get("supportsFast") is True)
+            for row in rows
+        }
+        with self._catalog_lock:
+            self._catalog = binding, time.monotonic() + _CATALOG_TTL_SECONDS, capabilities
+        return rows
 
-    def stream(self, model, history, emit, cancel, account_id=None, *, reasoning_effort=None):
+    def _validate_catalog(self, binding, model, reasoning_effort, service_tier):
+        with self._catalog_lock:
+            if self._catalog is None:
+                raise SignInError("model_catalog_stale")
+            cached_binding, deadline, models = self._catalog
+            if cached_binding != binding or deadline <= time.monotonic():
+                self._catalog = None
+                raise SignInError("model_catalog_stale")
+            item = models.get(model)
+            if item is None:
+                raise SignInError("model_not_in_catalog")
+            efforts, fast = item
+            if reasoning_effort is not None and reasoning_effort not in efforts:
+                raise SignInError("unsupported_reasoning_effort")
+            if service_tier is not None and (service_tier != "fast" or not fast):
+                raise SignInError("unsupported_service_tier")
+
+    def validate_options(self, model, account_id=None, *, reasoning_effort=None, service_tier=None):
+        if reasoning_effort is not None or service_tier is not None:
+            self._validate_catalog(_catalog_binding(*self._bearer(account_id, refresh=False)),
+                                   model, reasoning_effort, service_tier)
+
+    def stream(self, model, history, emit, cancel, account_id=None, *, reasoning_effort=None, service_tier=None):
         if cancel.is_set():
             raise SignInError("cancelled")
-        options = {} if reasoning_effort is None else {"reasoning_effort": reasoning_effort}
-        return self._transport.stream(self._bearer(account_id), model, history, emit, cancel, **options)
+        active, bearer = self._bearer(account_id)
+        options = {}
+        if reasoning_effort is not None or service_tier is not None:
+            # Recheck at the actual network boundary: a prepared request can
+            # outlive the catalog, an account selection or an OAuth refresh.
+            self._validate_catalog(_catalog_binding(active, bearer), model, reasoning_effort, service_tier)
+            if reasoning_effort is not None:
+                options["reasoning_effort"] = reasoning_effort
+            if service_tier is not None:
+                options["service_tier"] = service_tier
+        return self._transport.stream(bearer, model, history, emit, cancel, **options)

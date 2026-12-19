@@ -24,6 +24,7 @@ class PlanSessionsTest(unittest.TestCase):
             return key
         self.store = ProtectedPlanStore(self.directory, dpapi=testing_encryption)
         self.transport = Mock()
+        self.transport.models.return_value = []
         self.sessions = PlanSessions(self.store, self.transport, Mock())
         browser = patch("app.siwc_session.browser_authorization")
         identity = patch("app.siwc_session.verify_id_token")
@@ -118,6 +119,61 @@ class PlanSessionsTest(unittest.TestCase):
             self.assertEqual(record["subject"],"oaiapp_a")
             self.assertNotIn("refresh_token",record)
             self.assertIsNone(state["active"])
+
+    def test_options_apply_only_to_selected_account_and_loaded_exact_model(self):
+        self.connect("oaiapp_a")
+        self.transport.models.return_value = [
+            {"id":"fixture", "label":"Fixture", "reasoningEfforts":["none","minimal","xhigh"], "supportsFast":True},
+            {"id":"fixture-nospeed", "label":"Slow", "reasoningEfforts":["low"]},
+        ]
+        event, sink = threading.Event(), Mock()
+        with self.assertRaisesRegex(SignInError,"model_catalog_stale"):
+            self.sessions.validate_options("fixture", "oaiapp_a", service_tier="fast")
+        self.sessions.models("oaiapp_a")
+        self.sessions.validate_options("fixture", "oaiapp_a", reasoning_effort="minimal", service_tier="fast")
+        with self.assertRaisesRegex(SignInError,"model_not_in_catalog"):
+            self.sessions.stream("fixture-by-prefix", [], sink, event, "oaiapp_a", reasoning_effort="none")
+        with self.assertRaisesRegex(SignInError,"unsupported_reasoning_effort"):
+            self.sessions.stream("fixture", [], sink, event, "oaiapp_a", reasoning_effort="low")
+        with self.assertRaisesRegex(SignInError,"unsupported_service_tier"):
+            self.sessions.stream("fixture-nospeed", [], sink, event, "oaiapp_a", service_tier="fast")
+        self.transport.stream.assert_not_called()
+        self.sessions.stream("fixture", [], sink, event, "oaiapp_a", reasoning_effort="minimal", service_tier="fast")
+        self.transport.stream.assert_called_once_with("protected-access-fixture","fixture",[],sink,event,
+                                                      reasoning_effort="minimal",service_tier="fast")
+        self.connect("oaiapp_b")
+        with self.assertRaisesRegex(SignInError,"account_changed"):
+            self.sessions.stream("fixture", [], sink, event, "oaiapp_a", service_tier="fast")
+        with self.assertRaisesRegex(SignInError,"model_catalog_stale"):
+            self.sessions.stream("fixture", [], sink, event, "oaiapp_b", service_tier="fast")
+        self.assertEqual(self.transport.stream.call_count,1)
+        self.sessions.stream("fixture", [], sink, event, "oaiapp_b")
+        self.assertEqual(self.transport.stream.call_args.kwargs,{})
+
+    def test_option_refresh_failure_expiry_and_token_change_fail_closed(self):
+        self.connect("oaiapp_a")
+        self.transport.models.return_value = [{"id":"fixture", "label":"Fixture", "supportsFast":True}]
+        event, sink = threading.Event(), Mock()
+        self.sessions.models("oaiapp_a")
+        with patch("app.siwc_session.time.monotonic", return_value=time.monotonic()+901):
+            with self.assertRaisesRegex(SignInError,"model_catalog_stale"):
+                self.sessions.stream("fixture", [], sink, event, "oaiapp_a", service_tier="fast")
+        self.sessions.models("oaiapp_a")
+        self.transport.models.side_effect=SignInError("permission_denied")
+        with self.assertRaisesRegex(SignInError,"permission_denied"):
+            self.sessions.models("oaiapp_a")
+        with self.assertRaisesRegex(SignInError,"model_catalog_stale"):
+            self.sessions.stream("fixture", [], sink, event, "oaiapp_a", service_tier="fast")
+        self.transport.models.side_effect=None
+        self.sessions.models("oaiapp_a")
+        self.sessions.validate_options("fixture", "oaiapp_a", service_tier="fast")
+        with self.store.transaction() as state:
+            state["accounts"]["oaiapp_a"]["expiry"] = 1
+        self.transport.refresh.return_value = {"access_token":"rotated","refresh_token":"rotated-refresh",
+                                                "token_type":"Bearer","expires_in":3600}
+        with self.assertRaisesRegex(SignInError,"model_catalog_stale"):
+            self.sessions.stream("fixture", [], sink, event, "oaiapp_a", service_tier="fast")
+        self.transport.stream.assert_not_called()
 
     def test_store_rolls_back_failed_edit(self):
         self.sessions.status()

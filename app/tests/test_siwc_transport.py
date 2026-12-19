@@ -63,17 +63,46 @@ class PlanTransportTest(unittest.TestCase):
         with self.assertRaisesRegex(SignInError,"response_incomplete"):
             self.transport.stream("fixture-token","fixture",history,output.append,threading.Event())
 
-    def test_astra_fixed_effort_in_responses_only(self):
+    def test_model_metadata_filters_exact_options_and_requires_authoritative_speed(self):
+        def row(slug, **extras):
+            return {"slug":slug, "visibility":"list", **extras}
+        self.responses.append({"models":[
+            row("gpt-6.3-astra"),
+            row("gpt-6.3-astra-2026-12-15"),
+            row("with_metadata", supported_reasoning_levels=[
+                {"effort":"none"}, {"effort":"minimal"}, {"effort":"low"}, {"effort":"low"},
+                {"effort":"light"}, {"effort":[]}, {"effort":"max"}, {}, "xhigh"],
+                service_tiers=[{"id":"priority"}, {"id":[]}, "fast"]),
+            row("only_legacy_speed", additional_speed_tiers=["fast"]),
+            row("explicit_speed_alias", service_tiers=[{"id":"fast"}]),
+            row("duplicate", service_tiers=[{"id":"fast"}]), row("duplicate"),
+        ]})
+        self.assertEqual(self.transport.models("fixture-token"),[
+            {"id":"gpt-6.3-astra", "label":"gpt-6.3-astra", "reasoningEfforts":["low","medium","high","xhigh","max"]},
+            {"id":"gpt-6.3-astra-2026-12-15", "label":"gpt-6.3-astra-2026-12-15"},
+            {"id":"with_metadata", "label":"with_metadata", "reasoningEfforts":["none","minimal","low","max"], "supportsFast":True},
+            {"id":"only_legacy_speed", "label":"only_legacy_speed"},
+            {"id":"explicit_speed_alias", "label":"explicit_speed_alias", "supportsFast":True},
+        ])
+        for explicit in ([], None, "high", [{"effort":"ultra"}]):
+            self.responses.append({"models":[row("gpt-6.3-astra", supported_reasoning_levels=explicit)]})
+            self.assertEqual(self.transport.models("fixture-token")[0]["reasoningEfforts"],[])
+
+    def test_options_wire_only_for_explicit_supported_values(self):
         self.responses.append(b'data: {"type":"response.completed"}\n\n')
-        self.transport.stream("fixture-token","gpt-6.3-astra",[],lambda _: None,threading.Event(),
-                              reasoning_effort="max")
+        self.transport.stream("fixture-token","model-from-catalog",[],lambda _: None,threading.Event(),
+                              reasoning_effort="minimal",service_tier="fast")
         body = json.loads(self.seen[0][3])
-        self.assertEqual(body["reasoning"],{"effort":"max"})
+        self.assertEqual(body["reasoning"],{"effort":"minimal"})
+        self.assertEqual(body["service_tier"],"priority")
         self.assertIs(body["store"],False)
         self.assertNotIn("tools",body)
         with self.assertRaisesRegex(SignInError,"unsupported_reasoning_effort"):
             self.transport.stream("fixture-token","gpt-6.3-sol",[],lambda _: None,threading.Event(),
-                                  reasoning_effort="max")
+                                  reasoning_effort="light")
+        with self.assertRaisesRegex(SignInError,"unsupported_service_tier"):
+            self.transport.stream("fixture-token","gpt-6.3-sol",[],lambda _: None,threading.Event(),
+                                  service_tier="ultrafast")
         self.assertEqual(len(self.seen),1)
 
     def test_stream_usage_limit_is_not_success(self):

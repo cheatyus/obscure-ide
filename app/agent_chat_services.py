@@ -52,12 +52,13 @@ class AgentChatServices:
     def agent_chat_remove_attachment(self, id):
         return self._chat(lambda hub,d:self._chat_attachments.remove(id))
 
-    def agent_chat_start(self,provider,model,history,skillIds=None,agentId=None,attachmentIds=None,expectedScope=None,reasoningEffort=None):
+    def agent_chat_start(self,provider,model,history,skillIds=None,agentId=None,attachmentIds=None,
+                         expectedScope=None,reasoningEffort=None,serviceTier=None):
         def start(hub,d):
             attachments=self._chat_attachments.select(attachmentIds if attachmentIds is not None else [])
             # A deliberate send in the trusted local composer is the consent;
             # the selected destination, model and attachments are visible there.
-            plan=hub.plan(provider,model,history,skillIds,agentId,attachments,expectedScope,reasoningEffort)
+            plan=hub.plan(provider,model,history,skillIds,agentId,attachments,expectedScope,reasoningEffort,serviceTier)
             started = hub.start(plan)
             for item in attachments:
                 self._chat_attachments.remove(item.id)

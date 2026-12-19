@@ -5,6 +5,7 @@ from unittest.mock import Mock
 
 from agent_chat import ChatHub
 from chat_subscription import SubscriptionAdapter, SubscriptionError
+from siwc_oidc import SignInError
 
 
 class ChatSubscriptionTest(unittest.TestCase):
@@ -35,12 +36,18 @@ class ChatSubscriptionTest(unittest.TestCase):
         s.stream.assert_called_once()
         self.assertEqual(s.stream.call_args.args[-1], "oaiapp_mock")
 
-    def test_effort_catalog_and_validation_only_for_exact_plan_astra(self):
+    def test_plan_metadata_and_explicit_selection_are_scoped_to_bound_plan(self):
         sessions = Mock()
         sessions.status.return_value = {"active":"oaiapp_mock",
                     "accounts":[{"id":"oaiapp_mock", "label":"ChatGPT", "connected":True}]}
-        astra = {"id":"gpt-6.3-astra","label":"Astra"}
+        astra = {"id":"gpt-6.3-astra","label":"Astra","reasoningEfforts":["none","xhigh"],"supportsFast":True}
         snapshot = {"id":"gpt-6.3-astra-2026-12-15","label":"Astra snapshot"}
+        def validate(model, account_id, *, reasoning_effort=None, service_tier=None):
+            if model != astra["id"] or reasoning_effort not in (None,*astra["reasoningEfforts"]):
+                raise SignInError("unsupported_reasoning_effort")
+            if service_tier is not None and service_tier!="fast":
+                raise SignInError("unsupported_service_tier")
+        sessions.validate_options.side_effect=validate
         sessions.models.return_value = [astra, snapshot]
         config = Mock(directory=Path("/nonexistent-synthetic-directory"))
         config.read.return_value = {"providers":[]}
@@ -48,15 +55,24 @@ class ChatSubscriptionTest(unittest.TestCase):
         paid.probe.return_value = {"available":True}
         paid.models.return_value = [astra]
         chat = ChatHub(config=config,adapters={"openai":paid},subscription=SubscriptionAdapter(sessions))
-        self.assertEqual(chat.models("chatgpt-plan"),[dict(astra,reasoningEfforts=["low","medium","high","xhigh","max"]),snapshot])
-        self.assertEqual(chat.models("openai"),[astra])
+        self.assertEqual(chat.models("chatgpt-plan"),[astra,snapshot])
+        self.assertEqual(chat.models("openai"),[{"id":astra["id"],"label":astra["label"]}])
         history = [{"role":"user","text":"Oi"}]
-        plan = chat.plan("chatgpt-plan",astra["id"],history,reasoning_effort="xhigh")
-        self.assertEqual(plan.reasoning_effort,"xhigh")
+        plan = chat.plan("chatgpt-plan",astra["id"],history,expected_scope="oaiapp_mock",
+                         reasoning_effort="xhigh",service_tier="fast")
+        self.assertEqual((plan.reasoning_effort,plan.service_tier),("xhigh","fast"))
+        sessions.validate_options.assert_called_once_with(astra["id"],"oaiapp_mock",
+                                                          reasoning_effort="xhigh",service_tier="fast")
+        with self.assertRaises(SubscriptionError):
+            chat.plan("chatgpt-plan",astra["id"],history,expected_scope="unrelated",service_tier="fast")
+        with self.assertRaises(ValueError):
+            chat.plan("chatgpt-plan",astra["id"],history,service_tier="fast")
+        with self.assertRaises(ValueError):
+            chat.plan("openai",astra["id"],history,service_tier="fast")
         for provider, model, effort in [("openai",astra["id"],"xhigh"),("chatgpt-plan",snapshot["id"],"high"),
                                        ("chatgpt-plan",astra["id"],"auto"),("chatgpt-plan",astra["id"],["high"])]:
             with self.subTest(model=model,effort=effort), self.assertRaisesRegex(ValueError,"esforço"):
-                chat.plan(provider,model,history,reasoning_effort=effort)
+                chat.plan(provider,model,history,expected_scope="oaiapp_mock",reasoning_effort=effort)
 
     def test_connect_can_be_cancelled_without_another_sign_in(self):
         s = Mock()

@@ -16,6 +16,31 @@ except ImportError:
 # variants, account models, snapshots, or providers.
 ASTRA_MODEL = "gpt-6.3-astra"
 ASTRA_EFFORTS = ("low", "medium", "high", "xhigh", "max")
+RESPONSES_EFFORTS = frozenset(("none", "minimal", "low", "medium", "high", "xhigh", "max"))
+
+
+def _visible_model(m):
+    if not isinstance(m, dict) or m.get("visibility") != "list":
+        return None
+    slug, name = m.get("slug"), m.get("display_name", "")
+    if (not isinstance(slug, str) or not 1 <= len(slug) <= 160 or not slug.isprintable()
+            or slug.strip() != slug or not isinstance(name, str)):
+        return None
+    model = {"id": slug, "label": name or slug}
+    if "supported_reasoning_levels" in m:
+        raw = m["supported_reasoning_levels"]
+        efforts = [entry.get("effort") for entry in raw if isinstance(entry, dict)] if isinstance(raw, list) else []
+        model["reasoningEfforts"] = list(dict.fromkeys(
+            effort for effort in efforts if isinstance(effort, str) and effort in RESPONSES_EFFORTS))
+    elif slug == ASTRA_MODEL:
+        # Legacy SIWC catalogs can omit effort metadata. Do not override an
+        # explicitly empty/invalid field, or assume an Astra variant matches.
+        model["reasoningEfforts"] = list(ASTRA_EFFORTS)
+    tiers = m.get("service_tiers")
+    if isinstance(tiers, list) and any(
+            isinstance(tier, dict) and tier.get("id") in ("priority", "fast") for tier in tiers):
+        model["supportsFast"] = True
+    return model
 
 
 class _RejectRedirect(HTTPRedirectHandler):
@@ -125,18 +150,32 @@ class PlanTransport:
         data = self._json(_MODELS, bearer=bearer).get("models")
         if not isinstance(data, list):
             raise SignInError("provider_reply_invalid")
-        return [{"id": m["slug"], "label": m.get("display_name") or m["slug"]} for m in data[:300]
-                if isinstance(m, dict) and m.get("visibility") == "list" and isinstance(m.get("slug"), str)
-                and m["slug"] and len(m["slug"]) <= 160 and isinstance(m.get("display_name", ""), str)]
+        models = {}
+        duplicates = set()
+        for entry in data[:300]:
+            row = _visible_model(entry)
+            if row is None:
+                continue
+            ident = row["id"]
+            if ident in models:
+                duplicates.add(ident)
+            else:
+                models[ident] = row
+        # Duplicated slugs are ambiguous for authorization, even if visible.
+        return [row for ident, row in models.items() if ident not in duplicates][:256]
 
-    def stream(self, bearer, model, history, emit, cancel, *, reasoning_effort=None):
+    def stream(self, bearer, model, history, emit, cancel, *, reasoning_effort=None, service_tier=None):
         if cancel.is_set():
             raise SignInError("cancelled")
         payload = {"model": model, "input": history, "store": False, "stream": True}
         if reasoning_effort is not None:
-            if model != ASTRA_MODEL or reasoning_effort not in ASTRA_EFFORTS:
+            if not isinstance(reasoning_effort, str) or reasoning_effort not in RESPONSES_EFFORTS:
                 raise SignInError("unsupported_reasoning_effort")
             payload["reasoning"] = {"effort": reasoning_effort}
+        if service_tier is not None:
+            if service_tier != "fast":
+                raise SignInError("unsupported_service_tier")
+            payload["service_tier"] = "priority"
         body = json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
         if len(body) > 128 * 1024:
             raise SignInError("bad_input")

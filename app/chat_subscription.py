@@ -11,6 +11,9 @@ from siwc_transport import PlanTransport
 
 ID = "chatgpt-plan"
 ERRORS = {
+    "unsupported_service_tier": "O modo rápido não está disponível para este modelo na conta selecionada.",
+    "model_catalog_stale": "Atualize a lista de modelos do ChatGPT em Configurações e tente novamente.",
+    "model_not_in_catalog": "O modelo selecionado não consta na lista atual da conta do ChatGPT.",
     "access_denied": "O login foi recusado no navegador.",
     "callback_timeout": "O tempo para entrar no ChatGPT acabou. Tente novamente.",
     "cancelled": "Login interrompido.",
@@ -127,9 +130,17 @@ class SubscriptionAdapter:
             raise SubscriptionError("cancelled")
         return self._run(lambda: self._sessions.models(account_id))
 
-    def stream(self, history, model, emit, cancel, account_id=None, *, reasoning_effort=None):
+    def validate_options(self, model, account_id=None, *, reasoning_effort=None, service_tier=None):
+        return self._run(lambda: self._sessions.validate_options(
+            model, account_id, reasoning_effort=reasoning_effort, service_tier=service_tier))
+
+    def stream(self, history, model, emit, cancel, account_id=None, *, reasoning_effort=None, service_tier=None):
         turns = [{"role": row["role"], "content": row["text"]} for row in history]
-        options = {} if reasoning_effort is None else {"reasoning_effort": reasoning_effort}
+        options = {}
+        if reasoning_effort is not None:
+            options["reasoning_effort"] = reasoning_effort
+        if service_tier is not None:
+            options["service_tier"] = service_tier
         return self._run(lambda: self._sessions.stream(model, turns, emit, cancel, account_id, **options))
 
 
@@ -143,5 +154,10 @@ class _BoundSubscription:
     def models(self, cancel):
         return self._adapter.models(cancel, self._account_id)
 
-    def stream(self, history, model, emit, cancel, *, reasoning_effort=None):
-        return self._adapter.stream(history, model, emit, cancel, self._account_id, reasoning_effort=reasoning_effort)
+    def validate_options(self, model, *, reasoning_effort=None, service_tier=None):
+        return self._adapter.validate_options(model, self._account_id,
+                                              reasoning_effort=reasoning_effort, service_tier=service_tier)
+
+    def stream(self, history, model, emit, cancel, *, reasoning_effort=None, service_tier=None):
+        return self._adapter.stream(history, model, emit, cancel, self._account_id,
+                                     reasoning_effort=reasoning_effort, service_tier=service_tier)
