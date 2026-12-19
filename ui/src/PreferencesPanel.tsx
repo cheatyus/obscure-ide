@@ -29,15 +29,15 @@ const layoutLabels = {
   default:"Padrão", focus:"Foco no editor", terminal:"Com painel",
 } as const;
 type LayoutChoice = keyof typeof layoutLabels;
-function LayoutSelect<T extends LayoutChoice>({label, choices, value, onChange, custom}:{
-  label:string; choices:readonly T[]; value:T|""; onChange:(value:T)=>void; custom?:boolean;
+function LayoutSelect<T extends LayoutChoice>({label, choices, value, onChange, custom, emptyLabel}:{
+  label:string; choices:readonly T[]; value:T|""; onChange:(value:T)=>void; custom?:boolean; emptyLabel?:string;
 }){
   const {t}=useI18n();
   return <select aria-label={label} value={value} onChange={e=>{
     const option=choices.find(key=>key===e.target.value);
     if(option)onChange(option);
   }}>
-    {custom&&<option value="" disabled>{t("Personalizado")}</option>}
+    {custom&&<option value="" disabled>{emptyLabel ?? t("Personalizado")}</option>}
     {choices.map(key=><option key={key} value={key}>{t(layoutLabels[key])}</option>)}
   </select>;
 }
@@ -58,7 +58,8 @@ function LayoutPreferences({prefs,attempt,onReset}:{
     <Line label={label} hint={hint}><Toggle label={label} checked={s[id]} onChange={checked=>attempt(()=>update({[id]:checked}))}/></Line>;
   const select=<T extends LayoutChoice,>(label:string, choices:readonly T[], value:T|"", apply:(choice:T)=>void, custom=false)=>
     <Line label={label}><LayoutSelect label={label} choices={choices} value={value} onChange={choice=>attempt(()=>apply(choice))} custom={custom}/></Line>;
-  const status=t("Mostrar barra de status");
+  const status=t("Mostrar barra de status"), alignmentLabel=t("Alinhamento do painel");
+  const verticalPanel=layout.panelPosition==="left" || layout.panelPosition==="right";
   return <>
     {select(t("Modelos de disposição"),layoutPresets,selected,choice=>update(layoutPreset(choice,layout)),true)}
     {visibility("primarySidebar",t("Barra lateral principal"),t("Explorador de arquivos e extensões."))}
@@ -66,7 +67,9 @@ function LayoutPreferences({prefs,attempt,onReset}:{
     {visibility("secondarySidebar",t("Barra lateral secundária"),t("Área adicional de ferramentas ao lado do editor."))}
     {visibility("panel",layout.panelPosition==="bottom"?t("Painel inferior"):t("Painel"),t("Problemas, saída, depuração e terminais na coluna do editor."))}
     {select(t("Posição do painel"),panelPositions,layout.panelPosition,panelPosition=>setLayout({panelPosition}))}
-    {select(t("Alinhamento do painel"),panelAlignments,layout.panelAlignment,alignment=>setLayout(choosePanelAlignment(layout,alignment)))}
+    <Line label={alignmentLabel}><LayoutSelect label={alignmentLabel} choices={panelAlignments}
+      value={verticalPanel?"":layout.panelAlignment} custom={verticalPanel} emptyLabel={t("Sem alinhamento horizontal")}
+      onChange={alignment=>attempt(()=>setLayout(choosePanelAlignment(layout,alignment)))}/></Line>
     {select(t("Posição da barra de atividades"),activityPositions,layout.activityPosition,activityPosition=>setLayout({activityPosition}))}
     <Line label={status}><Toggle label={status} checked={layout.statusBarVisible} onChange={value=>attempt(()=>setLayout({statusBarVisible:value}))}/></Line>
     {visibility("minimap",t("Minimapa"),t("Mostra uma visão compacta do documento em editores com espaço."))}

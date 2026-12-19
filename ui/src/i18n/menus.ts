@@ -122,6 +122,7 @@ export const menuLabels = {
   "Posição da barra principal": ["Primary Sidebar Position", "Position de la barre latérale principale", "Posizione barra laterale principale", "Положение основной боковой панели"],
   "Barra principal à esquerda": ["Primary Sidebar on the Left", "Barre latérale principale à gauche", "Barra laterale principale a sinistra", "Основная боковая панель слева"],
   "Barra principal à direita": ["Primary Sidebar on the Right", "Barre latérale principale à droite", "Barra laterale principale a destra", "Основная боковая панель справа"],
+  "Sem alinhamento horizontal": ["No horizontal alignment", "Pas d’alignement horizontal", "Nessun allineamento orizzontale", "Без горизонтального выравнивания"],
   "Alinhamento do painel": ["Panel Alignment", "Alignement du panneau", "Allineamento del pannello", "Выравнивание панели"],
   "Centralizado": ["Center", "Centré", "Al centro", "По центру"],
   "Justificado": ["Justify", "Justifié", "Giustificato", "По ширине"],

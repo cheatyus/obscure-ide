@@ -70,6 +70,7 @@ def test():
         # Per Code OSS, choosing a horizontal alignment from a vertical dock
         # returns to the bottom without creating a new panel host.
         prefs=open_layout(page)
+        prefs.get_by_role("combobox",name="Alinhamento do painel").select_option("center")
         prefs.get_by_role("combobox",name="Posição do painel").select_option("left")
         prefs.get_by_role("combobox",name="Alinhamento do painel").select_option("center")
         close_layout(prefs)
