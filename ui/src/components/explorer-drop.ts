@@ -2,9 +2,10 @@ import { useEffect, useRef, useState, type DragEvent, type PointerEvent as React
 import type { Entry, Folder } from "../bridge";
 
 type Destination = { entry: Entry; root: Folder };
-type Inspection = { destination: Destination; reason?: never } | {
-  destination: null; reason: "choose-folder" | "same-folder" | "inside-itself";
-};
+type Inspection =
+  | { destination: Destination; chatTarget?: never; reason?: never }
+  | { destination: null; chatTarget: true; reason?: never }
+  | { destination: null; chatTarget?: never; reason: "choose-folder" | "same-folder" | "inside-itself" | "choose-file" };
 type Feedback = { point: { x: number; y: number }; entry: Entry; inspection: Inspection };
 
 function createFeedbackStore() {
@@ -46,14 +47,16 @@ const isExternalType = (item: string) => item === "Files" || item === "text/uri-
 /** Explorer moves stay in the workbench: no OS drag session, file paths or
  * DataTransfer formats. This also handles WebView2 hosts that consume a
  * native HTML drag before the folder can receive its drop event. */
-export function useExplorerDrop({ enabled, canStart, expand, move }: {
+export function useExplorerDrop({ enabled, canStart, expand, move, chatDropEnabled = false, onDropToChat }: {
   enabled: boolean;
   canStart: (entry: Entry) => boolean;
   expand: (entry: Entry, root: Folder) => void;
   move: (entry: Entry, target: Entry, root: Folder) => Promise<void>;
+  chatDropEnabled?: boolean;
+  onDropToChat?: (entry: Entry) => Promise<void> | void;
 }) {
-  const callbacks = useRef({ canStart, expand, move });
-  callbacks.current = { canStart, expand, move };
+  const callbacks = useRef({ canStart, expand, move, chatDropEnabled, onDropToChat });
+  callbacks.current = { canStart, expand, move, chatDropEnabled, onDropToChat };
   const source = useRef<Gesture | null>(null);
   const targets = useRef(new WeakMap<Element, Destination>());
   const hover = useRef<string | null>(null);
@@ -61,10 +64,12 @@ export function useExplorerDrop({ enabled, canStart, expand, move }: {
   const busy = useRef(false);
   const skipPointerClick = useRef(false);
   const [targetId, setTargetId] = useState<string | null>(null);
+  const [chatTarget, setChatTarget] = useState(false);
   const [dragId, setDragId] = useState<string | null>(null);
   const [feedback] = useState(createFeedbackStore);
 
-  function mark(destination: Destination | null) {
+  function mark(destination: Destination | null, overChat = false) {
+    setChatTarget(prev => prev === overChat ? prev : overChat);
     const id = destination?.entry.id ?? null;
     if (hover.current === id) return;
     window.clearTimeout(timer.current);
@@ -90,6 +95,11 @@ export function useExplorerDrop({ enabled, canStart, expand, move }: {
 
   function inspect(event: PointerEvent, drag: Gesture): Inspection {
     const pointed = document.elementFromPoint(event.clientX, event.clientY);
+    if (callbacks.current.chatDropEnabled && pointed?.closest("[data-agent-chat-drop-zone]")) {
+      return drag.entry.kind === "file"
+        ? { destination: null, chatTarget: true }
+        : { destination: null, reason: "choose-file" };
+    }
     // The workspace root's separate reorder grip lives in its header row.
     // It may not start a file move, but the whole row is a folder destination.
     const element = pointed?.closest("[data-explorer-drop-id]") ??
@@ -128,14 +138,20 @@ export function useExplorerDrop({ enabled, canStart, expand, move }: {
       }
       event.preventDefault();
       const inspection = inspect(event, drag);
-      mark(inspection.destination);
+      mark(inspection.destination, Boolean(inspection.chatTarget));
       feedback.set({ point: {x: event.clientX, y: event.clientY}, entry: drag.entry, inspection });
     }
     function onUp(event: PointerEvent) {
       const drag = source.current;
       if (!drag || event.pointerId !== drag.pointerId) return;
-      const destination = drag.active && drag.button.isConnected ? inspect(event, drag).destination : null;
+      const inspection = drag.active && drag.button.isConnected ? inspect(event, drag) : null;
+      const destination = inspection?.destination ?? null;
       stop();
+      if (inspection?.chatTarget) {
+        event.preventDefault();
+        void callbacks.current.onDropToChat?.(drag.entry);
+        return;
+      }
       if (!destination) return;
       event.preventDefault();
       busy.current = true;
@@ -204,7 +220,7 @@ export function useExplorerDrop({ enabled, canStart, expand, move }: {
     }
   }
 
-  return { sourceProps, destinationProps, preventExternalFiles, feedback, targetId };
+  return { sourceProps, destinationProps, preventExternalFiles, feedback, targetId, chatTarget };
 }
 
 export type ExplorerDrop = ReturnType<typeof useExplorerDrop>;

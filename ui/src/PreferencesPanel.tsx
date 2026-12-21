@@ -1,8 +1,10 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { AnimatePresence, LayoutGroup, m, useReducedMotion } from "motion/react";
 import { Braces, Check, FileCode2, Keyboard, LayoutDashboard, MessageSquare, Palette, Settings2, SquareTerminal, Users, X } from "lucide-react";
 import { commands, comboOf, fixedShortcuts, isTerminalProfile, terminalProfiles, type CommandId, type Prefs } from "./prefs";
 import {isLocale, localeOptions, useI18n} from "./i18n";
 import { activityPositions, choosePanelAlignment, layoutPreset, layoutPresets, panelAlignments, panelPositions, primarySides, resetWorkbenchLayout } from "./workbench-layout";
+import { builtinThemeColors } from "./theme";
 import "./compact.css";
 
 const pages = {
@@ -79,6 +81,8 @@ function LayoutPreferences({prefs,attempt,onReset}:{
 }
 export function PreferencesPanel({prefs,section,onClose,onOpenSnippets,onOpenTasks,chatConnections,themes=[],onSelectTheme,tasks=[]}:Props){
   const {t}=useI18n();
+  const navId = useId();
+  const reduced = useReducedMotion();
   const [page,navigate]=useState<PreferenceSection>(()=>sectionOf(section)),[msg,setMsg]=useState(""),[newName,setNewName]=useState(""),[record,setRecord]=useState<CommandId|null>(null),[deleteName,setDelete]=useState("");
   const el=useRef<HTMLDialogElement>(null);
   const latestClose=useRef(onClose); latestClose.current=onClose;
@@ -99,12 +103,46 @@ export function PreferencesPanel({prefs,section,onClose,onOpenSnippets,onOpenTas
   return <dialog className="obs-preferences" ref={el} aria-labelledby="pref-title" onCancel={e=>{e.preventDefault();if(record){setRecord(null);return;}latestClose.current();}} onClick={e=>{
     if(e.target!==el.current)return;const r=el.current.getBoundingClientRect();if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)onClose();
   }}>
-    <header className="pref-header"><Settings2 size={16}/><strong id="pref-title">{t("Preferências")}</strong><span title={t("Perfil ativo")}><Users size={13}/>{prefs.activeProfile==="Padrão"?t("Padrão"):prefs.activeProfile}</span><button type="button" className="pref-close" aria-label={t("Fechar preferências")} title={t("Fechar (Esc)")} onClick={onClose}><X size={16}/></button></header>
-    <div className="pref-content"><nav aria-label={t("Seções de preferências")}>{(Object.keys(pages) as PreferenceSection[]).map(id=>{const {icon:Icon,name}=pages[id];return <button key={id} aria-current={page===id?"page":undefined} onClick={()=>go(id)}><Icon size={15}/>{t(name)}</button>})}</nav>
+    <header className="pref-header">
+      <i className="pref-header-badge" aria-hidden="true"><Settings2 size={15}/></i>
+      <strong id="pref-title">{t("Preferências")}</strong>
+      <span className="pref-profile-chip" title={t("Perfil ativo")}><Users size={13}/>{prefs.activeProfile==="Padrão"?t("Padrão"):prefs.activeProfile}</span>
+      <button type="button" className="pref-close" aria-label={t("Fechar preferências")} title={t("Fechar (Esc)")} onClick={onClose}><X size={16}/></button>
+    </header>
+    <div className="pref-content">
+      <LayoutGroup id={`obs-pref-nav-${navId}`}>
+        <nav aria-label={t("Seções de preferências")}>
+          {(Object.keys(pages) as PreferenceSection[]).map(id=>{
+            const {icon:Icon,name}=pages[id];
+            const active = page===id;
+            return <button key={id} aria-current={active?"page":undefined} onClick={()=>go(id)}>
+              {active && (
+                <m.span
+                  layoutId="obs-pref-nav-pill"
+                  className="obs-pref-nav-pill"
+                  aria-hidden="true"
+                  transition={reduced ? { duration: 0 } : { type: "spring", stiffness: 450, damping: 24, mass: 0.68 }}
+                />
+              )}
+              <Icon size={15} aria-hidden="true"/>
+              <span className="pref-nav-label">{t(name)}</span>
+            </button>;
+          })}
+        </nav>
+      </LayoutGroup>
     <main className="pref-body"><h2>{t(pages[page].name)}</h2>
     {!prefs.ready&&!readableError&&<p role="status">{t("Carregando preferências…")}</p>}
     {readableError&&<p role="alert" className="pref-alert">{readableError}</p>}
     <fieldset disabled={!prefs.ready}>
+      <AnimatePresence mode="popLayout" initial={false}>
+        <m.div
+          key={page}
+          className="pref-page-frame"
+          initial={reduced ? { opacity: 1 } : { opacity: 0, y: 5 }}
+          animate={{ opacity: 1, y: 0 }}
+          exit={reduced ? { opacity: 0 } : { opacity: 0 }}
+          transition={reduced ? { duration: 0 } : { duration: 0.14, ease: [0.22, 1, 0.36, 1] }}
+        >
       {page==="settings"&&<>
         <Line label={t("Idioma da interface")} hint={t("A interface muda na hora; arquivos e comandos não mudam.")}>
           <select id="pref-language" aria-label={t("Idioma da interface")} value={s.locale} onChange={e=>{
@@ -148,7 +186,7 @@ export function PreferencesPanel({prefs,section,onClose,onOpenSnippets,onOpenTas
       </>}
       {page==="themes"&&<>
         <p className="pref-lead">{t("Escolha um tema para este perfil. Temas importados aparecem nesta lista.")}</p>
-        <div className="pref-options pref-theme-options" role="group" aria-label={t("Temas disponíveis")}>{(themes.some(x=>x.id==="builtin")?themes:[{id:"builtin",label:"Dark+ (padrão)"},...themes]).map(item=><button className="pref-option pref-theme-option" key={item.id} title={item.id.startsWith("builtin")?t(item.label):item.label} aria-pressed={s.theme===item.id} onClick={()=>attempt(()=>{update({theme:item.id});onSelectTheme?.(item.id);})}><Palette size={15} aria-hidden="true"/><span>{item.id.startsWith("builtin")?t(item.label):item.label}</span>{s.theme===item.id&&<Check size={14} aria-hidden="true"/>}</button>)}</div>
+        <div className="pref-options pref-theme-options" role="group" aria-label={t("Temas disponíveis")}>{(themes.some(x=>x.id==="builtin")?themes:[{id:"builtin",label:"Dark+ (padrão)"},...themes]).map(item=>{const colors=builtinThemeColors(item.id);const wfBg=colors?.["editor.background"]||"#1b1f2a";const wfSide=colors?.["sideBar.background"]||colors?.["editor.background"]||"#141821";const wfAcc=colors?.["textLink.foreground"]||colors?.["focusBorder"]||colors?.["button.background"]||"#4daafc";const wfSyn=colors?.["syntax.keyword"]||colors?.["syntax.type"]||"#7dd3fc";const wfStr=colors?.["syntax.string"]||wfAcc;const wfFn=colors?.["syntax.function"]||colors?.["editor.foreground"]||"#cbd5e1";return <button className="pref-option pref-theme-option" key={item.id} title={item.id.startsWith("builtin")?t(item.label):item.label} aria-pressed={s.theme===item.id} onClick={()=>attempt(()=>{update({theme:item.id});onSelectTheme?.(item.id);})}><span className="pref-theme-wireframe" aria-hidden="true" style={{background:wfBg}}><span className="pref-wf-side" style={{background:wfSide}}><i style={{background:wfAcc}}/></span><span className="pref-wf-code"><span className="pref-wf-tab" style={{background:wfAcc}}/><span className="pref-wf-line w1" style={{background:wfSyn}}/><span className="pref-wf-line w2" style={{background:wfStr}}/><span className="pref-wf-line w3" style={{background:wfFn}}/></span></span><span className="pref-theme-meta"><Palette size={14} aria-hidden="true"/><span className="pref-theme-title">{item.id.startsWith("builtin")?t(item.label):item.label}</span><span className="pref-theme-swatches" aria-hidden="true">{[wfBg,wfAcc,wfSyn].map((c,idx)=><i key={idx} className="pref-theme-swatch" style={{background:c}}/>)}</span>{s.theme===item.id&&<Check size={14} aria-hidden="true"/>}</span></button>;})}</div>
       </>}
       {page==="snippets"&&<>
         <p className="pref-lead">{t("Insira um trecho reutilizável no arquivo em edição. Os snippets importados ficam na biblioteca de extensões.")}</p>
@@ -160,6 +198,8 @@ export function PreferencesPanel({prefs,section,onClose,onOpenSnippets,onOpenTas
         {!tasks.length&&<p className="pref-empty">{t("Nenhuma tarefa carregada nesta lista.")}</p>}
         {onOpenTasks&&<button className="pref-action" onClick={()=>exitAction(onOpenTasks)}>{t("Ver tarefas do projeto")}</button>}
       </>}
+        </m.div>
+      </AnimatePresence>
     </fieldset></main></div>
   </dialog>;
 }

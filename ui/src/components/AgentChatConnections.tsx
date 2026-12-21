@@ -4,6 +4,8 @@ import {normalizedAgentEndpoint,type AgentChatController,type AgentProviderInput
 import {useI18n} from "../i18n";
 import "./agent-chat.css";
 import {ChatPlanConnection} from "./ChatPlanConnection";
+import {ChatCodexConnection} from "./ChatCodexConnection";
+import {ChatAntigravityConnection} from "./ChatAntigravityConnection";
 import {AgentChatTools} from "./AgentChatTools";
 import {WorkbenchPicker} from "./WorkbenchPicker";
 
@@ -57,6 +59,8 @@ export function AgentChatConnections({chat}:{chat:AgentChatController}) {
           disabled={busy||providerStatus==="loading"} title={t("Atualizar provedores locais")} aria-label={t("Atualizar provedores locais")}
           onClick={()=>void refreshProviders()}><RefreshCw size={14} aria-hidden="true"/></button>
       </div>
+      <ChatAntigravityConnection blocked={busy} onChange={connected=>void refreshProviders(connected?"antigravity":undefined)}/>
+      <ChatCodexConnection blocked={busy} onChange={connected=>void refreshProviders(connected?"codex":undefined)}/>
       <ChatPlanConnection blocked={busy} onChange={connected=>void refreshProviders(connected?"chatgpt-plan":undefined)}/>
       {adding && <ProviderForm busy={busy} add={chat.addProvider} close={()=>setAdding(false)}/>}
       {!!chat.providers.length && <WorkbenchPicker label={providerLabel} value={chat.provider?.id??""}

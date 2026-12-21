@@ -1,3 +1,12 @@
+:root {
+  --t-ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --t-spring: cubic-bezier(0.34, 1.56, 0.64, 1);
+  --t-press: cubic-bezier(0.2, 0.85, 0.25, 1);
+  --t-dur-press: 120ms;
+  --t-dur-state: 190ms;
+  --t-dur-surface: 220ms;
+}
+
 /* The surface and its controls keep their measured boxes. Translate only small
    decorative glyphs; never animate blur, the editor, or terminal output. */
 @keyframes obscure-entry-fade {
@@ -7,6 +16,10 @@
 @keyframes obscure-detail-entry {
   from { opacity: .80; transform: translateY(2px); }
   to { opacity: 1; transform: translateY(0); }
+}
+@keyframes obscure-pop-in {
+  from { opacity: 0; transform: scale(0.96) translateY(3px); }
+  to { opacity: 1; transform: scale(1) translateY(0); }
 }
 @media (prefers-reduced-motion: no-preference) {
   .obscure-context-menu,

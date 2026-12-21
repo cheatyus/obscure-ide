@@ -1,0 +1,160 @@
+/* Shared UI primitives powered by Motion, React Bits & Magic UI principles */
+.obs-spotlight-surface {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  --spot-x: 50%;
+  --spot-y: 50%;
+  --cursor-angle: 45deg;
+  --edge-proximity: 0;
+}
+
+.obs-spotlight-border,
+.obs-spotlight-fill {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 220ms ease-out;
+}
+
+.obs-spotlight-border {
+  z-index: 1;
+  padding: 1px;
+  background:
+    conic-gradient(
+      from var(--cursor-angle) at 50% 50%,
+      transparent 0deg,
+      color-mix(in oklch, var(--accent) 82%, white) 48deg,
+      color-mix(in oklch, var(--theme-info) 68%, var(--accent)) 96deg,
+      transparent 168deg,
+      transparent 360deg
+    );
+  -webkit-mask:
+    linear-gradient(#000 0 0) content-box,
+    linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask:
+    linear-gradient(#000 0 0) content-box,
+    linear-gradient(#000 0 0);
+  mask-composite: exclude;
+}
+
+.obs-spotlight-fill {
+  z-index: 0;
+  background: radial-gradient(
+    220px circle at var(--spot-x) var(--spot-y),
+    color-mix(in oklch, var(--accent) 16%, transparent),
+    transparent 70%
+  );
+}
+
+.obs-spotlight-surface:hover .obs-spotlight-fill,
+.obs-spotlight-surface:focus-visible .obs-spotlight-fill,
+.obs-spotlight-surface.is-active .obs-spotlight-fill {
+  opacity: 1;
+}
+
+.obs-spotlight-surface:hover .obs-spotlight-border,
+.obs-spotlight-surface:focus-visible .obs-spotlight-border {
+  opacity: calc(0.32 + var(--edge-proximity) * 0.68);
+}
+
+.obs-spotlight-surface.is-active .obs-spotlight-border {
+  opacity: 0.72;
+}
+
+.obs-text-shimmer {
+  display: inline-block;
+  background-image: linear-gradient(
+    110deg,
+    currentColor 34%,
+    color-mix(in oklch, var(--accent) 72%, currentColor) 50%,
+    currentColor 66%
+  );
+  background-size: 230% 100%;
+  background-clip: text;
+  -webkit-background-clip: text;
+  color: transparent;
+  animation: obs-shimmer-sweep 2.6s linear infinite;
+}
+
+@keyframes obs-shimmer-sweep {
+  from { background-position: 115% 0; }
+  to { background-position: -115% 0; }
+}
+
+.obs-stateful-btn {
+  display: inline-grid;
+  place-items: center;
+}
+
+.obs-stateful-layer {
+  grid-area: 1 / 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  transition: opacity 150ms ease-out;
+}
+
+.obs-stateful-layer.is-hidden {
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+}
+
+.obs-icon-swap {
+  display: inline-grid;
+  place-items: center;
+}
+
+.obs-icon-swap-layer {
+  grid-area: 1 / 1;
+  display: inline-grid;
+  place-items: center;
+  transition: opacity 150ms cubic-bezier(0.22, 1, 0.36, 1), transform 190ms cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+
+.obs-icon-swap[data-swapped="true"] .obs-icon-idle,
+.obs-icon-swap:not([data-swapped="true"]) .obs-icon-active {
+  opacity: 0;
+  transform: scale(0.72);
+  pointer-events: none;
+}
+
+.obs-icon-swap[data-swapped="true"] .obs-icon-active,
+.obs-icon-swap:not([data-swapped="true"]) .obs-icon-idle {
+  opacity: 1;
+  transform: scale(1);
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+:root[data-contrast="high"] :is(.obs-spotlight-border, .obs-spotlight-fill) {
+  display: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .obs-text-shimmer {
+    animation: none;
+    background-image: none;
+    color: currentColor;
+  }
+  .obs-spotlight-border,
+  .obs-spotlight-fill,
+  .obs-stateful-layer,
+  .obs-icon-swap-layer {
+    transition-duration: 0.001ms;
+  }
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  .obs-spotlight-fill {
+    display: none;
+  }
+}

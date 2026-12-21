@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import { FileImage, Hash } from "lucide-react";
 import { bridge, result, type ImageRead } from "../bridge";
 import { HexViewer } from "./HexViewer";
+import { BlurFade } from "./motion-ui";
 
 function ImageViewer({
   id,
@@ -36,11 +37,12 @@ function ImageViewer({
   return (
     <section className="binary-view" aria-label={t("Visualizador de imagem")}>
       <header className="binary-head">
-        <FileImage size={15} /> <strong>{t("Imagem PNG")}</strong>
+        <span className="binary-head-icon" aria-hidden="true"><FileImage size={15} /></span>
+        <strong>{t("Imagem PNG")}</strong>
         <span className="read-only">{t("Somente leitura")}</span>
         <span className="flex-1" />
-        <button className="secondary sm" onClick={showHex}>
-          <Hash size={13} /> {t("Ver hex")}
+        <button type="button" className="secondary sm" onClick={showHex}>
+          <Hash size={13} aria-hidden="true" /> {t("Ver hex")}
         </button>
       </header>
       {error ? (
@@ -49,16 +51,20 @@ function ImageViewer({
         </p>
       ) : image ? (
         <div className="image-stage">
-          <img
-            alt={name}
-            src={"data:image/png;base64," + image.base64}
-            onError={() =>
-              setError(t("Não foi possível decodificar a imagem PNG."))
-            }
-          />
-          <p>
-            {image.width} × {image.height}px
-          </p>
+          <BlurFade duration={0.22} yOffset={6} className="image-frame-wrap">
+            <div className="image-frame">
+              <img
+                alt={name}
+                src={"data:image/png;base64," + image.base64}
+                onError={() =>
+                  setError(t("Não foi possível decodificar a imagem PNG."))
+                }
+              />
+            </div>
+            <p className="image-meta-pill tabular-nums">
+              {image.width} × {image.height} px
+            </p>
+          </BlurFade>
         </div>
       ) : (
         <p className="binary-message">{t("Carregando…")}</p>

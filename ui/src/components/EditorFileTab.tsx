@@ -1,5 +1,6 @@
 import { useI18n } from "../i18n";
 import { memo } from "react";
+import { m, useReducedMotion } from "motion/react";
 import type { EditorTabDrag } from "./useEditorTabPointerDrag";
 import { X } from "lucide-react";
 import { FileGlyph, fileStyle } from "./FileIcon";
@@ -20,8 +21,17 @@ type Props = {
 /** Keep tab repainting independent of cursor, terminal output and sibling tabs. */
 export const EditorFileTab = memo(function EditorFileTab({ id, name, selected, dirty, activate, close, drag, insert, carrying }: Props) {
   const { t: tr } = useI18n();
+  const reduced = useReducedMotion();
   const type = tr(fileStyle(name).type);
   return <div data-editor-tab={id} data-tab-insert={insert} data-tab-carrying={carrying || undefined} className={"tab" + (selected ? " selected" : "") + (dirty ? " tab-dirty" : "")}>
+    {selected && (
+      <m.span
+        layoutId="obs-active-tab-beam"
+        className="obs-tab-active-beam"
+        aria-hidden="true"
+        transition={reduced ? { duration: 0 } : { type: "spring", stiffness: 480, damping: 24, mass: 0.65 }}
+      />
+    )}
     <button type="button" role="tab" aria-selected={selected} draggable={false}
       data-group-tab-draggable={drag ? true : undefined} {...drag?.(id)}
       aria-keyshortcuts={drag ? "Alt+Shift+ArrowLeft Alt+Shift+ArrowRight" : undefined}

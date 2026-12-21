@@ -1,0 +1,134 @@
+[data-agent-chat] .agent-chat-subagent-group {
+  min-inline-size: 0;
+  margin-block: 6px;
+  padding: 5px 7px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--chat-surface,var(--panel));
+}
+[data-agent-chat] .agent-chat-subagent-group h3 {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  margin: 1px 3px 4px;
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 650;
+}
+[data-agent-chat] .agent-chat-subagent-group h3 > span { margin-inline-start: auto; font-variant-numeric: tabular-nums; }
+[data-agent-chat] .agent-chat-subagent-group ul { display: grid; gap: 2px; padding: 0; margin: 0; list-style: none; min-inline-size: 0; }
+[data-agent-chat] .agent-chat-subagent-group li { min-inline-size: 0; }
+[data-agent-chat] button.agent-chat-subagent-open {
+  display: grid;
+  grid-template-columns: minmax(0,1fr) auto 12px;
+  align-items: center;
+  gap: 5px;
+  inline-size: 100%;
+  min-block-size: 25px;
+  padding: 3px 4px;
+  border: 0;
+  border-radius: 5px;
+  text-align: start;
+}
+[data-agent-chat] .agent-chat-subagent-open > bdi,
+[data-agent-chat] .agent-chat-subagent-open .agent-chat-subagent-state > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-inline-size: 0;
+}
+[data-agent-chat] .agent-chat-subagent-state {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  min-inline-size: 0;
+  color: var(--muted);
+  font-size: 11px;
+}
+[data-agent-chat] .agent-chat-subagent-open .agent-chat-subagent-state { max-inline-size: min(95px,28cqi); }
+[data-agent-chat] .agent-chat-subagent-state[data-child-state="done"] > svg { color: var(--theme-success,var(--text)); }
+[data-agent-chat] .agent-chat-subagent-state[data-child-state="running"] > svg { color: var(--theme-focus,var(--text)); }
+[data-agent-chat] .agent-chat-subagent-dialog {
+  box-sizing: border-box;
+  inline-size: min(660px,calc(100vw - 24px));
+  max-inline-size: none;
+  max-block-size: min(700px,calc(100dvh - 24px));
+  margin: auto;
+  padding: 0;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--chat-panel,var(--panel));
+  color: var(--text);
+  box-shadow: 0 16px 60px #0007;
+}
+[data-agent-chat] .agent-chat-subagent-dialog[open] { display: flex; flex-direction: column; }
+[data-agent-chat] .agent-chat-subagent-dialog::backdrop { background: #0007; }
+[data-agent-chat] .agent-chat-subagent-dialog-head {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 7px 10px;
+  border-block-end: 1px solid var(--line);
+}
+[data-agent-chat] .agent-chat-subagent-dialog-head h3 {
+  flex: 1;
+  min-inline-size: 0;
+  margin: 0;
+  overflow-wrap: anywhere;
+  font-size: 14px;
+  font-weight: 650;
+}
+[data-agent-chat] .agent-chat-subagent-dialog-head button {
+  flex: 0 0 28px;
+  padding: 0;
+  min-block-size: 28px;
+  border: 0;
+  border-radius: 5px;
+}
+[data-agent-chat] .agent-chat-subagent-dialog-body {
+  min-block-size: 0;
+  padding: 10px 14px 14px;
+  overflow: auto;
+  overscroll-behavior: contain;
+  font-size: 13px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+[data-agent-chat] .agent-chat-subagent-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 3px 8px;
+  margin-block-end: 10px;
+  color: var(--muted);
+  font-size: 11px;
+}
+[data-agent-chat] .agent-chat-subagent-dialog-body section + section { margin-block-start: 10px; }
+[data-agent-chat] .agent-chat-subagent-dialog-body h4 {
+  margin: 0 0 3px;
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 650;
+}
+[data-agent-chat] .agent-chat-subagent-dialog-body section > p { margin: 0; white-space: pre-wrap; }
+[data-agent-chat] .agent-chat-subagent-table { max-inline-size: 100%; overflow: auto; }
+@media (prefers-reduced-motion: reduce) {
+  [data-agent-chat] .agent-chat-subagent-state .agent-chat-spin { animation: none; }
+}
+
+[data-agent-chat] .agent-chat-apply-evidence {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px 8px;
+  margin-block: 6px;
+  color: var(--muted);
+  font-size: 11px;
+}
+[data-agent-chat] .agent-chat-apply-evidence > button {
+  min-height: 25px;
+  padding: 2px 6px;
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  color: var(--text);
+}

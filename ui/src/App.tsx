@@ -1,4 +1,5 @@
 import { I18nProvider, translate } from "./i18n";
+import { deliverCompletionNotification, type NotificationOptions } from "./notifications";
 import {
   useCallback,
   useEffect,
@@ -7,12 +8,17 @@ import {
   useState,
   type MouseEvent as ReactMouseEvent,
 } from "react";
+import { AnimatePresence, LayoutGroup, m, useReducedMotion } from "motion/react";
 import {
+  AlertCircle,
   ArrowLeft,
   ArrowRight,
+  Bell,
   Boxes,
+  CheckCircle2,
   Settings,
   Settings2,
+  Info,
   Code2,
   Columns2,
   MoreHorizontal,
@@ -39,6 +45,7 @@ import {
   List,
   Map as MapIcon,
   MessageSquare,
+  Paperclip,
   Pencil,
   Scissors,
   Copy,
@@ -49,6 +56,7 @@ import {
   PanelRightOpen,
   Plus,
   Puzzle,
+  RotateCcw,
   Save,
   Search,
   Square,
@@ -179,15 +187,15 @@ function Glyph() {
   return (
     <svg
       viewBox="0 0 32 32"
-      width="24"
-      height="24"
+      width="22"
+      height="22"
       fill="none"
       aria-hidden="true"
     >
-      <path d="m16 2.7 11.6 6.6v13.4L16 29.3 4.4 22.7V9.3Z" fill="#8f76ee" />
-      <path d="m16 7.3 7.6 4.4v8.6L16 24.7l-7.6-4.4v-8.6Z" fill="#241c37" />
-      <path d="m16 11 4.4 2.5v5L16 21l-4.4-2.5v-5Z" fill="#c4b4ff" />
-      <path d="m16 11 4.4 2.5-4.4 2.6-4.4-2.6Z" fill="#e3dbff" />
+      <path d="m16 2.5 11.7 6.75v13.5L16 29.5 4.3 22.75V9.25Z" fill="var(--accent)" />
+      <path d="m16 7.1 7.6 4.4v9L16 24.9l-7.6-4.4v-9Z" fill="var(--brand-core)" fillOpacity="0.88" />
+      <path d="m16 10.6 4.6 2.65v5.5L16 21.4l-4.6-2.65v-5.5Z" fill="var(--accent)" fillOpacity="0.85" />
+      <path d="m16 10.6 4.6 2.65-4.6 2.75-4.6-2.75Z" fill="#ffffff" fillOpacity="0.34" />
     </svg>
   );
 }
@@ -223,6 +231,7 @@ function rid() {
 }
 const DISPLAY_VERSION = "0.6.8";
 export function App() {
+  const reducedMotion = useReducedMotion();
   const project = useWorkspaceState();
   const { workspace, setWorkspace, roots } = project;
   const prefs = usePreferences();
@@ -353,7 +362,7 @@ export function App() {
     [editorGroupMenu,setEditorGroupMenu]=useState<HTMLButtonElement|null>(null),
     [plugins, setPlugins] = useState<Plugin[]>([]),
     [ready, setReady] = useState(false),
-    [notification, notify] = useState(""),
+    [toastNotice, setToastNotice] = useState<(NotificationOptions & { text: string }) | null>(null),
     [cursors, setCursors] = useState<Record<string,[number,number]>>({}),
     [confirm, setConfirm] = useState<string | null>(null),
     [saving, setSaving] = useState(false);
@@ -417,12 +426,19 @@ export function App() {
       setLayoutBox(before => before.width === width && before.height === height && before.commandHeight===commandHeight
         ? before : { width, height, commandHeight });
     };
-    const observer = new ResizeObserver(measure);
+    let raf = 0;
+    const observer = new ResizeObserver(() => {
+      if (raf) cancelAnimationFrame(raf);
+      raf = requestAnimationFrame(() => { raf = 0; measure(); });
+    });
     observer.observe(body);
     if (rail) observer.observe(rail);
     if (commands) observer.observe(commands);
     measure();
-    return () => observer.disconnect();
+    return () => {
+      if (raf) cancelAnimationFrame(raf);
+      observer.disconnect();
+    };
   }, [layout.activityPosition]);
   const activePreview = layoutPreview ? { [layoutPreview.field]: layoutPreview.value } : {};
   const defaultChatWidth = Math.min(380, Math.max(252, layoutBox.width * .28));
@@ -518,7 +534,80 @@ export function App() {
   const cursor = (focused && cursors[focused.uid]) || [1,1];
   const viewMode = focused?.hexView ? "hex" : focused?.readonlyMode;
   const agentWorkspaceRoot=focused?.workspace ?? (roots.length===1?roots[0]:workspace);
-  const agentChat = useAgentChat(chatOpen, ready,agentWorkspaceRoot?.id);
+  const refreshAfterAgentMutation = async (changedPaths: string[]) => {
+    advanceTree((n) => n + 1);
+    const rootId = agentWorkspaceRoot?.id;
+    if (!rootId || !changedPaths.length) return;
+    const targets = new Set(changedPaths.map((p) => p.replace(/\\/g, "/").replace(/^\.\//, "")));
+    const names = new Set(Array.from(targets, (p) => p.split("/").pop() || p));
+    const candidates = docs.current.filter(
+      (doc) => Boolean(doc.id) && !doc.readonlyMode && !doc.hexView && doc.saved === doc.text
+        && doc.workspace?.id === rootId && (targets.has(doc.name) || names.has(doc.name)),
+    );
+    for (const doc of candidates) {
+      if (!doc.id) continue;
+      try {
+        const loaded = await result(bridge().read_file(doc.id));
+        if (docs.current.some((d) => d.uid === doc.uid && d.saved === d.text)) {
+          for (const key of cache.current.keys()) if (key.startsWith(doc.uid + "|")) cache.current.delete(key);
+          setTabs((old) => old.map((d) => d.uid === doc.uid && d.saved === d.text ? { ...d, ...loaded, saved: loaded.text } : d));
+        }
+      } catch {
+        // File might have been deleted or moved; tree refresh already reflects the disk state.
+      }
+    }
+    if (candidates.length) bumpEditor((n) => n + 1);
+  };
+  const notify = useCallback((text: string, opts?: NotificationOptions) => {
+    setToastNotice(text ? { text, ...opts } : null);
+  }, []);
+  const agentChat = useAgentChat(
+    chatOpen,
+    ready,
+    agentWorkspaceRoot?.id,
+    agentWorkspaceRoot?.name ?? undefined,
+    (paths) => void refreshAfterAgentMutation(paths),
+    () => fileRunRef.current?.getContextSnapshot?.() ?? { problems: analyzed.diagnostics ?? [], terminals: [] },
+    (event) => deliverCompletionNotification({
+      title: event.title || "Obscure",
+      body: event.body,
+      kind: event.kind,
+    }),
+  );
+  useEffect(() => {
+    const guardExternalDrop = (event: DragEvent) => {
+      const types = event.dataTransfer?.types;
+      if (!types || (!Array.from(types).includes("Files") && !Array.from(types).includes("text/uri-list"))) return;
+      const target = event.target instanceof Element ? event.target : null;
+      if (target?.closest("[data-agent-chat-drop-zone]")) return;
+      event.preventDefault();
+      if (event.dataTransfer) event.dataTransfer.dropEffect = "none";
+    };
+    window.addEventListener("dragover", guardExternalDrop);
+    window.addEventListener("drop", guardExternalDrop);
+    return () => {
+      window.removeEventListener("dragover", guardExternalDrop);
+      window.removeEventListener("drop", guardExternalDrop);
+    };
+  }, []);
+  useEffect(() => {
+    if (!ready || !roots.length) return;
+    const onFocus = () => advanceTree((n) => n + 1);
+    window.addEventListener("focus", onFocus);
+    return () => window.removeEventListener("focus", onFocus);
+  }, [ready, roots.length]);
+  useEffect(() => {
+    if (!ready || tabs.length > 0 || typeof window.pywebview?.api?.recent_workspaces !== "function") return;
+    let alive = true;
+    void result(bridge().recent_workspaces())
+      .then((rows) => {
+        if (alive) setRecents(rows);
+      })
+      .catch(() => {});
+    return () => {
+      alive = false;
+    };
+  }, [ready, tabs.length]);
   const analyzed = useLocalDiagnostics(focused, ready);
   const runCaps = useRunCapabilities(ready, groupIds.map(currentIn));
   const orderedTabs = [
@@ -1196,6 +1285,8 @@ export function App() {
     canStart: canMoveFromExplorer,
     expand: expandDropDestination,
     move: moveFromExplorer,
+    chatDropEnabled: chatOpen && agentChat.exposed && !agentChat.running && !agentChat.configuring,
+    onDropToChat: (entry) => agentChat.attachWorkspaceEntries([entry.id]),
   });
 
   async function showGallery(folder: Entry, root: Workspace | null) {
@@ -1574,6 +1665,10 @@ export function App() {
         {label:"Refatorar…",icon:Code2,group:"Formatação",title:scope,disabled:codeBusy,run:run(()=>refactorCode(target))},
       ] : []),
       ...(extras ? [
+        ...(agentChat.exposed ? [{label:"Anexar ao chat",icon:Paperclip,group:"Outros",
+          disabled:!docs.current.find(t=>t.uid===target.uid)?.id || agentChat.running || agentChat.configuring,
+          title:"Anexa o arquivo selecionado para envio na conversa atual.",
+          run:run(()=>{const tab=confirmCodeTarget(target);if(tab.id){setChatView("open");void agentChat.attachWorkspaceEntries([tab.id]);}})}] : []),
         {label:"Adicionar ao chat local",icon:MessageSquare,group:"Outros",disabled:!docs.current.find(t=>t.uid===target.uid)?.id,
           title:"Adiciona uma referência ao rascunho local, sem enviar nada.",
           run:run(()=>{const tab=confirmCodeTarget(target);if(tab.id)attachDraft({id:tab.id,name:tab.name,kind:"file"});})},
@@ -1624,6 +1719,12 @@ export function App() {
           action("Comparação","Marcar para comparar",()=>{setCompareFrom(entry);notify(t("Selecionado: {name}", {name:entry.name}))}),
           action("Comparação","Comparar",()=>compareEntry(entry),{disabled:!compareFrom||compareFrom.id===entry.id,title:"Comparar com o arquivo marcado"}),
         ]:[]),
+        ...(file && agentChat.exposed ? [
+          action("Outros","Anexar ao chat",()=>{setChatView("open");return agentChat.attachWorkspaceEntries([entry.id]);},{
+            disabled:agentChat.running||agentChat.configuring,
+            title:"Anexa este arquivo para envio na conversa atual.",
+          }),
+        ] : []),
         action("Outros","Rascunho de chat",()=>attachDraft(entry),{title:"Adicionar como referência local; nada é enviado"}),
         action("Outros","Linha do tempo",()=>showTimeline(entry)),
         ...(isRoot?[action("Outros","Configurar pasta…",()=>editScope(entry))]:
@@ -2201,10 +2302,10 @@ export function App() {
     }
   }, [dirty, ready]);
   useEffect(() => {
-    if (!notification) return;
-    const t = window.setTimeout(() => notify(""), 4800);
+    if (!toastNotice) return;
+    const t = window.setTimeout(() => setToastNotice(null), toastNotice.kind && toastNotice.kind !== "info" ? 6500 : 4800);
     return () => window.clearTimeout(t);
-  }, [notification]);
+  }, [toastNotice]);
   useEffect(() => {
     if (
       !ready ||
@@ -2720,7 +2821,17 @@ export function App() {
       </div> : groupIds.length>1 ? <div className="editor-group-empty" onPointerDown={event=>{
         if (event.button !== 0) return;
         event.currentTarget.closest<HTMLElement>(".editor-group")?.focus({preventScroll:true});
-      }}><span>{t("Grupo vazio")}</span></div> : <Welcome folder={run(openFolder)} file={run(openFiles)} newFile={newFile} commands={showPalette}/>}
+      }}><span>{t("Grupo vazio")}</span></div> : (
+        <Welcome
+          folder={run(openFolder)}
+          file={run(openFiles)}
+          newFile={newFile}
+          commands={showPalette}
+          recents={recents}
+          openRecent={(id) => void openRecent(id).catch(message)}
+          showRecent={run(listRecent)}
+        />
+      )}
       {drop?.target===seat && !drop.insert && <div className="editor-dock-cue" key={drop.zone}
         data-editor-dock-cue={drop.zone} aria-hidden="true">
         <span>{drop.zone==="center" ? <ArrowLeftRight size={14}/> : drop.zone==="top" || drop.zone==="bottom"
@@ -2755,31 +2866,41 @@ export function App() {
           <Glyph />
         </span>
         <nav className="menus" aria-label={t("Menu principal")}>
-          {Object.keys(menus).map((name) => (
-            <div className="menu-slot" key={name}>
-              <button
-                className={menu?.name === name ? "menu-on" : ""}
-                aria-haspopup="menu"
-                aria-expanded={menu?.name === name}
-                onClick={(e) => {
-                  setTreeMenu(null);
-                  setTreeDialog(undefined);
-                  setCodeMenu(null);
-                  setMenu(menu?.name === name ? null : { name, anchor: e.currentTarget });
-                }}
-                onKeyDown={(e) => {
-                  if (e.key !== "ArrowDown") return;
-                  e.preventDefault();
-                  setTreeMenu(null);
-                  setTreeDialog(undefined);
-                  setCodeMenu(null);
-                  setMenu({ name, anchor: e.currentTarget });
-                }}
-              >
-                {t(name)}
-              </button>
-            </div>
-          ))}
+          <LayoutGroup id="obs-topbar-menus">
+            {Object.keys(menus).map((name) => (
+              <div className="menu-slot" key={name}>
+                <button
+                  className={menu?.name === name ? "menu-on" : ""}
+                  aria-haspopup="menu"
+                  aria-expanded={menu?.name === name}
+                  onClick={(e) => {
+                    setTreeMenu(null);
+                    setTreeDialog(undefined);
+                    setCodeMenu(null);
+                    setMenu(menu?.name === name ? null : { name, anchor: e.currentTarget });
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key !== "ArrowDown") return;
+                    e.preventDefault();
+                    setTreeMenu(null);
+                    setTreeDialog(undefined);
+                    setCodeMenu(null);
+                    setMenu({ name, anchor: e.currentTarget });
+                  }}
+                >
+                  {menu?.name === name && (
+                    <m.span
+                      layoutId="obs-topbar-menu-pill"
+                      className="obs-topbar-menu-pill"
+                      aria-hidden="true"
+                      transition={reducedMotion ? { duration: 0 } : { type: "spring", stiffness: 460, damping: 24, mass: 0.68 }}
+                    />
+                  )}
+                  <span className="menu-slot-label">{t(name)}</span>
+                </button>
+              </div>
+            ))}
+          </LayoutGroup>
         </nav>
         <div className="history-nav" aria-label={t("Histórico de navegação")}>
           <button
@@ -2799,7 +2920,13 @@ export function App() {
             <ArrowRight size={15} />
           </button>
         </div>
-        <PaletteTrigger shortcut={prefs.bindings.palette} expanded={palette} open={showPalette} />
+        <PaletteTrigger
+          shortcut={prefs.bindings.palette}
+          expanded={palette}
+          open={showPalette}
+          workspaceName={workspace?.name || project.name || undefined}
+          busy={terminalBusy || !!playStatus || agentChat.running}
+        />
         <div
           className="window-drag-region"
           aria-hidden="true"
@@ -2820,8 +2947,9 @@ export function App() {
           aria-label={t(chatOpen ? "Ocultar Chat" : "Abrir Chat")} aria-expanded={chatOpen}
           aria-controls="obscure-chat-dock" title={t(chatOpen ? "Ocultar Chat" : "Abrir Chat")}
           onClick={() => chatOpen ? closeChat() : setChatView("open")}>
-          <MessageSquare size={15} aria-hidden="true" />
+          <MessageSquare size={14} aria-hidden="true" />
           <span>{t("Chat")}</span>
+          {agentChat.running && <i className="chat-dock-live-dot" aria-hidden="true" />}
         </button>
         <WindowControls
           maximized={maximized}
@@ -2845,37 +2973,56 @@ export function App() {
         data-panel-span={widePanel ? layout.panelAlignment : undefined}
         data-wide-position={widePanel ? fitted.panelPosition : undefined}>
         <nav className="rail" ref={activityRail} aria-label={t("Atividades")} hidden={layout.activityPosition === "hidden"}>
-          <button
-            aria-label={t("Explorador")}
-            title={t("Explorador")}
-            className={toolVisible("explorer") ? "active" : ""}
-            onClick={() => changePanel("explorer")}
-          >
-            <Files />
-          </button>
-          <button
-            aria-label={t("Buscar no arquivo")}
-            title={t("Buscar no arquivo (Ctrl+F)")}
-            disabled={!focused || !!viewMode}
-            onClick={search}
-          >
-            <Search />
-          </button>
-          <button
-            aria-label={t("Extensões")}
-            title={t("Extensões")}
-            className={toolVisible("extensions") ? "active" : ""}
-            onClick={() => changePanel("extensions")}
-          >
-            <Puzzle />
-          </button>
+          <LayoutGroup id="obs-activity-rail">
+            <button
+              aria-label={t("Explorador")}
+              title={t("Explorador")}
+              className={toolVisible("explorer") ? "active" : ""}
+              onClick={() => changePanel("explorer")}
+            >
+              {toolVisible("explorer") && (
+                <m.span
+                  layoutId="obs-rail-pill"
+                  className="obs-rail-pill"
+                  aria-hidden="true"
+                  transition={reducedMotion ? { duration: 0 } : { type: "spring", stiffness: 440, damping: 24, mass: 0.68 }}
+                />
+              )}
+              <Files size={18} strokeWidth={1.65} aria-hidden="true" />
+            </button>
+            <button
+              aria-label={t("Buscar no arquivo")}
+              title={t("Buscar no arquivo (Ctrl+F)")}
+              disabled={!focused || !!viewMode}
+              onClick={search}
+            >
+              <Search size={18} strokeWidth={1.65} aria-hidden="true" />
+            </button>
+            <button
+              aria-label={t("Extensões")}
+              title={t("Extensões")}
+              className={toolVisible("extensions") ? "active" : ""}
+              onClick={() => changePanel("extensions")}
+            >
+              {toolVisible("extensions") && (
+                <m.span
+                  layoutId="obs-rail-pill"
+                  className="obs-rail-pill"
+                  aria-hidden="true"
+                  transition={reducedMotion ? { duration: 0 } : { type: "spring", stiffness: 440, damping: 24, mass: 0.68 }}
+                />
+              )}
+              <Puzzle size={18} strokeWidth={1.65} aria-hidden="true" />
+            </button>
+          </LayoutGroup>
           <div className="rail-spacer" />
+          <span className="rail-sep" aria-hidden="true" />
           <button
             aria-label={t("Alternar barra lateral")}
             title={t("Alternar barra lateral")}
             onClick={() => showPrimary(!sidebar)}
           >
-            {sidebar ? <PanelLeftClose /> : <PanelLeftOpen />}
+            {sidebar ? <PanelLeftClose size={18} strokeWidth={1.65} aria-hidden="true" /> : <PanelLeftOpen size={18} strokeWidth={1.65} aria-hidden="true" />}
           </button>
           <button type="button" className="rail-settings" aria-label={t("Configurações")}
             title={t("Configurações ({shortcut})", {shortcut:prefs.bindings.settings})}
@@ -2936,6 +3083,13 @@ export function App() {
               fileRunRef={fileRunRef}
               onSessionBusy={setTerminalBusy}
               onPlayStatus={setPlayStatus}
+              onTaskFinished={(event) => deliverCompletionNotification({
+                title: "Obscure",
+                body: event.kind === "error"
+                  ? `Task failed: ${event.label} (code ${event.exitCode ?? 1})`
+                  : `Task finished: ${event.label}`,
+                kind: event.kind,
+              })}
               onTab={chooseBottom}
               open={terminalInEditor ? terminalEditorVisible : panelOpen}
               onToggle={terminalInEditor ? returnToEditor : () => setLowerOpen(false)}
@@ -2997,7 +3151,14 @@ export function App() {
           </header>
           <div className="chat-dock-body">
             {chatView !== "initial" && <AgentChatPane chat={agentChat} references={chatDraft} openSettings={()=>setPreferenceSection("chat")}
+              externalDropActive={explorerDrop.chatTarget}
               hasDirty={()=>docs.current.some(d=>d.workspace?.id===agentWorkspaceRoot?.id && d.saved!==d.text)}
+              openCompareFile={(change)=>setComparison({
+                aName:`${change.path} · ${t("Antes")}`,
+                bName:`${change.path} · ${t("Depois")}`,
+                a:change.before ?? "",
+                b:change.after ?? "",
+              })}
               openWorkspaceFile={entry=>void openWorkspaceChanged(entry).catch(message)}
               removeReference={id=>setChatDraft(rows=>rows.filter(row=>row.id!==id))}/>}
           </div>
@@ -3199,7 +3360,7 @@ export function App() {
                       </div>
                     ) : (
                       <div className="side-empty">
-                        <Folder size={22} />
+                        <span className="side-empty-badge" aria-hidden="true"><Folder size={20} /></span>
                         <strong>{t("Nenhuma pasta aberta")}</strong>
                         <p>{t("Use o explorador para adicionar pastas de trabalho.")} </p>
                         <button onClick={run(openFolder)}>{t("Abrir pasta")} <ChevronRight size={13} />
@@ -3305,21 +3466,29 @@ export function App() {
           {compactNavigation ? closeSidebarButton("primary") : <Puzzle size={13}/>}
         </div>
               <div className="extensions">
-                <p>{t("Temas e snippets locais.")}</p>
-                <button className="primary sm" onClick={run(importPlugin)}>
-                  <Download size={14} /> {t("Importar pacote")} </button>
+                <div className="extensions-banner">
+                  <p>{t("Temas e snippets locais.")}</p>
+                  <button className="primary sm" onClick={run(importPlugin)}>
+                    <Download size={14} aria-hidden="true" /> {t("Importar pacote")}</button>
+                </div>
                 {plugins.length === 0 ? (
-                  <p className="muted">{t("Nenhuma extensão instalada.")}</p>
+                  <div className="extensions-empty">
+                    <span className="extensions-empty-badge" aria-hidden="true"><Puzzle size={19} /></span>
+                    <p className="muted">{t("Nenhuma extensão instalada.")}</p>
+                  </div>
                 ) : (
                   plugins.map((p) => (
-                    <div className="plugin" key={p.id}>
-                      <strong>
-                        <Boxes size={14} />
-                        {p.name}
-                      </strong>
-                      <small>
-                        {p.snippets.length} {t("snippets ·")}{" "}
-                        {Object.keys(p.themes).length} {t("temas")} </small>
+                    <div className="plugin plugin-card" key={p.id}>
+                      <div className="plugin-card-head">
+                        <span className="plugin-card-icon" aria-hidden="true"><Boxes size={15} /></span>
+                        <div className="plugin-card-title">
+                          <strong><bdi>{p.name}</bdi></strong>
+                          <small className="tabular-nums">
+                            {p.snippets.length} {t("snippets ·")}{" "}
+                            {Object.keys(p.themes).length} {t("temas")}
+                          </small>
+                        </div>
+                      </div>
                       {Object.keys(p.themes).length > 0 && (
                         <select
                           aria-label={t("Selecionar tema de {name}", {name:p.name})}
@@ -3332,17 +3501,22 @@ export function App() {
                           ))}
                         </select>
                       )}
-                      <button
-                        onClick={run(async () => {
-                          if (await result(bridge().export_plugin(p.id)))
-                            notify(t("Extensão exportada."));
-                        })}
-                      >
-                        <Upload size={13} />{t("Exportar")} </button>
+                      <div className="plugin-card-actions">
+                        <button
+                          onClick={run(async () => {
+                            if (await result(bridge().export_plugin(p.id)))
+                              notify(t("Extensão exportada."));
+                          })}
+                        >
+                          <Upload size={13} aria-hidden="true" /> {t("Exportar")}
+                        </button>
+                      </div>
                     </div>
                   ))
                 )}
-                <button className="secondary sm" onClick={resetTheme}>{t("Restaurar tema padrão")} </button>
+                <button className="secondary sm extensions-reset" onClick={resetTheme}>
+                  <RotateCcw size={13} aria-hidden="true" /> {t("Restaurar tema padrão")}
+                </button>
               </div>
       </ToolSurface>
       <ToolSurface view="outline" tools={tools}>
@@ -3415,25 +3589,26 @@ export function App() {
         </button>
         <div className="flex-1" />
         {!!viewMode && (
-          <span>{t("Somente leitura ·")} {viewMode === "hex" ? t("Hexadecimal") : "PNG"}
+          <span className="status-chip">{t("Somente leitura ·")} {viewMode === "hex" ? t("Hexadecimal") : "PNG"}
           </span>
         )}
         {focused && !viewMode && (
-          <>
-            <span>{t("Ln {line}, Col {column}", {line:cursor[0],column:cursor[1]})}
-            </span>
-            <span>{focused.encoding?.toUpperCase()}</span>
-            <span>
-              {focused.newline
-                ?.replace("\r\n", "CRLF")
-                .replace("\n", "LF")
-                .replace("\r", "CR")}
-            </span>
-            <span>{t(focused.language || lang(focused.name))}</span>
-          </>
+          <div className="status-telemetry" role="group" aria-label={t("Informações do editor")}>
+            <span className="status-chip tabular-nums">{t("Ln {line}, Col {column}", {line:cursor[0],column:cursor[1]})}</span>
+            {focused.encoding && <span className="status-chip">{focused.encoding.toUpperCase()}</span>}
+            {focused.newline && (
+              <span className="status-chip">
+                {focused.newline
+                  .replace("\r\n", "CRLF")
+                  .replace("\n", "LF")
+                  .replace("\r", "CR")}
+              </span>
+            )}
+            <span className="status-chip status-lang">{t(focused.language || lang(focused.name))}</span>
+          </div>
         )}
-        <button aria-label={t("Comandos")} title={t("Comandos")} onClick={showPalette}>
-          <Command size={12} />
+        <button className="status-commands" aria-label={t("Comandos")} title={t("Comandos")} onClick={showPalette}>
+          <Command size={12} aria-hidden="true" />
         </button>
       </footer>
       {menu && (
@@ -3566,14 +3741,42 @@ export function App() {
           submit={(name) => void submitMutation(name)}
         />
       )}
-      {notification && (
-        <div role="status" className="toast">
-          {notification}
-          <button onClick={() => notify("")} aria-label={t("Fechar aviso")}>
-            <X size={14} />
-          </button>
-        </div>
-      )}
+      <AnimatePresence mode="popLayout" initial={false}>
+        {toastNotice && (
+          <m.div
+            key={toastNotice.text + "|" + (toastNotice.kind ?? "info")}
+            role="status"
+            className="toast"
+            data-toast-kind={toastNotice.kind ?? "info"}
+            initial={reducedMotion ? { opacity: 1 } : { opacity: 0, x: 18, y: -4, scale: 0.97 }}
+            animate={{ opacity: 1, x: 0, y: 0, scale: 1 }}
+            exit={reducedMotion ? { opacity: 0, pointerEvents: "none" } : { opacity: 0, x: 14, scale: 0.96, pointerEvents: "none" }}
+            transition={reducedMotion ? { duration: 0 } : { type: "spring", stiffness: 460, damping: 34 }}
+          >
+            <span className="toast-icon" aria-hidden="true">
+              {toastNotice.kind === "error"
+                ? <AlertCircle size={16} />
+                : toastNotice.kind === "attention"
+                  ? <Bell size={16} />
+                  : toastNotice.kind === "done"
+                    ? <CheckCircle2 size={16} />
+                    : <Info size={16} />}
+            </span>
+            <div className="toast-copy">
+              {toastNotice.title && <strong className="toast-title">{toastNotice.title}</strong>}
+              <span className="toast-body">{toastNotice.text}</span>
+            </div>
+            {toastNotice.actionLabel && toastNotice.onAction && (
+              <button type="button" className="toast-action" onClick={() => { toastNotice.onAction?.(); notify(""); }}>
+                {toastNotice.actionLabel}
+              </button>
+            )}
+            <button type="button" className="toast-close" onClick={() => notify("")} aria-label={t("Fechar aviso")}>
+              <X size={14} />
+            </button>
+          </m.div>
+        )}
+      </AnimatePresence>
       {palette && (
         <CommandPicker commands={paletteCommands} close={() => setPalette(false)}
           run={(command) => run(command.run)()} />

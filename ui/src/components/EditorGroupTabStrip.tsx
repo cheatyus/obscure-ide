@@ -1,4 +1,5 @@
-import { useLayoutEffect, useRef, type ReactNode } from "react";
+import { useId, useLayoutEffect, useRef, type ReactNode } from "react";
+import { LayoutGroup } from "motion/react";
 import { EditorFileTab } from "./EditorFileTab";
 import type { Tab } from "../bridge";
 import type { EditorTabDrag } from "./useEditorTabPointerDrag";
@@ -16,6 +17,7 @@ export function EditorGroupTabStrip({tabs, active, label, activate, close, trail
   insertion?:{uid:string;side:"before"|"after"};
 }) {
   const scroller=useRef<HTMLDivElement>(null);
+  const stripId=useId();
   const membership=tabs.map(tab=>tab.uid).join("|");
   useLayoutEffect(()=>{
     const list=scroller.current;
@@ -34,12 +36,14 @@ export function EditorGroupTabStrip({tabs, active, label, activate, close, trail
     return ()=>resize.disconnect();
   },[active,membership,trailing!==undefined]);
   return <div className="tab-strip">
-    <div className="tabs" ref={scroller} role="tablist" aria-label={label}>
-      {tabs.map(tab=><EditorFileTab key={tab.uid} id={tab.uid} name={tab.name} selected={tab.uid===active}
-        dirty={tab.text!==tab.saved} activate={activate} close={close} drag={drag} carrying={carrying===tab.uid}
-        insert={insertion?.uid===tab.uid ? insertion.side : undefined}/>)}
-      {trailing}
-    </div>
+    <LayoutGroup id={`obs-tab-strip-${stripId}`}>
+      <div className="tabs" ref={scroller} role="tablist" aria-label={label}>
+        {tabs.map(tab=><EditorFileTab key={tab.uid} id={tab.uid} name={tab.name} selected={tab.uid===active}
+          dirty={tab.text!==tab.saved} activate={activate} close={close} drag={drag} carrying={carrying===tab.uid}
+          insert={insertion?.uid===tab.uid ? insertion.side : undefined}/>)}
+        {trailing}
+      </div>
+    </LayoutGroup>
     {tools && <div className="editor-group-tools">{tools}</div>}
   </div>;
 }

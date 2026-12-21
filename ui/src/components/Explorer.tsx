@@ -103,7 +103,11 @@ export function Branch({
           <div key={x.id}>
             <button
               className={"tree-item " + (active === x.id ? "selected" : "")}
-              style={{ paddingLeft: 12 + depth * 14 }}
+              style={{
+                paddingLeft: 12 + depth * 14,
+                ["--tree-depth" as string]: depth,
+              }}
+              data-tree-dir={isDir || undefined}
               title={x.name + " · " + tr(fileStyle(x.name, x.kind).type)}
               aria-description={tr(fileStyle(x.name, x.kind).type)}
               disabled={x.kind === "link"}

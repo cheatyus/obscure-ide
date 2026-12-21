@@ -1,0 +1,1742 @@
+/* ============================================================================
+   Obscure Project — Full-Workbench Perceptual Surface, Optical Alignment,
+   Theme Neutrality & Elastic Spring Motion System
+   Preserves motion_fluency.py, context_menu.py, tabs_motion.py,
+   editor_group_dividers.py, bottom_panel.py, and theme_cohesion.py invariants.
+   ============================================================================ */
+
+:root {
+  --radius-xs: 4px;
+  --radius-sm: 6px;
+  --radius-md: 8px;
+  --radius-lg: 12px;
+  --radius-xl: 16px;
+  --radius-pill: 9999px;
+  --ease-elastic: cubic-bezier(0.34, 1.62, 0.64, 1);
+  --ease-spring: cubic-bezier(0.22, 1, 0.36, 1);
+  --obs-rail-col-w: calc(var(--obs-rail-width, 48px) * var(--obs-ui-scale, 1));
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* 1. Universal Optical Centering for SVG Icons, Badges, Inputs & Controls */
+button > svg,
+.brand-mark > svg,
+.side-empty-badge > svg,
+.extensions-empty-badge > svg,
+.wb-empty-badge > svg,
+.plugin-card-icon > svg,
+.binary-head-icon > svg,
+.pref-header-badge > svg,
+.dialog-icon > svg,
+.toast-icon > svg,
+.status-logo > svg,
+.context-menu-icon > svg {
+  display: block;
+  flex: none;
+  margin: 0;
+}
+
+:is(
+  .side-empty-badge,
+  .extensions-empty-badge,
+  .wb-empty-badge,
+  .plugin-card-icon,
+  .binary-head-icon,
+  .toast-icon
+) {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  line-height: 1;
+  flex: none;
+}
+
+.dialog-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 38px;
+  height: 38px;
+  border-radius: 10px;
+  background: var(--soft-accent);
+  color: var(--accent-ink);
+}
+
+/* Symmetrical Text Box & Select Alignment Across Entire Workbench */
+:is(.wb-field, .pref-body input:not([type="checkbox"]), .hex-toolbar input, .agent-chat-provider-form input:not([type="checkbox"])) {
+  height: 28px;
+  min-height: 28px;
+  padding: 0 9px;
+  line-height: 26px;
+  vertical-align: middle;
+  box-sizing: border-box;
+  border-radius: var(--radius-sm);
+}
+
+.workbench select,
+dialog select {
+  appearance: none;
+  -webkit-appearance: none;
+  height: 28px;
+  min-height: 28px;
+  padding: 0 28px 0 9px;
+  line-height: 26px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--line);
+  background-color: var(--field);
+  color: var(--field-text);
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%239ca3af' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 8px center;
+  background-size: 12px 12px;
+  cursor: pointer;
+  transition:
+    background-color 120ms ease-out,
+    border-color 140ms ease-out,
+    box-shadow 160ms ease-out,
+    transform 140ms var(--ease-elastic);
+}
+
+.workbench select:hover:not(:disabled),
+dialog select:hover:not(:disabled) {
+  border-color: var(--line-strong);
+}
+
+.workbench select:active:not(:disabled),
+dialog select:active:not(:disabled) {
+  transform: scale(0.985);
+}
+
+/* Elastic Checkboxes (compatible with theme_cohesion.py --theme-check assertion!) */
+@keyframes obs-checkbox-elastic {
+  0% { transform: rotate(45deg) scale(0.35); opacity: 0; }
+  58% { transform: rotate(45deg) scale(1.24); opacity: 1; }
+  82% { transform: rotate(45deg) scale(0.94); opacity: 1; }
+  100% { transform: rotate(45deg) scale(1); opacity: 1; }
+}
+
+:root input[type="checkbox"]:not(.pref-toggle input) {
+  appearance: none;
+  -webkit-appearance: none;
+  position: relative;
+  display: inline-grid;
+  place-items: center;
+  width: 15px;
+  height: 15px;
+  min-width: 15px;
+  min-height: 15px;
+  margin: 0;
+  border-radius: 4px;
+  border: 1px solid var(--line-strong);
+  background-color: var(--field);
+  cursor: pointer;
+  vertical-align: middle;
+  transition:
+    background-color 140ms ease-out,
+    border-color 140ms ease-out,
+    transform 160ms var(--ease-elastic);
+}
+
+:root input[type="checkbox"]:not(.pref-toggle input):hover:not(:disabled) {
+  border-color: var(--accent);
+}
+
+:root input[type="checkbox"]:not(.pref-toggle input):active:not(:disabled) {
+  transform: scale(0.86);
+}
+
+:root input[type="checkbox"]:not(.pref-toggle input):checked {
+  background-color: var(--theme-check);
+  border-color: var(--theme-check);
+}
+
+:root input[type="checkbox"]:not(.pref-toggle input):checked::after {
+  content: "";
+  width: 4px;
+  height: 8px;
+  margin-top: -1.5px;
+  border: solid var(--theme-check-ink, #ffffff);
+  border-width: 0 1.8px 1.8px 0;
+  transform: rotate(45deg);
+  animation: obs-checkbox-elastic 240ms var(--ease-elastic);
+}
+
+/* 2. Scroll Containment & Heading Balance */
+.pref-body,
+.tree,
+.explorer-content,
+.wb-log,
+.wb-items,
+.wb-table-scroll,
+.obscure-command-results,
+.hex-scroll,
+.md-preview.md-reader article {
+  overscroll-behavior: contain;
+}
+
+.pref-body h2,
+.dialog h2,
+.welcome h1 {
+  text-wrap: balance;
+}
+
+/* 3. Topbar — Balanced Chrome, Exact Left Axis Alignment, Segmented History & Command Pill */
+.topbar {
+  background-color: var(--top-surface);
+  border-bottom: 1px solid var(--line-hairline);
+  padding-inline: 0 8px;
+  gap: 0;
+}
+
+.brand-mark {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--obs-rail-col-w);
+  flex: 0 0 var(--obs-rail-col-w);
+  height: 100%;
+  border-radius: 0;
+  margin: 0;
+  padding: 0;
+}
+
+.brand-mark svg {
+  filter: none;
+  transition: transform 200ms var(--ease-elastic);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .brand-mark:hover svg {
+    transform: translateY(-0.5px) scale(1.07);
+  }
+}
+
+.menus {
+  position: relative;
+  gap: 2px;
+  padding-inline-start: 4px;
+}
+
+.menus::before {
+  content: "";
+  width: 1px;
+  height: 14px;
+  margin-inline-end: 6px;
+  background: var(--line-hairline);
+  flex: none;
+}
+
+.menu-slot > button {
+  position: relative;
+  isolation: isolate;
+  height: 26px;
+  padding: 0 8px;
+  border-radius: var(--radius-sm);
+  font-weight: 500;
+}
+
+.menu-slot-label {
+  position: relative;
+  z-index: 1;
+}
+
+.obs-topbar-menu-pill {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  border-radius: inherit;
+  background: var(--soft-accent);
+  border: 1px solid color-mix(in oklch, var(--accent) 32%, var(--line-hairline));
+  pointer-events: none;
+}
+
+.history-nav {
+  background: var(--surface-0);
+  border: 1px solid var(--line-hairline);
+  border-radius: var(--radius-sm);
+  padding: 1px;
+  gap: 1px;
+}
+
+.history-nav > button {
+  width: 24px;
+  height: 24px;
+  border-radius: 5px;
+}
+
+/* Command trigger pill — keep transition-property strictly background-color for tests */
+:root:not([data-contrast="high"]) .command-button.obscure-command-trigger {
+  height: 28px;
+  border-radius: var(--radius-md);
+  background: var(--surface-0);
+  border: 1px solid var(--line);
+  box-shadow: var(--catchlight-recess);
+  gap: 7px;
+  padding: 0 8px 0 10px;
+}
+
+:root:not([data-contrast="high"]) .command-button.obscure-command-trigger:is(:hover, [aria-expanded="true"]) {
+  border-color: color-mix(in oklch, var(--accent) 48%, var(--line));
+  box-shadow:
+    var(--catchlight-recess),
+    0 0 0 2px color-mix(in oklch, var(--accent) 14%, transparent);
+}
+
+.obscure-command-placeholder {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12px;
+  line-height: 1;
+}
+
+.obscure-command-ws {
+  font-weight: 560;
+  color: var(--top-text);
+}
+
+.obscure-command-live-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  flex: none;
+  background: var(--accent-bold);
+  box-shadow: 0 0 0 3px color-mix(in oklch, var(--accent) 24%, transparent);
+}
+
+.obscure-key-hint {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+}
+
+.obs-keycap {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 17px;
+  height: 18px;
+  padding: 0 4px;
+  border-radius: var(--radius-xs);
+  border: 1px solid var(--line);
+  border-bottom-width: 2px;
+  background: var(--surface-2);
+  color: var(--muted);
+  font-family: var(--font-sans);
+  font-size: 10px;
+  font-weight: 600;
+  line-height: 1;
+}
+
+.chat-dock-toggle {
+  position: relative;
+  height: 26px;
+  padding: 0 10px;
+  border-radius: 7px;
+  border: 1px solid var(--line-hairline);
+  box-shadow: none !important;
+  gap: 6px;
+  font-weight: 550;
+  transition: background-color 110ms ease-out, border-color 120ms ease-out, transform 150ms var(--ease-elastic);
+}
+
+.chat-dock-toggle:active:not(:disabled) {
+  transform: scale(0.95);
+}
+
+.chat-dock-toggle[aria-expanded="true"] {
+  background: var(--soft-accent);
+  border-color: color-mix(in oklch, var(--accent) 30%, var(--line-hairline));
+  color: var(--accent-ink);
+  box-shadow: none !important;
+}
+
+.chat-dock-live-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--theme-success);
+  box-shadow: 0 0 0 3px color-mix(in oklch, var(--theme-success) 24%, transparent);
+  flex: none;
+}
+
+/* 4. Activity Rail — Clean Centered Dock Tiles Aligned on Left Axis (ZERO overflow!) */
+.rail {
+  border-inline-end: 1px solid var(--line-hairline);
+  padding: 6px 0;
+  align-items: center;
+  gap: 4px;
+}
+
+.body[data-primary-side="right"] .rail {
+  border-inline-end: 0;
+  border-inline-start: 1px solid var(--line-hairline);
+}
+
+.rail > button {
+  position: relative;
+  isolation: isolate;
+  width: min(36px, calc(var(--obs-rail-col-w) - 10px));
+  height: min(36px, calc(var(--obs-rail-step, 42px) * var(--obs-ui-scale, 1) - 6px));
+  margin-inline: auto;
+  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 8px;
+}
+
+.rail > button > svg {
+  position: relative;
+  z-index: 1;
+}
+
+/* Disable any old static edge indicator permanently */
+.rail button.active::before {
+  content: none !important;
+}
+
+.rail button.active {
+  background: transparent;
+  color: var(--accent-ink);
+}
+
+.obs-rail-pill {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  border-radius: inherit;
+  background: color-mix(in oklch, var(--accent) 16%, var(--surface-1));
+  border: 0;
+  box-shadow: none;
+  pointer-events: none;
+}
+
+:root[data-contrast="high"] .obs-rail-pill {
+  background: var(--theme-active);
+  border-color: var(--accent);
+}
+
+.body[data-activity-position="top"] .rail,
+.body[data-activity-position="bottom"] .rail {
+  flex-direction: row;
+  padding: 4px 8px;
+  gap: 4px;
+  border-inline: 0;
+  border-bottom: 1px solid var(--line-hairline);
+}
+
+.body[data-activity-position="bottom"] .rail {
+  border-bottom: 0;
+  border-top: 1px solid var(--line-hairline);
+}
+
+.body[data-activity-position="top"] .rail > button,
+.body[data-activity-position="bottom"] .rail > button {
+  width: 32px;
+  height: 28px;
+  margin-inline: 0;
+}
+
+.rail .rail-sep {
+  width: 20px;
+}
+
+.body[data-activity-position="top"] .rail-sep,
+.body[data-activity-position="bottom"] .rail-sep {
+  width: 1px;
+  height: 18px;
+  margin: auto 4px;
+}
+
+/* 5. Explorer Sidebar, Tree Indent Guides & Extensions Cards (NO left line stripes!) */
+.side {
+  background-color: var(--sidebar);
+}
+
+.side-title {
+  min-height: 36px;
+  height: 36px;
+  padding-inline: 12px 6px;
+  font-size: 11px;
+  font-weight: 650;
+  letter-spacing: 0.08em;
+  border-bottom: 1px solid var(--line-hairline);
+}
+
+.explorer-section-header {
+  min-height: 28px;
+  height: 28px;
+  background: transparent;
+  border-top: 1px solid var(--line-hairline);
+  font-weight: 620;
+  letter-spacing: 0.05em;
+}
+
+.explorer-section-header:hover {
+  background: var(--hover);
+}
+
+.explorer-section-header > button:not(:first-child) {
+  opacity: 0.65;
+  border-radius: var(--radius-xs);
+  transition: opacity 120ms ease-out, background-color 100ms ease-out;
+}
+
+.explorer-section-header:is(:hover, :focus-within) > button:not(:first-child) {
+  opacity: 1;
+}
+
+.explorer-root-header {
+  margin: 4px 6px 2px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--line-hairline);
+  background: color-mix(in oklch, var(--surface-1) 52%, var(--sidebar));
+}
+
+.tree {
+  padding: 4px 6px 8px;
+}
+
+/* Preserve transition-property: background-color & zero box shift for motion_fluency.py */
+.tree .tree-item {
+  border-radius: var(--radius-sm);
+  background-repeat: no-repeat;
+}
+
+.tree .tree-item[style*="--tree-depth"] {
+  background-image: repeating-linear-gradient(
+    to right,
+    transparent 0,
+    transparent 13px,
+    color-mix(in oklch, var(--text) 8%, transparent) 13px,
+    color-mix(in oklch, var(--text) 8%, transparent) 14px
+  );
+  background-position: 17px 0;
+  background-size: calc(var(--tree-depth, 0) * 14px) 100%;
+}
+
+.tree .tree-item.selected {
+  background-color: var(--soft-accent);
+  color: var(--text);
+  font-weight: 560;
+  box-shadow: inset 0 0 0 1px color-mix(in oklch, var(--accent) 26%, transparent);
+}
+
+:root[data-contrast="high"] .tree .tree-item.selected {
+  outline: 1px solid var(--accent);
+}
+
+.open-editor {
+  margin: 1px 6px;
+  border-radius: var(--radius-sm);
+}
+
+.open-editor.selected {
+  background-color: var(--soft-accent);
+  box-shadow: inset 0 0 0 1px color-mix(in oklch, var(--accent) 24%, transparent);
+}
+
+.open-editor .editor-close-mini {
+  opacity: 0.45;
+  border-radius: var(--radius-xs);
+}
+
+.open-editor:is(:hover, :focus-within, .selected) .editor-close-mini {
+  opacity: 1;
+}
+
+.side-empty {
+  margin: 10px;
+  padding: 16px 14px;
+  border-radius: var(--radius-lg);
+  border: 1px solid var(--line-hairline);
+  background: color-mix(in oklch, var(--surface-1) 58%, var(--sidebar));
+  box-shadow: var(--catchlight-top);
+  gap: 8px;
+}
+
+.side-empty-badge,
+.extensions-empty-badge,
+.wb-empty-badge {
+  width: 38px;
+  height: 38px;
+  border-radius: 10px;
+  background: var(--soft-accent);
+  border: 1px solid color-mix(in oklch, var(--accent) 28%, var(--line-hairline));
+  color: var(--accent-ink);
+}
+
+.side-empty button {
+  min-height: 30px;
+  width: 100%;
+  justify-content: center;
+  border-radius: var(--radius-sm);
+  font-weight: 560;
+  margin-top: 4px;
+  transition: background-color 120ms ease-out, transform 160ms var(--ease-elastic);
+}
+
+.side-empty button:active:not(:disabled) {
+  transform: scale(0.96);
+}
+
+/* Extensions Cards */
+.extensions {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px;
+}
+
+.extensions-banner {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--line-hairline);
+  background: color-mix(in oklch, var(--surface-1) 55%, var(--sidebar));
+}
+
+.extensions-banner p {
+  margin: 0;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.extensions-banner button {
+  width: 100%;
+  justify-content: center;
+  height: 30px;
+  border-radius: var(--radius-sm);
+}
+
+.extensions-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 8px;
+  padding: 18px 12px;
+  border-radius: var(--radius-lg);
+  border: 1px dashed var(--line);
+}
+
+.extensions-empty p {
+  margin: 0;
+  font-size: 12px;
+}
+
+.plugin.plugin-card {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  padding: 11px;
+  border-radius: 10px;
+  border: 1px solid var(--line-hairline);
+  background: var(--surface-1);
+  box-shadow: var(--catchlight-top), var(--shadow-sm);
+}
+
+.plugin-card-head {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-width: 0;
+}
+
+.plugin-card-icon {
+  width: 30px;
+  height: 30px;
+  border-radius: 7px;
+  background: var(--soft-accent);
+  color: var(--accent-ink);
+}
+
+.plugin-card-title {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  gap: 2px;
+}
+
+.plugin-card-title strong {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.plugin-card-title small {
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.plugin.plugin-card select {
+  width: 100%;
+  font-size: 12px;
+}
+
+.plugin-card-actions {
+  display: flex;
+  justify-content: flex-end;
+}
+
+.plugin-card-actions button {
+  height: 26px;
+  padding: 0 10px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--line);
+  background: var(--surface-0);
+  color: var(--text);
+  font-size: 11.5px;
+  gap: 5px;
+}
+
+.extensions-reset {
+  height: 28px;
+  border-radius: var(--radius-sm);
+  justify-content: center;
+  gap: 6px;
+}
+
+/* 6. Editor Tab Strip, Active Motion Beam, Split Run Control & Breadcrumbs */
+/* STRICT INVARIANT: keep .tab fixed 148px width, .tab-x 26px/30px, .tab.selected::before content: none! */
+.tab-strip {
+  background: var(--surface-0);
+  border-bottom: 1px solid var(--line-hairline);
+}
+
+.tab {
+  position: relative;
+}
+
+.tab:not(.selected) {
+  box-shadow: inset -1px 0 0 var(--line-hairline);
+}
+
+.tab:not(.selected) .tab-label {
+  opacity: 0.78;
+}
+
+.tab:not(.selected) .tab-x {
+  opacity: 0.48;
+}
+
+.tab:is(:hover, .selected, :focus-within) .tab-label,
+.tab:is(:hover, .selected, :focus-within) .tab-x {
+  opacity: 1;
+}
+
+.tab.selected {
+  background: var(--editor);
+  border-color: var(--line-hairline);
+  border-bottom-color: var(--editor);
+  border-radius: 7px 7px 0 0;
+  box-shadow: none;
+}
+
+.tab > button[role="tab"] {
+  display: inline-flex;
+  align-items: center;
+  height: 100%;
+  padding: 0 4px 0 9px;
+  gap: 6px;
+}
+
+.tab > button[role="tab"] > .tab-label {
+  display: block;
+  line-height: 1.25;
+  padding-block: 1px;
+}
+
+.tab .file-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+}
+
+.tab > .tab-x {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.tab.selected::before {
+  content: none !important;
+}
+
+.tab.selected::after {
+  content: none !important;
+}
+
+.obs-tab-active-beam {
+  display: none;
+}
+
+@keyframes obs-dirty-pulse {
+  0%, 100% { transform: scale(1); opacity: 1; }
+  50% { transform: scale(1.2); opacity: 1; }
+}
+
+.tab.tab-dirty .tab-dirty-indicator {
+  opacity: 1;
+  box-shadow: 0 0 0 2px color-mix(in oklch, var(--accent) 24%, transparent);
+}
+
+.tab.tab-dirty .tab-label {
+  font-weight: 560;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .tab.tab-dirty .tab-dirty-indicator {
+    animation: obs-dirty-pulse 2.6s ease-in-out infinite;
+  }
+}
+
+.editor-command-bar {
+  background: var(--surface-2);
+  border-bottom: 1px solid var(--line-hairline);
+}
+
+.editor-run-control {
+  background: var(--surface-0);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  padding: 1px;
+  gap: 1px;
+}
+
+.editor-run-file,
+.editor-run-options {
+  border-radius: 5px;
+}
+
+.crumb {
+  min-height: 28px;
+  background: var(--editor);
+  border-bottom: 1px solid var(--line-hairline);
+  padding: 0 12px;
+}
+
+.breadcrumb-trail {
+  gap: 2px;
+}
+
+.crumb-segment > button {
+  height: 20px;
+  padding: 0 6px;
+  border-radius: var(--radius-xs);
+  color: var(--muted);
+  font-size: 11.5px;
+  gap: 4px;
+}
+
+.crumb-segment > button:hover {
+  background: var(--hover);
+  color: var(--text);
+}
+
+.crumb-sep {
+  opacity: 0.45;
+  flex: none;
+}
+
+.crumb-current strong {
+  font-weight: 580;
+  font-size: 12px;
+}
+
+/* Split sash — keep width/height 11px & transition-property: none (editor_group_dividers.py!) */
+.editor-grid-sash-grip {
+  border-radius: var(--radius-pill);
+  opacity: 0.45;
+}
+
+.editor-grid-sash:is(:hover, :focus-visible, [data-resizing]) .editor-grid-sash-grip {
+  opacity: 1;
+}
+
+/* Viewers: Image frame & Hex polish */
+.image-frame-wrap {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+}
+
+.image-frame {
+  padding: 10px;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  background: var(--surface-1);
+  box-shadow: var(--catchlight-top), var(--shadow-md);
+}
+
+.image-meta-pill {
+  margin: 0;
+  padding: 3px 10px;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--line-hairline);
+  background: var(--surface-2);
+  color: var(--muted);
+  font-size: 11.5px;
+  font-weight: 550;
+}
+
+.binary-head-icon {
+  width: 26px;
+  height: 26px;
+  border-radius: 7px;
+  background: var(--soft-accent);
+  color: var(--accent-ink);
+}
+
+.hex-pages button,
+.hex-toolbar button {
+  border-radius: var(--radius-sm);
+}
+
+/* 7. Bottom Panel — Unified 34px Header Axis, Clean Pill Tabs, Toolbar Inputs & Ports Table */
+.workbench-bottom[data-dock="bottom"] {
+  grid-template: "grip" 6px "head" 34px "content" minmax(0,1fr) / minmax(0,1fr);
+}
+.workbench-bottom[data-dock="top"] {
+  grid-template: "head" 34px "content" minmax(0,1fr) "grip" 6px / minmax(0,1fr);
+}
+.workbench-bottom[data-dock="left"] {
+  grid-template: "head grip" 34px "content grip" minmax(0,1fr) / minmax(0,1fr) 8px;
+}
+.workbench-bottom[data-dock="right"] {
+  grid-template: "grip head" 34px "grip content" minmax(0,1fr) / 8px minmax(0,1fr);
+}
+
+.workbench-bottom > .wb-head {
+  display: flex;
+  align-items: center;
+  height: 34px;
+  min-height: 34px;
+  gap: 6px;
+  padding: 0 8px;
+  background: var(--surface-2);
+  border-bottom: 1px solid var(--line-hairline);
+}
+
+.workbench-bottom > .wb-head .wb-icon-button {
+  display: inline-grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  min-width: 26px;
+  min-height: 26px;
+  padding: 0;
+  border-radius: var(--radius-sm);
+}
+
+.tool-strip {
+  min-width: 0;
+  height: 100%;
+  display: flex;
+  align-items: center;
+  flex: 1 1 auto;
+}
+
+.workbench-bottom .wb-tabs {
+  display: flex;
+  align-items: center;
+  height: 100%;
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+  gap: 2px;
+}
+
+.workbench-bottom .wb-tabs::-webkit-scrollbar {
+  display: none;
+}
+
+.workbench-bottom .tool-tab {
+  position: relative;
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 0;
+  height: 26px;
+  min-height: 26px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  font-size: 11px;
+  font-weight: 520;
+  line-height: 1;
+  gap: 5px;
+}
+
+@container (max-width: 780px) {
+  .workbench-bottom .tool-tab {
+    padding: 0 6px;
+    gap: 4px;
+    font-size: 11px;
+  }
+}
+
+@container (max-width: 520px) {
+  .workbench-bottom .tool-tab {
+    flex: 0 1 auto;
+    min-width: 36px;
+    justify-content: flex-start;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .workbench-bottom .tool-tab > .wb-count {
+    flex: none;
+  }
+}
+
+.workbench-bottom .tool-tab[aria-selected="true"] {
+  background: color-mix(in oklch, var(--surface-1) 84%, var(--soft-accent));
+  color: var(--text);
+  font-weight: 600;
+}
+
+.workbench-bottom .tool-tab[aria-selected="true"]::after {
+  content: none !important;
+}
+
+.obs-tool-tab-indicator {
+  display: none;
+}
+
+.wb-count {
+  border-radius: var(--radius-pill);
+  padding: 0 6px;
+  min-width: 17px;
+  height: 16px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 10px;
+  font-weight: 600;
+}
+
+.wb-session-status {
+  padding: 2px 9px;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--line-hairline);
+  background: var(--surface-0);
+  font-size: 11px;
+}
+
+.wb-session-status[data-running]::before {
+  box-shadow: 0 0 0 3px color-mix(in oklch, var(--theme-success) 24%, transparent);
+}
+
+.wb-toolbar .wb-picker,
+.wb-toolbar .wb-action,
+.wb-toolbar .wb-field {
+  border-radius: var(--radius-sm);
+}
+
+.wb-toolbar .wb-picker:active:not(:disabled),
+.wb-toolbar .wb-action:active:not(:disabled) {
+  transform: scale(0.96);
+}
+
+.wb-picker-chevron {
+  transition: transform 220ms var(--ease-elastic);
+}
+
+.wb-picker[aria-expanded="true"] .wb-picker-chevron {
+  transform: rotate(180deg);
+}
+
+@keyframes obs-picker-elastic {
+  0% { opacity: 0; transform: translateY(-4px) scale(0.94); }
+  62% { opacity: 1; transform: translateY(1px) scale(1.018); }
+  100% { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .wb-picker-popup {
+    transform-origin: top center;
+    animation: obs-picker-elastic 210ms var(--ease-elastic);
+  }
+  .wb-picker-option {
+    transition: background-color 110ms ease-out, transform 140ms var(--ease-elastic);
+  }
+  .wb-picker-option:active:not([aria-disabled="true"]) {
+    transform: scale(0.985);
+  }
+}
+
+.wb-ports thead th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: var(--surface-2);
+  font-size: 10.5px;
+  font-weight: 650;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.wb-ports tbody tr:hover {
+  background: var(--hover);
+}
+
+.wb-port-cell {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.wb-port-live-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--theme-success);
+  box-shadow: 0 0 0 3px color-mix(in oklch, var(--theme-success) 20%, transparent);
+  flex: none;
+}
+
+.wb-port-copy {
+  opacity: 0.35;
+  width: 22px;
+  height: 22px;
+}
+
+.wb-ports tbody tr:is(:hover, :focus-within) .wb-port-copy {
+  opacity: 1;
+}
+
+.wb-port-kind {
+  display: inline-block;
+  padding: 1px 7px;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--line-hairline);
+  background: var(--surface-0);
+  font-size: 11px;
+}
+
+.wb-terminal-shelf[data-current] .wb-split-heading {
+  color: var(--text);
+  font-weight: 620;
+}
+
+/* 8. Command Palette & Context Menus (motion_fluency.py & context_menu.py safe!) */
+dialog.obscure-command-dialog {
+  width: min(524px, calc(100vw - 24px));
+  border-radius: 14px;
+  padding: 6px;
+  border: 1px solid var(--line);
+}
+
+/* Fix symmetrical vertical alignment inside Command Palette input bar */
+.obscure-command-dialog .palette-input {
+  min-height: 42px;
+  padding: 6px 10px;
+  margin-bottom: 4px;
+  gap: 8px;
+  align-items: center;
+}
+
+.obscure-command-dialog .palette-input input {
+  height: 26px;
+  padding: 0;
+  line-height: 26px;
+  vertical-align: middle;
+}
+
+.obscure-command-dialog .palette-input button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border-radius: var(--radius-sm);
+}
+
+.palette-match-count {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 20px;
+  min-width: 24px;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--muted);
+  padding: 0 7px;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--line-hairline);
+  background: var(--surface-0);
+  line-height: 1;
+}
+
+.obscure-command-dialog .command-item {
+  position: relative;
+  isolation: isolate;
+  min-height: 34px;
+  padding: 5px 10px;
+  border-radius: var(--radius-md);
+  transition: transform 140ms var(--ease-elastic);
+}
+
+.obscure-command-dialog .command-item:active:not(:disabled) {
+  transform: scale(0.985);
+}
+
+.command-item-label,
+.obscure-command-dialog .command-item .obscure-key-hint {
+  position: relative;
+  z-index: 1;
+}
+
+.obs-command-highlight-bg {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  border-radius: inherit;
+  background: var(--menu-focus);
+  box-shadow: inset 0 0 0 1px color-mix(in oklch, var(--accent) 30%, transparent);
+  pointer-events: none;
+}
+
+/* Context Menu polish — ZERO curved left blue border contours + Elastic spring entrance ONLY on non-top menus */
+.obscure-context-menu {
+  border-radius: 10px;
+  box-shadow: var(--catchlight-top), var(--shadow-lg);
+}
+
+.obscure-context-menu [data-menu-row] {
+  border-radius: var(--radius-sm);
+  border: 0 !important;
+  box-shadow: none !important;
+  outline: none !important;
+}
+
+.obscure-context-menu .context-menu-row:is(:hover,:focus,:focus-visible,[aria-expanded="true"]):not(:disabled) {
+  background: var(--menu-focus);
+  color: var(--menu-focus-text, var(--menu-text, var(--text)));
+  border: 0 !important;
+  box-shadow: none !important;
+  outline: none !important;
+}
+
+@keyframes obs-menu-elastic {
+  0% { opacity: 0; transform: translateY(-4px) scale(0.94); }
+  62% { opacity: 1; transform: translateY(1px) scale(1.015); }
+  100% { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .obscure-context-menu:not([data-menu-kind="top"]) {
+    transform-origin: top left;
+    animation: obs-menu-elastic 220ms var(--ease-elastic);
+  }
+  .obscure-context-menu:not([data-menu-kind="top"]) .context-menu-icon.is-checked > svg {
+    animation: obs-checkbox-elastic 240ms var(--ease-elastic);
+  }
+}
+
+/* 9. Frosted Glass Surfaces for Modals/Pickers */
+:root:not([data-contrast="high"]) :is(
+  dialog.obs-preferences,
+  dialog.obscure-command-dialog,
+  .editor-action-sheet,
+  .backdrop > .dialog,
+  .backdrop > .palette,
+  .obscure-minimap-lens,
+  .obscure-floating-find,
+  .wb-picker-popup
+) {
+  background: color-mix(in srgb, var(--menu-surface, var(--editor)) 88%, transparent);
+  -webkit-backdrop-filter: blur(20px) saturate(155%);
+  backdrop-filter: blur(20px) saturate(155%);
+  box-shadow: var(--catchlight-top), var(--shadow-xl);
+}
+
+:root[data-theme="light"]:not([data-contrast="high"]) :is(
+  dialog.obs-preferences,
+  dialog.obscure-command-dialog,
+  .editor-action-sheet,
+  .backdrop > .dialog,
+  .backdrop > .palette,
+  .obscure-minimap-lens,
+  .obscure-floating-find,
+  .wb-picker-popup
+) {
+  background: color-mix(in srgb, var(--menu-surface, var(--editor)) 92%, transparent);
+}
+
+:root:not([data-contrast="high"]) :is(
+  dialog.obs-preferences::backdrop,
+  dialog.obscure-command-dialog::backdrop,
+  .editor-action-sheet::backdrop,
+  .backdrop
+) {
+  -webkit-backdrop-filter: blur(5px);
+  backdrop-filter: blur(5px);
+}
+
+/* 10. Statusbar — Telemetry Chips & Living Beacon */
+.statusbar {
+  background-color: var(--status-surface);
+  border-top: 1px solid var(--line-hairline);
+  padding-inline-start: 0;
+}
+
+.statusbar,
+.hex-pagination,
+.hex-grid,
+.obscure-minimap-lens-number,
+.wb-find-count,
+.timeline-list time {
+  font-variant-numeric: tabular-nums;
+}
+
+.status-logo {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--obs-rail-col-w);
+  flex: 0 0 var(--obs-rail-col-w);
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  background: color-mix(in oklch, var(--accent) 16%, var(--status-surface));
+  color: var(--accent-ink);
+}
+
+.status-ready {
+  height: 19px;
+  padding: 0 8px;
+  border-radius: var(--radius-pill);
+  border: 1px solid color-mix(in oklch, var(--theme-success) 26%, transparent);
+  background: color-mix(in oklch, var(--theme-success) 10%, transparent);
+  font-size: 11px;
+  font-weight: 560;
+}
+
+@keyframes obs-status-beacon {
+  0%, 100% { box-shadow: 0 0 0 0 color-mix(in oklch, var(--theme-success) 55%, transparent); }
+  65% { box-shadow: 0 0 0 4px color-mix(in oklch, var(--theme-success) 0%, transparent); }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  :root:not([data-contrast="high"]) .status-ready i {
+    animation: obs-status-beacon 2.8s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+  }
+}
+
+.status-telemetry {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.status-chip {
+  display: inline-flex;
+  align-items: center;
+  height: 19px;
+  padding: 0 7px;
+  border-radius: 5px;
+  font-size: 11px;
+}
+
+.status-lang {
+  font-weight: 560;
+  color: var(--status-text);
+}
+
+/* 11. Toast Card Polish */
+:root:not([data-contrast="high"]) .toast {
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  background: color-mix(in srgb, var(--menu-surface, var(--editor)) 90%, transparent);
+  -webkit-backdrop-filter: blur(16px) saturate(140%);
+  backdrop-filter: blur(16px) saturate(140%);
+  box-shadow: var(--catchlight-top), var(--shadow-lg);
+}
+
+/* 12. Preferences Dialog Layout, Optical Header Badge, Elastic Toggles & Mini-IDE Theme Grid */
+dialog.obs-preferences {
+  border-radius: 14px;
+}
+
+.obs-preferences .pref-header {
+  height: 46px;
+  padding: 0 12px 0 14px;
+  gap: 10px;
+  border-bottom: 1px solid var(--line-hairline);
+}
+
+/* Beat compact.css .pref-header > span selector! */
+.obs-preferences .pref-header > .pref-header-badge {
+  margin: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  background: var(--soft-accent);
+  color: var(--accent-ink);
+  flex: none;
+}
+
+.obs-preferences .pref-header > .pref-profile-chip {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 10px;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--line-hairline);
+  background: var(--surface-0);
+  color: var(--muted);
+  font-size: 11.5px;
+  font-weight: 550;
+}
+
+.obs-preferences .pref-content nav {
+  padding: 10px 8px;
+  gap: 3px;
+  background: color-mix(in oklch, var(--menu-surface) 74%, var(--surface-0));
+  border-inline-end: 1px solid var(--line-hairline);
+}
+
+.obs-preferences .pref-content nav button {
+  position: relative;
+  isolation: isolate;
+  height: 32px;
+  padding: 0 10px;
+  border-radius: var(--radius-md);
+  gap: 9px;
+  font-weight: 520;
+  transition: transform 150ms var(--ease-elastic);
+}
+
+.obs-preferences .pref-content nav button:active:not(:disabled) {
+  transform: scale(0.975);
+}
+
+.obs-preferences .pref-content nav button > svg,
+.pref-nav-label {
+  position: relative;
+  z-index: 1;
+}
+
+/* Clean rounded active nav capsule — NO outer border crescent artifact! */
+.obs-pref-nav-pill {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  border-radius: inherit;
+  background: var(--soft-accent);
+  border: 0;
+  pointer-events: none;
+}
+
+/* Elastic Spring Toggle Switch */
+.obs-preferences .pref-toggle span {
+  position: relative;
+  display: block;
+  transition: background-color 160ms ease-out, border-color 160ms ease-out, box-shadow 160ms ease-out;
+}
+
+.obs-preferences .pref-toggle i {
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  transform: translateX(0);
+  transition:
+    transform 240ms var(--ease-elastic),
+    width 130ms var(--ease-elastic);
+}
+
+.obs-preferences .pref-toggle:active i {
+  width: 15px;
+}
+
+.obs-preferences .pref-toggle input:checked + span i {
+  transform: translateX(14px);
+}
+
+.obs-preferences .pref-toggle:active input:checked + span i {
+  transform: translateX(11px);
+}
+
+.obs-preferences .pref-toggle input:checked + span {
+  box-shadow: 0 0 10px color-mix(in oklch, var(--theme-check) 38%, transparent);
+}
+
+.pref-page-frame {
+  display: flex;
+  flex-direction: column;
+}
+
+.pref-theme-options {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(196px, 1fr));
+  gap: 10px;
+}
+
+.pref-option.pref-theme-option {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 8px;
+  padding: 9px;
+  border-radius: 10px;
+  border: 1px solid var(--line-hairline);
+  background: var(--surface-1);
+  text-align: left;
+  box-shadow: var(--catchlight-top), var(--shadow-sm);
+  transition: background-color 120ms ease-out, border-color 140ms ease-out, transform 160ms var(--ease-elastic);
+}
+
+.pref-option.pref-theme-option:hover {
+  border-color: color-mix(in oklch, var(--accent) 44%, var(--line));
+}
+
+.pref-option.pref-theme-option:active:not(:disabled) {
+  transform: scale(0.97);
+}
+
+.pref-option.pref-theme-option[aria-pressed="true"] {
+  border-color: var(--accent-bold);
+  box-shadow: 0 0 0 1px color-mix(in oklch, var(--accent) 36%, transparent);
+}
+
+.pref-theme-wireframe {
+  display: grid;
+  grid-template-columns: 26% 1fr;
+  height: 48px;
+  border-radius: 6px;
+  border: 1px solid color-mix(in oklch, var(--text) 14%, transparent);
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.pref-wf-side {
+  padding: 6px;
+  border-inline-end: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.pref-wf-side i {
+  display: block;
+  width: 60%;
+  height: 3px;
+  border-radius: 99px;
+  opacity: 0.85;
+}
+
+.pref-wf-code {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 6px 8px;
+}
+
+.pref-wf-tab {
+  width: 34%;
+  height: 3px;
+  border-radius: 99px;
+  margin-bottom: 2px;
+}
+
+.pref-wf-line {
+  height: 3px;
+  border-radius: 99px;
+  opacity: 0.88;
+}
+
+.pref-wf-line.w1 { width: 68%; }
+.pref-wf-line.w2 { width: 86%; }
+.pref-wf-line.w3 { width: 52%; }
+
+.pref-theme-meta {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  min-width: 0;
+}
+
+.pref-theme-title {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12px;
+  font-weight: 560;
+}
+
+.pref-theme-swatches {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  margin-inline-start: auto;
+  padding: 2px 5px;
+  border-radius: 999px;
+  border: 1px solid var(--line-hairline);
+  background: var(--surface-0);
+  flex: none;
+}
+
+.pref-theme-swatch {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  border: 1px solid color-mix(in oklch, var(--text) 24%, transparent);
+}
+
+.pref-key {
+  border-radius: var(--radius-sm);
+  border-bottom-width: 2px;
+  transition: transform 150ms var(--ease-elastic), border-color 140ms ease-out;
+}
+
+.pref-key:active:not(:disabled) {
+  transform: scale(0.96);
+}
+
+.pref-key[aria-pressed="true"] {
+  border-color: var(--theme-focus);
+  box-shadow: 0 0 0 2px color-mix(in oklch, var(--theme-focus) 22%, transparent);
+}
+
+.chat-dock-header {
+  border-bottom: 1px solid var(--line-hairline);
+  background: var(--surface-2);
+}
+
+/* Primary & Secondary Button Elastic Press */
+:root:not([data-contrast="high"]) .primary {
+  box-shadow: inset 0 1px 0 color-mix(in oklch, #fff 24%, transparent);
+  transition: background-color 120ms ease-out, transform 160ms var(--ease-elastic), box-shadow 140ms ease-out;
+}
+
+/* Scroll containment across overlays & drawers (better-ui / userinterface-wiki) */
+:is(
+  dialog.obs-preferences .pref-body,
+  dialog.obscure-command-dialog .palette-list,
+  .explorer-tree,
+  .wb-body,
+  [data-agent-chat] .agent-chat-sessions-list,
+  [data-agent-chat] .agent-chat-transcript,
+  dialog.agent-chat-undo-dialog .agent-chat-undo-dialog-body,
+  dialog.agent-chat-undo-dialog .agent-chat-undo-files-list
+) {
+  overscroll-behavior: contain;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  :where(
+    .primary,
+    .pref-action,
+    .pref-option,
+    .wb-action,
+    .editor-action-buttons > button,
+    .welcome .launch,
+    [data-agent-chat] .agent-chat-sessions-toggle,
+    [data-agent-chat] .agent-chat-session-new,
+    [data-agent-chat] .agent-chat-timeline-head,
+    [data-agent-chat] .agent-chat-change-action,
+    [data-agent-chat] .agent-chat-workspace-actions > button,
+    dialog.agent-chat-undo-dialog .agent-chat-undo-dialog-foot > button
+  ):not(:disabled):active {
+    transform: scale(0.975);
+  }
+  :where(
+    .pref-action,
+    .pref-option,
+    .wb-action,
+    .editor-action-buttons > button
+  ):not(:disabled) {
+    transition: background-color 120ms ease-out, border-color 140ms ease-out, transform 150ms var(--t-press, cubic-bezier(0.2, 0.85, 0.25, 1));
+  }
+}
+
+/* 13. Accessibility Fallbacks: Reduced Motion, Reduced Transparency, Forced Colors */
+@media (prefers-reduced-motion: reduce) {
+  .tab.tab-dirty .tab-dirty-indicator,
+  .status-ready i,
+  .wb-picker-popup,
+  .obscure-context-menu:not([data-menu-kind="top"]),
+  :root input[type="checkbox"]:not(.pref-toggle input):checked::after {
+    animation: none !important;
+  }
+  .brand-mark svg,
+  .obs-preferences .pref-toggle span,
+  .obs-preferences .pref-toggle i,
+  .primary,
+  .workbench select,
+  dialog select,
+  :root input[type="checkbox"]:not(.pref-toggle input),
+  .wb-picker-chevron,
+  .chat-dock-toggle {
+    transition-duration: 0.001ms !important;
+  }
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  :is(
+    dialog.obs-preferences,
+    dialog.obscure-command-dialog,
+    .editor-action-sheet,
+    .backdrop > .dialog,
+    .backdrop > .palette,
+    .obscure-minimap-lens,
+    .obscure-floating-find,
+    .wb-picker-popup,
+    .toast
+  ) {
+    background: var(--menu-surface, var(--editor)) !important;
+    -webkit-backdrop-filter: none !important;
+    backdrop-filter: none !important;
+  }
+  :is(
+    dialog.obs-preferences::backdrop,
+    dialog.obscure-command-dialog::backdrop,
+    .editor-action-sheet::backdrop,
+    .backdrop
+  ) {
+    -webkit-backdrop-filter: none !important;
+    backdrop-filter: none !important;
+  }
+}
+
+@media (forced-colors: active) {
+  .tab.selected::after,
+  .obs-tab-active-beam,
+  .obs-rail-pill,
+  .obs-topbar-menu-pill,
+  .obs-pref-nav-pill,
+  .obs-command-highlight-bg,
+  .status-ready i {
+    box-shadow: none;
+    forced-color-adjust: auto;
+  }
+  dialog.obs-preferences,
+  dialog.obscure-command-dialog,
+  .toast,
+  .plugin.plugin-card {
+    background: Canvas !important;
+    color: CanvasText !important;
+    border: 1px solid CanvasText !important;
+    backdrop-filter: none !important;
+  }
+}

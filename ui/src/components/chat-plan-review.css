@@ -1,0 +1,158 @@
+.agent-chat-plan-review {
+  display: grid;
+  min-inline-size: 0;
+  margin-block-start: 8px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  color: var(--text);
+  background: var(--chat-panel, var(--panel));
+}
+.agent-chat-plan-review-heading {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-inline-size: 0;
+  padding: 7px 9px;
+  border-block-end: 1px solid var(--line);
+}
+.agent-chat-plan-review-heading > svg { flex: none; color: var(--theme-info,var(--muted)); }
+.agent-chat-plan-review-heading > h3 { margin: 0; font-size: 12px; font-weight: 650; }
+.agent-chat-plan-review > .agent-chat-plan-review-markdown {
+  min-inline-size: 0;
+  padding: 9px;
+  font-size: 12px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.agent-chat-plan-review-table { max-inline-size: 100%; overflow: auto; }
+.agent-chat-plan-review-link { color: var(--muted); }
+.agent-chat-plan-review-note {
+  margin: 0;
+  padding: 0 9px 7px;
+  color: var(--muted);
+  font-size: 11px;
+  overflow-wrap: anywhere;
+}
+.agent-chat-plan-review-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 4px;
+  padding: 6px 8px;
+  border-block-start: 1px solid var(--line);
+}
+[data-agent-chat] .agent-chat-plan-review-actions button {
+  min-block-size: 27px;
+  max-inline-size: 100%;
+  padding: 3px 7px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  color: var(--text);
+  background: var(--field, var(--panel));
+  font-size: 11px;
+  font-weight: 550;
+  overflow-wrap: anywhere;
+}
+[data-agent-chat] .agent-chat-plan-review-actions button:not(:disabled):hover { background: var(--hover); }
+[data-agent-chat] .agent-chat-plan-review-actions button.agent-chat-plan-review-approve {
+  border-color: transparent;
+  color: var(--theme-button-text,var(--text));
+  background: var(--theme-button,var(--field));
+}
+[data-agent-chat] .agent-chat-plan-review-actions button.agent-chat-plan-review-approve:not(:disabled):hover {
+  color: var(--theme-button-hover-text,var(--theme-button-text,var(--text)));
+  background: var(--theme-button-hover,var(--theme-button,var(--hover)));
+}
+@media (forced-colors: active) {
+  [data-agent-chat] .agent-chat-plan-review-actions button { border-color: ButtonText; }
+}
+
+
+.agent-chat-goal .agent-chat-plan-review-heading > span { margin-inline-start: auto; color: var(--muted); font-size: 11px; }
+.agent-chat-goal p { margin: 0 0 6px; }
+.agent-chat-goal ol { margin: 8px 0 0; padding-inline-start: 20px; }
+.agent-chat-goal li + li { margin-block-start: 4px; }
+.agent-chat-goal li small { display: block; color: var(--muted); }
+
+/* Proposal text is read in a native, keyboard-modal viewer, never in the transcript. */
+[data-agent-chat] .agent-chat-plan-open-card {
+  align-self: flex-start;
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  min-inline-size: 0;
+  max-inline-size: 100%;
+  margin-block: 4px;
+  padding: 3px 7px 3px 3px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  color: var(--text);
+  background: var(--chat-surface,var(--panel));
+}
+[data-agent-chat] button.agent-chat-plan-open-button {
+  min-block-size: 27px;
+  padding: 2px 6px;
+  gap: 5px;
+  border: 0;
+  border-radius: 5px;
+  font-weight: 620;
+  text-align: start;
+}
+[data-agent-chat] .agent-chat-plan-open-button > svg:first-child,
+[data-agent-chat] .agent-chat-plan-dialog-head > svg { color: var(--theme-info,var(--muted)); }
+[data-agent-chat] .agent-chat-plan-open-state,
+[data-agent-chat] .agent-chat-plan-dialog-state {
+  color: var(--muted);
+  font-size: 11px;
+  overflow-wrap: anywhere;
+}
+[data-agent-chat] .agent-chat-plan-dialog {
+  box-sizing: border-box;
+  inline-size: min(690px,calc(100vw - 24px));
+  max-block-size: min(710px,calc(100dvh - 24px));
+  max-inline-size: none;
+  margin: auto;
+  padding: 0;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--chat-panel,var(--panel));
+  color: var(--text);
+  box-shadow: 0 16px 60px #0007;
+}
+[data-agent-chat] .agent-chat-plan-dialog[open] { display: flex; flex-direction: column; }
+[data-agent-chat] .agent-chat-plan-dialog::backdrop { background: #0007; }
+[data-agent-chat] .agent-chat-plan-dialog-head {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 7px 10px;
+  border-block-end: 1px solid var(--line);
+}
+[data-agent-chat] .agent-chat-plan-dialog-head h3 { flex: 1; min-inline-size: 0; margin: 0; font-size: 14px; font-weight: 650; }
+[data-agent-chat] .agent-chat-plan-dialog-head > button {
+  flex: 0 0 28px;
+  inline-size: 28px;
+  block-size: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: 5px;
+}
+[data-agent-chat] .agent-chat-plan-dialog-markdown {
+  flex: 1 1 auto;
+  min-block-size: 0;
+  min-inline-size: 0;
+  padding: 12px 15px;
+  overflow: auto;
+  overscroll-behavior: contain;
+  overflow-wrap: anywhere;
+  font-size: 13px;
+  line-height: 1.5;
+}
+[data-agent-chat] .agent-chat-plan-dialog-foot > p {
+  padding: 7px 9px 0;
+  border-block-start: 1px solid var(--line);
+}
+[data-agent-chat] .agent-chat-plan-dialog-foot .agent-chat-plan-review-actions { border: 0; }

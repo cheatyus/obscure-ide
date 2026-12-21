@@ -1,6 +1,7 @@
 import {useEffect,useState} from "react";
 import {bridge,result,type ChatPlanStatus} from "../bridge";
 import {useI18n} from "../i18n";
+import {ChatUsagePanel} from "./ChatQuotaMeters";
 
 export function ChatPlanConnection({blocked,onChange}:{blocked:boolean;onChange:(connected:boolean)=>void}) {
   const {t}=useI18n();
@@ -35,14 +36,15 @@ export function ChatPlanConnection({blocked,onChange}:{blocked:boolean;onChange:
     const call=bridge().agent_chat_plan_cancel;
     if (call) try { await result(call()); } catch(reason) { setError(String(reason)); }
   }
+  const hasConnected=Boolean(status?.accounts.some(row=>row.connected));
   return <div className="agent-chat-plan" aria-label={t("ChatGPT · plano")}>
     <p className="agent-chat-muted">{t("Use a franquia elegível do ChatGPT. Isso não conecta as ferramentas do Codex.")}</p>
-    <div className="agent-chat-buttons">
-      {status?.supported && <button type="button" disabled={blocked||!!busy} onClick={()=>void change("connect")}>
+    {((status?.supported && !hasConnected) || busy==="connect") && <div className="agent-chat-buttons">
+      {status?.supported && !hasConnected && <button type="button" disabled={blocked||!!busy} onClick={()=>void change("connect")}>
         {t("Entrar com ChatGPT")}
       </button>}
       {busy==="connect" && <button type="button" onClick={()=>void cancel()}>{t("Cancelar login")}</button>}
-    </div>
+    </div>}
     {!!status?.accounts.length && <ul className="agent-chat-connection-list">
       {status.accounts.map(row=><li key={row.id}>
         <div><bdi>{row.label}</bdi><small> · {t(row.connected ? "Plano conectado" : "Plano não autorizado")}</small></div>
@@ -52,5 +54,10 @@ export function ChatPlanConnection({blocked,onChange}:{blocked:boolean;onChange:
       </li>)}
     </ul>}
     {error && <p role="alert" className="agent-chat-error">{error}</p>}
+    <ChatUsagePanel
+      provider="chatgpt-plan"
+      visible={Boolean(status?.accounts.some(row=>row.id===status.active && row.connected))}
+      expectedScope={status?.active ?? null}
+    />
   </div>;
 }

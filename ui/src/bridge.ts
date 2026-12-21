@@ -6,10 +6,85 @@ import type {
   LocalDebugAction,
 } from "./workbenchSessions";
 import type { WorkbenchDiagnostic } from "./components/BottomPanel";
-import type { AgentChatSnapshot, AgentEffort, AgentHistory, AgentModel, AgentProvider, AgentSkill, AgentAttachment } from "./agent-chat-state";
+import type {
+  AgentChatSnapshot, AgentEffort, AgentHistory, AgentModel, AgentProvider,
+  AgentSkill, AgentAttachment, SavedChatSession, SavedChatSummary, WorkspaceMode,
+} from "./agent-chat-state";
 export type ChatPlanStatus = {
   supported:boolean; active:string|null; accounts:{id:string;label:string;connected:boolean;signedIn?:boolean;sharingEnabled?:boolean}[];
   connecting:boolean; revoked?:boolean;
+};
+export type AntigravityStatus = {
+  installed:boolean; connected:boolean; connecting:boolean;
+};
+export type CodexStatus = {
+  installed:boolean; connected:boolean; connecting:boolean;
+};
+export type AgentVoiceSettings = {
+  engine:"antigravity"|"codex";
+  mode:"conversation"|"dictation";
+  speak:boolean;
+  bargeIn:boolean;
+};
+export type AgentVoiceStatus = {
+  supported:boolean;
+  hasMic:boolean;
+  recording:boolean;
+  live?:boolean;
+  speakingDetected?:boolean;
+  utteranceReady?:boolean;
+  bargeInDetected?:boolean;
+  outputPaused?:boolean;
+  level:number;
+  durationMs:number;
+  error?:string;
+  settings:AgentVoiceSettings;
+  engines:{antigravity:boolean; codex:boolean};
+  realtimeCodexAvailable:boolean;
+  ptVoiceAvailable?:boolean;
+  ptVoiceInstalled?:boolean;
+  ptVoiceInstalling?:boolean;
+  ptVoiceError?:string;
+};
+export type AgentVoiceTranscript = {
+  text:string;
+  silent:boolean;
+  engine:"antigravity"|"codex";
+  sttProvider?:string;
+  replyText?:string;
+  replyAudioBase64?:string;
+  replyMimeType?:string;
+};
+export type AgentVoiceSpeech = {
+  audioBase64:string;
+  mimeType:string;
+  text:string;
+  voice?:string;
+  lang?:string;
+};
+export type AgentVoiceLiveTurn = {
+  heard:string;
+  speak:string;
+  intent:"reply"|"task"|"cancel"|"silence";
+  taskPrompt:string;
+  silent:boolean;
+  engine:"antigravity"|"codex";
+  sttProvider?:string;
+  speech?:AgentVoiceSpeech;
+};
+export type AgentUsageWindow = {
+  id:string; window:string; group?:string; label:string;
+  usedPercent:number; remainingPercent:number;
+  resetAt?:string|null; description?:string;
+};
+export type AgentUsageGroup = {
+  name:string; description?:string; models?:string[];
+  buckets:AgentUsageWindow[];
+};
+export type AgentProviderUsage = {
+  supported:boolean; provider:string; planType?:string|null;
+  groups:AgentUsageGroup[]; windows:AgentUsageWindow[];
+  updatedAt?:number; reason?:string; note?:string;
 };
 export interface Directory {
   id: string;
@@ -109,21 +184,52 @@ export type Reply<T> = { ok: boolean; data?: T; error?: string };
 export interface Api {
   agent_chat_providers?(): Promise<Reply<AgentProvider[]>>;
   agent_chat_models?(provider: string, expectedScope?: string|null): Promise<Reply<AgentModel[]>>;
-  agent_chat_start?(provider: string, model: string | null, history: AgentHistory[], skillIds?: string[], agentId?: string|null, attachmentIds?: string[], expectedScope?: string|null, reasoningEffort?: AgentEffort | null, serviceTier?: "fast" | null, workspaceGrant?: string): Promise<Reply<{id:string} | null>>;
-  agent_chat_workspace_enable?(root:string,provider:string,scope:string,mode:"request"|"automatic"|"turbo"): Promise<Reply<{token:string;mode:"request"|"automatic"|"turbo";root:string}|null>>;
+  agent_chat_usage?(provider: string, force?: boolean, expectedScope?: string|null): Promise<Reply<AgentProviderUsage>>;
+  agent_chat_start?(provider: string, model: string | null, history: AgentHistory[], skillIds?: string[], agentId?: string|null, attachmentIds?: string[], expectedScope?: string|null, reasoningEffort?: AgentEffort | null, serviceTier?: "fast" | null, workspaceGrant?: string, uiContext?: { problems?: unknown[]; terminals?: unknown[]; includeInPrompt?: boolean; flow?: "plan"|"apply-plan"|"research"|"advisor"; approvedPlanId?: string; planWorkspaceId?: string; advisorJobs?: {provider:string;model:string;effort:AgentEffort|null;task:string}[] }): Promise<Reply<{id:string} | null>>;
+  agent_chat_workspace_enable?(root:string|null,provider:string,scope:string|null,mode:WorkspaceMode,confirmed?:boolean): Promise<Reply<{token:string;mode:WorkspaceMode;root:string}|null>>;
   agent_chat_workspace_disable?(): Promise<Reply<null>>;
   agent_chat_workspace_decide?(id:string,approval:string,allow:boolean): Promise<Reply<{decided:boolean}>>;
-  agent_chat_workspace_open_change?(token:string,change:string): Promise<Reply<Entry>>;
+  agent_chat_workspace_open_change?(token:string|null,change:string,root_id?:string,rel_path?:string): Promise<Reply<Entry>>;
+  agent_chat_undo_turn?(root_id:string|null, changes:{turnId?:string;id?:string;path:string;action?:"create"|"update"|"delete";before?:string|null;after?:string|null;binary?:boolean;truncated?:boolean}[]): Promise<Reply<{reverted:{path:string;action:string}[];conflicts:{path:string;reason:string}[];skipped:{path:string;reason:string}[]}>>;
   agent_chat_poll?(id: string, after: number): Promise<Reply<AgentChatSnapshot>>;
   agent_chat_cancel?(id: string): Promise<Reply<{cancelled:boolean}>>;
+  agent_chat_sessions_list?(): Promise<Reply<{sessions:SavedChatSummary[]}>>;
+  agent_chat_sessions_get?(id:string): Promise<Reply<{session:SavedChatSession}>>;
+  agent_chat_sessions_save?(session:SavedChatSession): Promise<Reply<{session:SavedChatSummary}>>;
+  agent_chat_sessions_delete?(id:string): Promise<Reply<{deleted:boolean}>>;
   agent_chat_local_catalog?(): Promise<Reply<{skills: AgentSkill[]; agents: AgentSkill[]}>>;
   agent_chat_attach_files?(): Promise<Reply<AgentAttachment[]>>;
+  agent_chat_attach_workspace_entries?(entryIds: string[]): Promise<Reply<AgentAttachment[]>>;
+  agent_chat_attach_dropped?(files: {name: string; text: string}[]): Promise<Reply<AgentAttachment[]>>;
   agent_chat_remove_attachment?(id:string): Promise<Reply<boolean>>;
   agent_chat_plan_status?(): Promise<Reply<ChatPlanStatus>>;
   agent_chat_plan_connect?(accountId?:string|null): Promise<Reply<ChatPlanStatus|null>>;
   agent_chat_plan_cancel?(): Promise<Reply<boolean>>;
   agent_chat_plan_disconnect?(accountId?:string|null): Promise<Reply<ChatPlanStatus|null>>;
+  agent_chat_antigravity_status?(): Promise<Reply<AntigravityStatus>>;
+  agent_chat_antigravity_connect?(): Promise<Reply<AntigravityStatus|null>>;
+  agent_chat_antigravity_cancel?(): Promise<Reply<boolean>>;
+  agent_chat_antigravity_disconnect?(): Promise<Reply<AntigravityStatus|null>>;
+  agent_chat_antigravity_install?(): Promise<Reply<AntigravityStatus|null>>;
+  agent_chat_codex_status?(): Promise<Reply<CodexStatus>>;
+  agent_chat_codex_connect?(): Promise<Reply<CodexStatus|null>>;
+  agent_chat_codex_cancel?(): Promise<Reply<boolean>>;
+  agent_chat_codex_disconnect?(): Promise<Reply<CodexStatus|null>>;
+  agent_chat_codex_install?(): Promise<Reply<CodexStatus|null>>;
+  agent_chat_voice_status?(): Promise<Reply<AgentVoiceStatus>>;
+  agent_chat_voice_settings?(engine?:string|null, mode?:string|null, speak?:boolean|null, bargeIn?:boolean|null): Promise<Reply<AgentVoiceStatus>>;
+  agent_chat_voice_start?(live?:boolean, autoPreparePtBr?:boolean): Promise<Reply<AgentVoiceStatus>>;
+  agent_chat_voice_stop?(engine?:string|null): Promise<Reply<AgentVoiceTranscript>>;
+  agent_chat_voice_live_turn?(context?:{activeProvider?:string;activeModel?:string;agentRunning?:boolean;accessMode?:string;recent?:{role:string;text:string}[]}|null, flush?:boolean, engine?:string|null): Promise<Reply<AgentVoiceLiveTurn>>;
+  agent_chat_voice_output_paused?(paused?:boolean): Promise<Reply<AgentVoiceStatus>>;
+  agent_chat_voice_install_ptbr?(): Promise<Reply<AgentVoiceStatus>>;
+  agent_chat_voice_cancel?(): Promise<Reply<boolean>>;
+  agent_chat_voice_speak?(text:string, summarize?:boolean): Promise<Reply<AgentVoiceSpeech>>;
+  agent_chat_open_external_url?(url:string): Promise<Reply<boolean>>;
+  agent_chat_copy_text?(text:string): Promise<Reply<boolean>>;
+  desktop_notify?(title:string, body:string, kind?:"info"|"error"|"attention", showBanner?:boolean, playSound?:boolean): Promise<Reply<boolean>>;
   agent_chat_skills?(): Promise<Reply<AgentSkill[]>>;
+  agent_chat_builtin_skills?(): Promise<Reply<AgentSkill[]>>;
   agent_chat_add_skill?(): Promise<Reply<AgentSkill | null>>;
   agent_chat_remove_skill?(id: string): Promise<Reply<boolean>>;
   agent_chat_add_provider?(label: string, base_url: string, model: string | null, needs_key: boolean): Promise<Reply<AgentProvider | null>>;

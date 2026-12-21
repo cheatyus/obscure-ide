@@ -6,10 +6,12 @@ import { useEffect, useImperativeHandle, useMemo, useRef, useState } from "react
 import type { ReactNode, Ref } from "react";
 import type { GameConfiguration, ProjectRunChoice, RunAction } from "../bridge";
 import {
-  Activity, AlertCircle, ArrowDownToLine, ArrowRight, ArrowUpFromLine, Bug,
-  ChevronRight, CircleHelp, Filter, GripVertical, Maximize2, Minimize2, PanelBottom, Pause, Play, Plug2,
+  Activity, AlertCircle, ArrowDownToLine, ArrowRight, ArrowUpFromLine, Bug, Check,
+  ChevronRight, CircleHelp, Copy, Filter, GripVertical, Maximize2, Minimize2, PanelBottom, Pause, Play, Plug2,
   Search, Square, Trash2, X, Terminal as TerminalIcon,
 } from "lucide-react";
+import { BlurFade } from "./motion-ui";
+import { copyWorkbenchText } from "./ExplorerActions";
 import { shellDisplayName, useWorkbenchSessions } from "../workbenchSessions";
 import type { LocalDebugAction, SessionTools, WorkbenchSession } from "../workbenchSessions";
 import { belongsToRunSource, runProblemFile } from "../run-diagnostics";
@@ -21,6 +23,13 @@ import type { ToolGroup, ToolViewId } from "../tool-layout";
 import "./bottom-panel.css";
 
 export type PlayStatus = { id:string; label:string; state:"running" | "draining" };
+export type WorkbenchContextTerminal = {
+  id:string;label:string;profile:string;running:boolean;exitCode:number|null;folder:string|null;output:string;
+};
+export type WorkbenchContextSnapshot = {
+  problems:DisplayProblem[];
+  terminals:WorkbenchContextTerminal[];
+};
 export type FileRunHandle = {
   stopPlay: (id:string, onError:(message:string)=>void) => Promise<boolean>;
   run: (id: string, onError: (message: string) => void, action?: RunAction) => Promise<"terminal" | "debug" | null>;
@@ -28,6 +37,7 @@ export type FileRunHandle = {
   launchExecutable: (id: string | null, onError: (message: string) => void) => Promise<boolean>;
   launchProject: (id: string, choice: ProjectRunChoice, onError: (message: string) => void) => Promise<boolean>;
   buildProject: (id: string, choice: GameConfiguration, onError: (message: string) => void) => Promise<boolean>;
+  getContextSnapshot?: () => WorkbenchContextSnapshot;
 };
 
 export type WorkbenchDiagnostic = {
@@ -84,10 +94,16 @@ type Props = {
   dockedInEditor?: boolean;
   onOpenNewWindow?: (profile: string, folderId: string | null) => void;
   launchRequest?: { profile: string; folderId: string | null; seq: number } | null;
+  onTaskFinished?: (event: { kind: "done" | "error"; label: string; exitCode: number | null }) => void;
 };
 
 function Empty({ icon, children }: { icon: ReactNode; children: ReactNode }) {
-  return <div className="wb-empty">{icon}<div>{children}</div></div>;
+  return (
+    <BlurFade duration={0.2} yOffset={4} className="wb-empty">
+      <span className="wb-empty-badge" aria-hidden="true">{icon}</span>
+      <div>{children}</div>
+    </BlurFade>
+  );
 }
 function SessionChooser({ options, id, onSelect }: {
   options: readonly WorkbenchSession[];
@@ -292,18 +308,39 @@ function DebugPane({ shell, file, ready, selected, select }: {
 
 function PortsPane({ sessions }: {sessions: readonly WorkbenchSession[]}) {
   const { t } = useI18n();
+  const [copied, setCopied] = useState<string>("");
   const ports = sessions.flatMap(session => session.ports.filter(p =>
     ["127.0.0.1", "::1", "localhost", "0.0.0.0", "::"].includes(p.host)
     && Number.isInteger(p.port) && p.port > 0 && p.port <= 65535,
   ).map(p => ({ ...p, name: shellDisplayName(session.profile, session.label, t), id: session.id })));
+  function copyAddr(address: string) {
+    void copyWorkbenchText(address);
+    setCopied(address);
+    window.setTimeout(() => setCopied(current => current === address ? "" : current), 1600);
+  }
   return ports.length ? <div className="wb-table-scroll">
     <table className="wb-ports">
       <thead><tr><th>{t("Endereço")}</th><th>{t("Sessão")}</th><th>{t("Tipo")}</th></tr></thead>
-      <tbody>{ports.map((port, index) => <tr key={port.id + ":" + port.host + ":" + port.port + ":" + index}>
-        <td><code>{port.host.includes(":") ? "[" + port.host + "]" : port.host}:{port.port}</code></td>
-        <td>{port.name}</td>
-        <td>{port.kind === "node-inspector" ? "Node Inspector" : port.kind}</td>
-      </tr>)}</tbody>
+      <tbody>{ports.map((port, index) => {
+        const addr = `${port.host.includes(":") ? "[" + port.host + "]" : port.host}:${port.port}`;
+        return <tr key={port.id + ":" + port.host + ":" + port.port + ":" + index}>
+          <td className="wb-port-cell">
+            <span className="wb-port-live-dot" aria-hidden="true" />
+            <code className="tabular-nums">{addr}</code>
+            <button
+              type="button"
+              className="wb-icon-button wb-port-copy"
+              title={t("Copiar endereço")}
+              aria-label={t("Copiar endereço")}
+              onClick={() => copyAddr(addr)}
+            >
+              {copied === addr ? <Check size={12} aria-hidden="true" /> : <Copy size={12} aria-hidden="true" />}
+            </button>
+          </td>
+          <td>{port.name}</td>
+          <td><span className="wb-port-kind">{port.kind === "node-inspector" ? "Node Inspector" : port.kind}</span></td>
+        </tr>;
+      })}</tbody>
     </table>
   </div> : <Empty icon={<Plug2 size={20} />}>
     <strong>{t("Nenhuma porta informada por uma sessão")}</strong>
@@ -316,7 +353,7 @@ export function BottomPanel({
   diagnostics, diagnosticsBusy, fileLabel, fileId, onJump, debugFile, position, resize, drag,
   maximized, onToggleMaximized, onOpenTerminalSettings, onRunActiveFile, activeFileAction, getSelectedText,
   workingFolders = [], defaultProfile, onSetDefaultProfile, onOpenInEditor,
-  dockedInEditor, onOpenNewWindow, launchRequest,
+  dockedInEditor, onOpenNewWindow, launchRequest, onTaskFinished,
 }: Props) {
   const { t } = useI18n();
   const fill = maximized || dockedInEditor;
@@ -362,6 +399,20 @@ export function BottomPanel({
       setTerminalSelected(session.id);
       return true;
     },
+    getContextSnapshot() {
+      return {
+        problems: (problemsRef.current ?? []).slice(0, 60),
+        terminals: sessionsRef.current.slice(-8).map((s) => ({
+          id: s.id,
+          label: s.label,
+          profile: s.profile,
+          running: s.running,
+          exitCode: s.exitCode,
+          folder: s.folder,
+          output: s.logs.map((chunk) => chunk.text).join("").slice(-8000),
+        })),
+      };
+    },
   }), [runFile, runGame, launchExecutable, launchProject, buildProject, stopRun]);
   const busy = !!shell.pending;
   useEffect(() => { onSessionBusy(busy); }, [busy, onSessionBusy]);
@@ -371,6 +422,30 @@ export function BottomPanel({
   useEffect(()=>{
     onPlayStatus(playId ? {id:playId,label:playLabel??"",state:playState} : null);
   },[playId,playLabel,playState,onPlayStatus]);
+  const onTaskFinishedRef = useRef(onTaskFinished);
+  onTaskFinishedRef.current = onTaskFinished;
+  const activeAutoTasksRef = useRef<Set<string>>(new Set());
+  useEffect(() => {
+    const active = activeAutoTasksRef.current;
+    const currentIds = new Set<string>();
+    for (const row of shell.sessions) {
+      if (row.slot !== "run" && row.slot !== "build") continue;
+      currentIds.add(row.id);
+      if (row.running || row.draining) {
+        active.add(row.id);
+      } else if (active.has(row.id) && row.exitCode !== null) {
+        active.delete(row.id);
+        onTaskFinishedRef.current?.({
+          kind: row.exitCode === 0 ? "done" : "error",
+          label: row.label || runnerLabels[row.profile] || row.profile,
+          exitCode: row.exitCode,
+        });
+      }
+    }
+    for (const id of Array.from(active)) {
+      if (!currentIds.has(id)) active.delete(id);
+    }
+  }, [shell.sessions]);
   const [memory] = useState(terminalMemory);
   const launched = useRef<number|null>(null);
   useEffect(() => {
@@ -404,6 +479,10 @@ export function BottomPanel({
     }
     return runRows.length ? [...(diagnostics ?? []),...runRows] : diagnostics;
   }, [diagnostics, fileId, shell.sessions]);
+  const problemsRef = useRef(problems);
+  problemsRef.current = problems;
+  const sessionsRef = useRef(shell.sessions);
+  sessionsRef.current = shell.sessions;
   const counters = { problems: problems?.filter(entry=>entry.severity!=="info").length,
     ports:shell.sessions.reduce((n,s)=>n+s.ports.length,0),
     terminal:shell.sessions.filter(s=>s.kind!=="debug"&&s.running).length };

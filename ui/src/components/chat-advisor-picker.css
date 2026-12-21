@@ -1,0 +1,10 @@
+.agent-chat-advisor-picker { margin: 5px 0; }
+.agent-chat-advisor-picker .agent-chat-plan-review-heading button { margin-inline-start:auto; }
+.agent-chat-advisor-picker button { font: inherit; }
+.agent-chat-advisor-row { margin: 2px 8px 7px; padding: 5px; min-inline-size: 0; border: 1px solid var(--line); border-radius: 6px; font-size: 11px; }
+.agent-chat-advisor-row legend { color:var(--muted); }
+.agent-chat-advisor-row label { display:grid; gap:3px; min-inline-size:0; }
+.agent-chat-advisor-selects { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,100px),1fr)); gap:5px; margin-block-end:5px; }
+.agent-chat-advisor-row select, .agent-chat-advisor-row textarea { width:100%; min-inline-size:0; box-sizing:border-box; background:var(--field,var(--panel)); color:var(--text); border:1px solid var(--line); border-radius:4px; font:inherit; }
+.agent-chat-advisor-row textarea { resize:vertical; padding:4px; }
+.agent-chat-advisor-actions { display:flex; flex-wrap:wrap; gap:4px; }

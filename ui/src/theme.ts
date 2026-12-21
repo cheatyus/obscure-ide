@@ -17,8 +17,60 @@ function normal(value:unknown) {
   return null;
 }
 const rgb = (hex:string) => [1,3,5].map(i=>Number.parseInt(hex.slice(i,i+2),16));
-const lum = (hex:string) => rgb(hex).reduce((sum,v,i)=>sum+[.2126,.7152,.0722][i]*(v/255<=.04045?v/3294.6:((v/255+.055)/1.055)**2.4),0);
+const toLinear = (c:number) => { const s=c/255; return s<=0.04045 ? s/12.92 : ((s+0.055)/1.055)**2.4; };
+const fromLinear = (c:number) => {
+  const clamped = Math.max(0, Math.min(1, c));
+  const s = clamped <= 0.0031308 ? 12.92 * clamped : 1.055 * (clamped ** (1 / 2.4)) - 0.055;
+  return Math.round(Math.max(0, Math.min(255, s * 255)));
+};
+const lum = (hex:string) => rgb(hex).reduce((sum,v,i)=>sum+[.2126,.7152,.0722][i]*toLinear(v),0);
 const ratio = (a:string,b:string) => (Math.max(lum(a),lum(b))+.05)/(Math.min(lum(a),lum(b))+.05);
+
+function hexToOklch(hex:string): [number,number,number] {
+  const [r,g,b] = rgb(hex).map(toLinear);
+  const l = Math.cbrt(0.4122214708*r + 0.5363325363*g + 0.0514459929*b);
+  const m = Math.cbrt(0.2119034982*r + 0.6806995451*g + 0.1073969566*b);
+  const s = Math.cbrt(0.0883024619*r + 0.2817188376*g + 0.6299787005*b);
+  const L = 0.2104542553*l + 0.7936177850*m - 0.0040720468*s;
+  const A = 1.9779984951*l - 2.4285922050*m + 0.4505937099*s;
+  const B = 0.0259040371*l + 0.7827717662*m - 0.8086757660*s;
+  return [L, Math.hypot(A, B), Math.atan2(B, A)];
+}
+
+function oklchToHex(L:number, C:number, H:number): string {
+  const clampL = Math.max(0, Math.min(1, L));
+  const A = C * Math.cos(H), B = C * Math.sin(H);
+  const toRgb = (cScale:number) => {
+    const a = A * cScale, b = B * cScale;
+    const l = (clampL + 0.3963377774*a + 0.2158037573*b)**3;
+    const m = (clampL - 0.1055613458*a - 0.0638541728*b)**3;
+    const s = (clampL - 0.0894841775*a - 1.2914855480*b)**3;
+    return [
+      +4.0767416621*l - 3.3077115913*m + 0.2309699292*s,
+      -1.2684380046*l + 2.6097574011*m - 0.3413193965*s,
+      -0.0041960863*l - 0.7034186147*m + 1.7076147010*s,
+    ];
+  };
+  let lo = 0, hi = 1;
+  const raw = toRgb(1);
+  if (raw.some(v => v < -0.001 || v > 1.001)) {
+    for (let i = 0; i < 12; i++) {
+      const mid = (lo + hi) * 0.5;
+      if (toRgb(mid).every(v => v >= -0.001 && v <= 1.001)) lo = mid; else hi = mid;
+    }
+  } else lo = 1;
+  const finalRgb = toRgb(lo).map(fromLinear);
+  return "#" + finalRgb.map(v => v.toString(16).padStart(2, "0")).join("");
+}
+
+function stepOklch(hex:string, deltaL:number, chromaScale = 0.88): string {
+  const [L, C, H] = hexToOklch(hex.slice(0, 7));
+  const nextL = Math.max(0.06, Math.min(0.995, L + deltaL));
+  // Preserve neutral grays strictly gray without introducing chromatic tint.
+  const nextC = C < 0.014 ? 0 : C * chromaScale;
+  return oklchToHex(nextL, nextC, H);
+}
+
 function blend(a:string,b:string,amount:number){
   const y=rgb(b);
   return "#"+rgb(a).map((v,i)=>Math.round(v*(1-amount)+y[i]*amount).toString(16).padStart(2,"0")).join("");
@@ -50,25 +102,36 @@ function editorSelection(editor:string, accent:string, preferred:string, target:
   const inactive=blend(editor,active,.62);
   return {active,inactive,foreground:(c:string)=>foreground(c,active)};
 }
-const syntaxDark={keyword:"#c59bed",string:"#a4c99c",number:"#deb68e",comment:"#858998",property:"#9dc7de",type:"#e7ba90",heading:"#d8b9ff",link:"#a7b5ff",function:"#c2c8ed"};
-const syntaxLight={keyword:"#743999",string:"#285f2c",number:"#8a410c",comment:"#52626e",property:"#245d79",type:"#854213",heading:"#6536a3",link:"#214da4",function:"#30458d"};
+const syntaxDark={keyword:"#c586c0",string:"#ce9178",number:"#b5cea8",comment:"#7a828e",property:"#9cdcfe",type:"#4ec9b0",heading:"#569cd6",link:"#75beff",function:"#dcdcaa"};
+const syntaxLight={keyword:"#7c3aed",string:"#1f6f3c",number:"#9a4a0c",comment:"#5c6570",property:"#0f6292",type:"#854d0e",heading:"#1d4ed8",link:"#0369a1",function:"#1e40af"};
 
 export function applyTheme(colors:Colors|null){
   const theme=colors || builtinThemeColors("builtin") || {};
   const value=(k:string,fallback:string)=>normal(theme[k])||fallback;
-  const editor=value("editor.background","#1c1c21").slice(0,7);
+  const editor=value("editor.background","#1e1e1e").slice(0,7);
   const light=lum(editor)>.35;
   const high=theme["obscure.contrast"]==="high";
   const target=high?7:4.5;
-  const txt=legible(value("editor.foreground",light?"#24232a":"#e2e0ea"),editor,target);
-  const accent=legible(value("textLink.foreground",value("focusBorder",light?"#315a9d":"#3794ff")),editor,high?7:4.5);
-  const shade=(bg:string,p:number)=>blend(bg,light?"#000000":"#ffffff",p);
-  const side=value("sideBar.background",shade(editor,.055));
-  const menu=value("menu.background",value("editorWidget.background",shade(editor,.08)));
-  const top=value("titleBar.activeBackground",shade(editor,.045));
-  const status=value("statusBar.background",top);
-  const panel=value("panel.background",editor);
-  const active=value("tab.activeBackground",shade(editor,.09));
+  const txt=legible(value("editor.foreground",light?"#18181b":"#e4e4e7"),editor,target);
+  const accent=legible(value("textLink.foreground",value("focusBorder",light?"#005fb8":"#4daafc")),editor,high?7:4.5);
+  const shade=(bg:string,p:number)=>stepOklch(bg,light?-p*0.42:p*0.42,0.9);
+  const sideRaw=value("sideBar.background",stepOklch(editor,light?-0.024:-0.022,0.92));
+  const railRaw=value("activityBar.background",value("titleBar.activeBackground",stepOklch(editor,light?-0.036:-0.03,0.9)));
+  const topRaw=value("titleBar.activeBackground",sideRaw);
+  const panelRaw=value("panel.background",stepOklch(editor,light?-0.018:0.018,0.92));
+  const collapsedChrome=!high && railRaw.toLowerCase()===sideRaw.toLowerCase() && topRaw.toLowerCase()===sideRaw.toLowerCase();
+  const rail=collapsedChrome ? stepOklch(railRaw,light?-0.014:-0.012,0.92) : railRaw;
+  const side=sideRaw;
+  const top=collapsedChrome ? stepOklch(topRaw,light?-0.008:0.01,0.94) : topRaw;
+  const panel=high ? panelRaw : panelRaw.toLowerCase()===editor.toLowerCase() || (collapsedChrome && panelRaw.toLowerCase()===sideRaw.toLowerCase())
+    ? stepOklch(side,light?0.012:0.016,0.94) : panelRaw;
+  const status=value("statusBar.background",collapsedChrome ? rail : top);
+  const menu=value("menu.background",value("editorWidget.background",high ? editor : stepOklch(editor,light?0.015:0.055,0.88)));
+  const active=value("tab.activeBackground",editor);
+  const surface0=high ? editor : stepOklch(editor,light?-0.038:-0.032,0.85);
+  const surface1=editor;
+  const surface2=high ? side : (Math.abs(hexToOklch(side)[0]-hexToOklch(editor)[0])>=0.02 ? side : stepOklch(editor,light?-0.022:0.026,0.9));
+  const surface3=menu;
   const selected=blend(editor,accent,light?.16:.22);
   const range=editorSelection(editor,accent,value("editor.selectionBackground",selected),target);
   const selection=range.active;
@@ -90,11 +153,13 @@ export function applyTheme(colors:Colors|null){
   const selectEdge=legible(accent,editor,high?7:3);
   const menuHover=blend(menu,accent,light?.14:.25);
   const themeChoice=blend(menu,accent,light?.18:.29);
-  const field=value("input.background",shade(menu,.035));
+  const field=value("input.background",high ? menu : stepOklch(surface0,light?0.024:-0.008,0.88));
   const check=legible(accent,field,3);
   const focus=legible(value("focusBorder",accent),field,high?4.5:3);
-  const line=value("contrastBorder","#"+(light?"000000":"ffffff")+(high?"a0":light?"30":"28"));
-  const muted=legible(value("descriptionForeground",light?"#545767":"#a6a3b3"),editor,target);
+  const line=value("contrastBorder","#"+(light?"000000":"ffffff")+(high?"a0":light?"24":"20"));
+  const lineHairline=high ? line : (light ? "rgba(15, 23, 42, 0.08)" : "rgba(255, 255, 255, 0.08)");
+  const lineStrong=high ? line : (light ? "rgba(15, 23, 42, 0.18)" : "rgba(255, 255, 255, 0.19)");
+  const muted=legible(value("descriptionForeground",light?"#52525b":"#a1a1aa"),editor,target);
   const marked=legible(value("errorForeground",light?"#ab202b":"#f6a3ad"),menu);
   const statusText=legible(value("statusBar.foreground",txt),status,target);
   const error=legible(value("editorError.foreground",marked),editor,target);
@@ -103,16 +168,28 @@ export function applyTheme(colors:Colors|null){
   const info=legible(value("editorInfo.foreground",accent),editor,target);
   const button=value("button.background",accent);
   const buttonHover=value("button.hoverBackground",shade(button,.09));
+  const softAccent=blend(editor,accent,light?.11:.15);
+  const accentInk=legible(accent,softAccent,target);
+  const accentOnSolid=legible(light?"#ffffff":"#0d1117",accent,target);
   const vars: Record<string,string>={
-    "--bg":top,"--editor":editor,"--rail":value("activityBar.background",top),"--sidebar":side,
+    "--bg":top,"--editor":editor,"--rail":rail,"--sidebar":side,
+    "--surface-0":surface0,"--surface-1":surface1,"--surface-2":surface2,"--surface-3":surface3,
     "--text":txt,"--muted":muted,"--dim":muted,"--accent":accent,"--accent-bold":accent,
-    "--line":line,"--hover":light?"#00000012":"#ffffff13",
+    "--accent-ink":accentInk,"--accent-on-solid":accentOnSolid,
+    "--line":line,"--line-hairline":lineHairline,"--line-strong":lineStrong,
+    "--hover":light?"#00000012":"#ffffff14",
     "--shadow":light?"#00000033":"#00000099",
-    "--scrim":light?"#10151e55":"#00000065",
-    "--shell":top,"--soft-accent":blend(editor,accent,light?.11:.14),
+    "--catchlight-top":high?"none":(light?"inset 0 1px 0 rgba(255,255,255,0.85)":"inset 0 1px 0 rgba(255,255,255,0.08)"),
+    "--catchlight-recess":high?"none":(light?"inset 0 1px 2px rgba(15,23,42,0.06)":"inset 0 1px 2px rgba(0,0,0,0.28)"),
+    "--shadow-sm":high?"none":(light?"0 1px 2px rgba(15,23,42,0.06), 0 1px 1px rgba(15,23,42,0.04)":"0 1px 2px rgba(0,0,0,0.34), 0 1px 1px rgba(0,0,0,0.22)"),
+    "--shadow-md":high?"none":(light?"0 6px 16px -4px rgba(15,23,42,0.10), 0 2px 6px rgba(15,23,42,0.05)":"0 6px 18px -4px rgba(0,0,0,0.44), 0 2px 6px rgba(0,0,0,0.28)"),
+    "--shadow-lg":high?"none":(light?"0 14px 34px -6px rgba(15,23,42,0.14), 0 4px 10px rgba(15,23,42,0.06)":"0 14px 36px -6px rgba(0,0,0,0.56), 0 4px 12px rgba(0,0,0,0.32)"),
+    "--shadow-xl":high?"none":(light?"0 24px 56px -10px rgba(15,23,42,0.18), 0 6px 16px rgba(15,23,42,0.08)":"0 24px 60px -10px rgba(0,0,0,0.68), 0 6px 18px rgba(0,0,0,0.38)"),
+    "--scrim":light?"#10151e55":"#00000068",
+    "--shell":top,"--soft-accent":softAccent,
     "--theme-error":error,"--theme-warning":warning,"--theme-success":success,"--theme-info":info,
-    "--theme-error-soft":blend(editor,error,.13),"--theme-success-soft":blend(editor,success,.15),
-    "--theme-warning-soft":blend(editor,warning,.13),
+    "--theme-error-soft":blend(editor,error,.14),"--theme-success-soft":blend(editor,success,.15),
+    "--theme-warning-soft":blend(editor,warning,.14),"--theme-info-soft":blend(editor,info,.14),
     "--brand-face":accent,"--brand-core":editor,"--window-close":light?"#b42133":"#b52c3b",
     "--tab":value("tab.inactiveBackground",top),"--active-tab":active,
     "--select":selection,
@@ -137,7 +214,7 @@ export function applyTheme(colors:Colors|null){
     "--editor-play-ink":legible(lum(top)>.35?"#156d33":"#60d983",top,4.5),
     "--editor-stop-ink":legible(lum(top)>.35?"#b72636":"#ff626e",top,4.5),
     "--side-text":legible(value("sideBar.foreground",txt),side,target),
-    "--rail-text":legible(txt,value("activityBar.background",top),target),
+    "--rail-text":legible(txt,rail,target),
     "--tab-text":legible(txt,value("tab.inactiveBackground",top),target),
     "--active-text":legible(txt,active,target),
     "--panel":panel,"--panel-text":legible(txt,panel,target),

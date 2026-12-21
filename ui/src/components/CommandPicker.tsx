@@ -1,6 +1,7 @@
 import { useI18n } from "../i18n";
 import { ChevronUp, Search, X } from "lucide-react";
-import { useEffect, useRef, useState, type KeyboardEvent } from "react";
+import { LayoutGroup, m, useReducedMotion } from "motion/react";
+import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
 import "./command-picker.css";
 
 export type PickerCommand = {
@@ -10,22 +11,38 @@ export type PickerCommand = {
   disabled?: boolean;
 };
 
-export function PaletteTrigger({ shortcut, expanded, open }: {shortcut:string;expanded:boolean;open:()=>void}) {
+export function PaletteTrigger({
+  shortcut,
+  expanded,
+  open,
+  workspaceName,
+  busy,
+}: {
+  shortcut: string;
+  expanded: boolean;
+  open: () => void;
+  workspaceName?: string;
+  busy?: boolean;
+}) {
   const { t: tr } = useI18n();
   return <button type="button" className="command-button obscure-command-trigger"
     aria-label={tr("Paleta de comandos")} aria-haspopup="dialog" aria-expanded={expanded}
     onClick={open} title={tr("Paleta de comandos")+" ("+shortcut+")"}>
-    <Search size={14} aria-hidden="true" />
-    <span>{tr("Buscar comando")}</span>
+    <Search size={13} aria-hidden="true" />
+    {busy && <i className="obscure-command-live-dot" aria-hidden="true" />}
+    <span className="obscure-command-placeholder">
+      {workspaceName ? <><bdi className="obscure-command-ws">{workspaceName}</bdi><span aria-hidden="true"> · </span></> : null}
+      <span>{tr("Buscar comando")}</span>
+    </span>
     <Shortcut keys={shortcut} />
   </button>;
 }
 
-function Shortcut({keys}: {keys:string}) {
+export function Shortcut({keys}: {keys:string}) {
   return <kbd className="obscure-key-hint" aria-label={keys}>
     {keys.split("+").map((key,i)=>key === "Shift"
-      ? <ChevronUp key={i} size={12} strokeWidth={2.7} aria-hidden="true" />
-      : <span key={i} aria-hidden="true">{key}</span>)}
+      ? <span key={i} className="obs-keycap" aria-hidden="true"><ChevronUp size={11} strokeWidth={2.7} /></span>
+      : <span key={i} className="obs-keycap" aria-hidden="true">{key}</span>)}
   </kbd>;
 }
 
@@ -38,6 +55,8 @@ export function CommandPicker({ commands, close, run }: {
   run: (command: PickerCommand) => void;
 }) {
   const { t: tr } = useI18n();
+  const groupId = useId();
+  const reduced = useReducedMotion();
   const dialog = useRef<HTMLDialogElement>(null);
   const search = useRef<HTMLInputElement>(null);
   const list = useRef<HTMLDivElement>(null);
@@ -87,15 +106,28 @@ export function CommandPicker({ commands, close, run }: {
       <Search size={16} aria-hidden="true" />
       <input ref={search} value={query} aria-label={tr("Buscar um comando")} placeholder={tr("Buscar um comando…")}
         autoComplete="off" spellCheck={false} onChange={event=>{setQuery(event.target.value);setHighlight(null)}} />
+      <span className="palette-match-count tabular-nums" aria-hidden="true">{matches.length}</span>
       <button type="button" title={tr("Fechar (Esc)")} aria-label={tr("Fechar paleta")} onClick={close}><X size={15} /></button>
     </div>
-    <div ref={list} className="obscure-command-results" aria-label={tr("Comandos")}>
-      {!matches.length && <p role="status">{tr("Nenhum comando encontrado.")}</p>}
-      {matches.map((command,i)=><button type="button" key={command.label+"-"+i} className="command-item"
-        disabled={command.disabled} data-command-index={i} data-command-highlight={highlight===i||undefined}
-        onClick={()=>run(command)}>
-        <span>{command.label}</span>{command.key&&<Shortcut keys={command.key}/>}
-      </button>)}
-    </div>
+    <LayoutGroup id={`obs-palette-${groupId}`}>
+      <div ref={list} className="obscure-command-results" aria-label={tr("Comandos")}>
+        {!matches.length && <p role="status">{tr("Nenhum comando encontrado.")}</p>}
+        {matches.map((command,i)=><button type="button" key={command.label+"-"+i} className="command-item"
+          disabled={command.disabled} data-command-index={i} data-command-highlight={highlight===i||undefined}
+          onMouseEnter={()=>setHighlight(command.disabled ? null : i)}
+          onClick={()=>run(command)}>
+          {highlight === i && (
+            <m.span
+              layoutId="obs-command-highlight-bg"
+              className="obs-command-highlight-bg"
+              aria-hidden="true"
+              transition={reduced ? { duration: 0 } : { type: "spring", stiffness: 480, damping: 24, mass: 0.65 }}
+            />
+          )}
+          <span className="command-item-label">{command.label}</span>
+          {command.key&&<Shortcut keys={command.key}/>}
+        </button>)}
+      </div>
+    </LayoutGroup>
   </dialog>;
 }

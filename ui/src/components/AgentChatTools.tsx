@@ -34,7 +34,7 @@ export function AgentChatTools({chat}:{chat:AgentChatController}) {
   const {t}=useI18n();
   const api=window.pywebview?.api;
   const showCatalog=typeof api?.agent_chat_local_catalog==="function";
-  const showSkills=showCatalog||typeof api?.agent_chat_skills==="function"||typeof api?.agent_chat_add_skill==="function";
+  const showSkills=showCatalog||typeof api?.agent_chat_skills==="function"||typeof api?.agent_chat_builtin_skills==="function"||typeof api?.agent_chat_add_skill==="function";
   const [filter,setFilter]=useState("");
   if(!showSkills&&!api?.agent_chat_docs)return null;
   const query=filter.trim().toLocaleLowerCase();
@@ -64,8 +64,9 @@ export function AgentChatTools({chat}:{chat:AgentChatController}) {
             <input type="checkbox" checked={chat.selectedSkills.includes(skill.id)}
               disabled={!chat.provider?.available||busy||(!chat.selectedSkills.includes(skill.id)&&chat.selectedSkills.length>=AGENT_SKILL_LIMIT)}
               onChange={()=>chat.toggleSkill(skill.id)}/><bdi>{skill.label}</bdi>
+            {skill.builtin && <small className="agent-chat-skill-badge">{t("Padrão")}</small>}
           </label>
-          {!skill.fromFolder && api?.agent_chat_remove_skill && <button type="button" className="agent-chat-icon"
+          {!skill.fromFolder && !skill.builtin && api?.agent_chat_remove_skill && <button type="button" className="agent-chat-icon"
             aria-label={t("Remover skill {name}",{name:skill.label})} title={t("Remover skill {name}",{name:skill.label})}
             disabled={busy} onClick={()=>void chat.removeSkill(skill.id)}><X size={12} aria-hidden="true"/></button>}
         </div>)}

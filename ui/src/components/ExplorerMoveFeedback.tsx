@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from "react";
-import { Ban, FolderInput, FolderSearch } from "lucide-react";
+import { Ban, FolderInput, FolderSearch, Paperclip } from "lucide-react";
 import { useI18n } from "../i18n";
 import { DragPreview } from "./DragPreview";
 import type { ExplorerDrop } from "./explorer-drop";
@@ -8,6 +8,7 @@ import "./explorer-drag-feedback.css";
 
 const invalidLabels = {
   "choose-folder": "Escolha uma pasta",
+  "choose-file": "Arraste um arquivo",
   "same-folder": "Já está nesta pasta",
   "inside-itself": "Dentro da própria pasta",
 } as const;
@@ -19,12 +20,14 @@ export function ExplorerMoveFeedback({store}: {store: ExplorerDrop["feedback"]})
   const feedback = useSyncExternalStore(store.subscribe, store.getSnapshot);
   if (!feedback) return null;
   const {point, entry, inspection} = feedback;
-  const hint = inspection.destination
-    ? t("Mover para {folder}", {folder: inspection.destination.entry.name})
-    : t(invalidLabels[inspection.reason]);
-  const state = inspection.destination ? "move" : inspection.reason === "choose-folder" ? "waiting" : "blocked";
+  const hint = inspection.chatTarget
+    ? t("Anexar ao chat")
+    : inspection.destination
+      ? t("Mover para {folder}", {folder: inspection.destination.entry.name})
+      : t(invalidLabels[inspection.reason]);
+  const state = (inspection.destination || inspection.chatTarget) ? "move" : inspection.reason === "choose-folder" ? "waiting" : "blocked";
   const allowed = state === "waiting" ? undefined : state === "move";
-  const Cue = state === "move" ? FolderInput : state === "blocked" ? Ban : FolderSearch;
+  const Cue = inspection.chatTarget ? Paperclip : state === "move" ? FolderInput : state === "blocked" ? Ban : FolderSearch;
   // Keep the suffix pinned, but do not split dotted folders or simple dotfiles.
   const suffix = entry.kind === "file" ? entry.name.match(/[^./]([.][a-z0-9+_-]{1,16})$/i)?.[1] : undefined;
   const stem = suffix ? entry.name.slice(0,-suffix.length) : entry.name;

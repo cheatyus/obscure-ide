@@ -1,5 +1,6 @@
-import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type PointerEvent, type MouseEvent, type ReactNode } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type PointerEvent, type MouseEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
+import { LayoutGroup, m, useReducedMotion } from "motion/react";
 import { GripVertical, Move, PanelBottom } from "lucide-react";
 import { useI18n } from "../i18n";
 import {
@@ -200,6 +201,8 @@ export function ToolTabs({tools,group,region,onSelect,counters={},hideGroupGrip=
   counters?:Partial<Record<ToolViewId,number>>; hideGroupGrip?:boolean; end?:ReactNode;
 }){
   const {t}=useI18n();
+  const groupId=useId();
+  const reduced=useReducedMotion();
   const active=tools.activeIn(group);
   const strip=useRef<HTMLDivElement>(null);
   function select(view:ToolViewId){tools.activate(view);onSelect?.(view);}
@@ -234,16 +237,27 @@ export function ToolTabs({tools,group,region,onSelect,counters={},hideGroupGrip=
     if(button?.getClientRects().length){button.focus({preventScroll:true});tools.setFocus(null);}
   },[tools.focus,group]);
   return <div className="tool-strip">
-    <div role="tablist" className="wb-tabs tool-tabs" ref={strip} onKeyDown={keyboard}
-      aria-label={t(region==="panel"?"Ferramentas do painel":regions[region])}>
-      {group.views.map(view=><button type="button" className="tool-tab" role="tab"
-        key={view} id={`workbench-tool-${view}`} data-tool-tab={view} data-tool-drag={view}
-        aria-controls={`workbench-content-${view}`} aria-selected={active===view} tabIndex={active===view?0:-1}
-        title={t(toolLabels[view])} {...attrs(tools,{region,group:group.id,mode:"join",before:view})}
-        {...tools.grip({view},()=>select(view))}>
-        {t(toolLabels[view])}{!!counters[view]&&<span className="wb-count" aria-label={String(counters[view])}>{counters[view]}</span>}
-      </button>)}
-    </div>
+    <LayoutGroup id={`obs-tool-tabs-${groupId}`}>
+      <div role="tablist" className="wb-tabs tool-tabs" ref={strip} onKeyDown={keyboard}
+        aria-label={t(region==="panel"?"Ferramentas do painel":regions[region])}>
+        {group.views.map(view=><button type="button" className="tool-tab" role="tab"
+          key={view} id={`workbench-tool-${view}`} data-tool-tab={view} data-tool-drag={view}
+          aria-controls={`workbench-content-${view}`} aria-selected={active===view} tabIndex={active===view?0:-1}
+          title={t(toolLabels[view])} {...attrs(tools,{region,group:group.id,mode:"join",before:view})}
+          {...tools.grip({view},()=>select(view))}>
+          {active===view && (
+            <m.span
+              layoutId="obs-tool-tab-indicator"
+              className="obs-tool-tab-indicator"
+              aria-hidden="true"
+              transition={reduced ? { duration: 0 } : { type: "spring", stiffness: 480, damping: 24, mass: 0.65 }}
+            />
+          )}
+          <span className="tool-tab-text">{t(toolLabels[view])}</span>
+          {!!counters[view]&&<span className="wb-count tabular-nums" aria-label={String(counters[view])}>{counters[view]}</span>}
+        </button>)}
+      </div>
+    </LayoutGroup>
     {!hideGroupGrip && <button type="button" className="wb-icon-button tool-group-grip" title={t("Mover grupo de ferramentas")}
       aria-label={t("Mover grupo de ferramentas")} data-tool-group-grip={group.id} {...tools.grip({group:group.id})}>
       <GripVertical size={13} aria-hidden="true"/>
@@ -267,8 +281,14 @@ function ToolLeaf({tools,group,region,hideTabs=false,onSelect,counters,end}:{
       const x=node.clientWidth,y=node.clientHeight;
       setBounds(previous=>previous.x===x&&previous.y===y?previous:{x,y});
     }
-    measure();const observer=new ResizeObserver(measure);observer.observe(node);
-    return ()=>observer.disconnect();
+    measure();
+    let raf=0;
+    const observer=new ResizeObserver(()=>{
+      if(raf) cancelAnimationFrame(raf);
+      raf=requestAnimationFrame(()=>{raf=0;measure();});
+    });
+    observer.observe(node);
+    return ()=>{if(raf) cancelAnimationFrame(raf);observer.disconnect();};
   },[]);
   return <div className="tool-group" data-tool-container={group.id} ref={leaf}>
     {!hideTabs && <ToolTabs tools={tools} group={group} region={region} onSelect={onSelect} counters={counters} end={end}/>}
@@ -317,8 +337,14 @@ function ToolFork({tools,region,node,onSelect,counters}:{tools:ToolWorkbench;reg
       const size=Math.max(0,(axis==="columns"?el.clientWidth:el.clientHeight)-6);
       setEffective(previous=>previous.axis===axis&&previous.size===size?previous:{axis,size});
     };
-    measure();const observer=new ResizeObserver(measure);observer.observe(el);
-    return ()=>observer.disconnect();
+    measure();
+    let raf=0;
+    const observer=new ResizeObserver(()=>{
+      if(raf) cancelAnimationFrame(raf);
+      raf=requestAnimationFrame(()=>{raf=0;measure();});
+    });
+    observer.observe(el);
+    return ()=>{if(raf) cancelAnimationFrame(raf);observer.disconnect();};
   },[node.axis]);
   const {axis,size}=effective, min=Math.ceil(size*.15), max=Math.max(min,Math.floor(size*.85));
   const value=Math.max(min,Math.min(max,Math.round(size*node.ratio)));

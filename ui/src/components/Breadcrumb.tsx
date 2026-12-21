@@ -18,23 +18,24 @@ export function Breadcrumb({
     <nav className="breadcrumb-trail" aria-label={tr("Caminho do arquivo")}>
       {dirs.map((dir, i) => (
         <span key={dir.id} className="crumb-segment">
-          {i > 0 && <ChevronRight size={12} />}
+          {i > 0 && <ChevronRight size={11} className="crumb-sep" aria-hidden="true" />}
           <button
+            type="button"
             title={tr("Revelar pasta {name}", {name:dir.name})}
             onClick={() =>
               reveal({ ...dir, ancestors: dirs.slice(root ? 1 : 0, i) })
             }
           >
-            {i === 0 && <Folder size={13} />}
-            <span>{dir.name}</span>
+            {i === 0 && <Folder size={12} aria-hidden="true" />}
+            <span><bdi>{dir.name}</bdi></span>
           </button>
         </span>
       ))}
       {current && (
-        <span className="crumb-segment">
-          {dirs.length > 0 && <ChevronRight size={12} />}
+        <span className="crumb-segment crumb-current">
+          {dirs.length > 0 && <ChevronRight size={11} className="crumb-sep" aria-hidden="true" />}
           <FileGlyph name={current.name} kind={current.kind} size={13} />
-          <strong aria-current="location">{current.name}</strong>
+          <strong aria-current="location"><bdi>{current.name}</bdi></strong>
         </span>
       )}
     </nav>
