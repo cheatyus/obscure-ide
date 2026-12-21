@@ -7,7 +7,7 @@ Abra **Obscure Project > Abrir Obscure.cmd** e selecione **Chat**. O painel fica
 
 | Provedor | Uso da assinatura em app externo | Nesta instalação |
 | --- | --- | --- |
-| **Antigravity** | O Google permite usar o runtime oficial, sem modificações, por ACP. A conta e o plano determinam o catálogo. O CLI pode carregar hooks e ferramentas do usuário; o Obscure não o inicia automaticamente. [FAQ](https://antigravity.google/docs/faq/#can-i-use-third-party-software-such-as-hermes-openclaw-opencode-or-claude-code-with-my-antigravity-account) · [ACP](https://antigravity.google/docs/ide/extensions/acp/) | Conector ACP não habilitado. Não acessa ou copia credenciais do Google. |
+| **Antigravity** | O Google permite usar o runtime oficial, sem modificações, por ACP (`agy acp`). A conta e o plano determinam o catálogo, os níveis de pensamento e as permissões. | Conector oficial ACP em **Configurações → Chat → Conexões → Entrar com Antigravity** (requer o Antigravity CLI `agy`). |
 | **ChatGPT / Codex** | [Sign in with ChatGPT](https://developers.openai.com/siwc/token-sharing-open-source) permite que apps abertos/locais peçam autorização separada para usar a franquia de contas elegíveis. Isso não importa sessões, ferramentas ou todos os modelos do Codex. | A conexão é iniciada em **Configurações → Chat → Conexões → Entrar com ChatGPT**, no navegador. O provedor separado **OpenAI API** usa `OPENAI_API_KEY` do processo, com a cobrança da API. |
 | **Claude Code** | A [assinatura comum não pode ser roteada por um app de terceiros](https://code.claude.com/docs/en/legal-and-compliance). O [Linked billing](https://platform.claude.com/docs/en/manage-claude/oauth-apps/linked-billing) exige uma organização com acesso e faturamento próprio de API. | O provedor separado **Claude API** usa `ANTHROPIC_API_KEY` do processo. Não importa a sessão do Claude Code. |
 
@@ -26,7 +26,7 @@ São aceitos endereços HTTPS e endereços HTTP locais de loopback. Não são ac
 
 - **Catálogo local:** salve `SKILL.md` dentro de `%USERPROFILE%\.obscurecode\skills` e agentes Markdown dentro de `%USERPROFILE%\.obscurecode\agents`. Use **Atualizar catálogo local** para reler o diretório. Digite `/skill nome` para selecioná-la sem enviar a mensagem. São listados até 512 itens por tipo, incluindo arquivos em subpastas.
 - **Agentes:** escolha um agente local no seletor. Ele é um conjunto de instruções de texto, sem execução de programas. O histórico enviado é separado por provedor e agente. O texto do agente e das skills selecionadas soma até 8 KiB por mensagem; o restante do catálogo não é enviado.
-- **Acesso:** os modos a seguir só se aplicam à pasta aberta e explicitamente autorizada. Sem autorização, o chat não ganha ferramentas.
+- **Acesso:** os modos a seguir se aplicam ao workspace aberto ou, no modo Full Access, também ao computador autorizado pelo usuário.
 - **Anexos:** selecione arquivos de texto pelo botão **Anexar texto**. Os nomes aparecem no compositor antes do envio. A resposta derivada de anexos não entra no próximo histórico por padrão. Não há envio de imagem ou áudio nesta versão.
 
 - **Skills:** importe manualmente um `SKILL.md` como texto. Marque apenas as que devem ser enviadas com a próxima mensagem. O Obscure não executa scripts, não lê arquivos incluídos e não importa a pasta de skills de outro programa.
@@ -41,16 +41,18 @@ A prévia é validada com serviços simulados. Disponibilidade, modelos e cobran
 ## Seletores e largura do chat
 
 - Troque ou configure o provedor em **Configurações → Chat → Conexões**. O menu do compositor lista apenas os modelos disponíveis daquele provedor.
-- Abra o único seletor do modelo para ver o esforço e mudar o modelo no mesmo quadro. A barra só usa os níveis informados no catálogo da conta; Padrão não envia um nível explícito.
-- **Fast (1,5×)** só aparece quando o catálogo da conexão ChatGPT anuncia o modo naquele modelo. Fica desligado por padrão, pode consumir mais franquia e não garante um ganho fixo de velocidade.
+- Abra o único seletor do modelo para ver o esforço e mudar o modelo no mesmo quadro. A barra mostra apenas os níveis reais informados no catálogo do modelo, iniciando no nível padrão declarado pelo provedor.
+- Selos de velocidade (**1,5×**, **2×** ou **Fast**) aparecem na lista e no botão apenas quando o catálogo do modelo anuncia esse tier; o modo fica desligado por padrão e pode consumir mais franquia.
 - Arraste a borda esquerda do chat para mudar a largura. Com a divisória em foco, as setas esquerda e direita também a ajustam.
 
-## Modos de acesso ao workspace
+## Modos de acesso ao workspace e PC
 
-Abra uma pasta de projeto e selecione um modelo ChatGPT que suporte as ferramentas desta integração. No seletor de acesso, autorize a pasta. O conteúdo dos arquivos lidos pode fazer parte das solicitações enviadas ao ChatGPT. Fechar o workspace ou trocar de conta invalida o acesso.
+Escolha o modo de permissões diretamente no seletor de acesso do compositor:
 
-- **Request View:** solicita aprovação para cada ação.
-- **Automático:** lista e lê arquivos elegíveis sem pedir aprovação a cada consulta; criação e edição exigem revisão.
-- **Turbo:** lista, lê e cria novos arquivos elegíveis sem aprovações intermediárias. Sobrescrever um arquivo existente ainda exige revisão.
+- **Só conversar:** apenas texto, sem acesso a arquivos ou comandos.
+- **Request View:** solicita aprovação antes de cada leitura, edição, criação, exclusão ou comando.
+- **Automático:** lista e lê arquivos elegíveis da pasta aberta sem pedir aprovação; alterações e comandos exigem revisão.
+- **Turbo:** lista, lê, cria e edita arquivos elegíveis na pasta aberta automaticamente; exclusões e comandos exigem revisão.
+- **Full Access:** acesso total autorizado pelo usuário no workspace e no computador, permitindo ler, criar, editar e apagar arquivos e executar comandos automaticamente sem aprovações intermediárias.
 
-O painel mostra as mudanças confirmadas e pode abrir os arquivos na aba de edição. Não há shell livre, execução arbitrária de código, acesso fora da pasta ou ferramentas web para o agente. Arquivos sensíveis, links e gravações binárias são bloqueados. Alguns modelos e contas não oferecem ferramentas ou modo rápido; o Obscure não apresenta esses recursos como disponíveis quando faltam as capacidades.
+O painel mostra as mudanças confirmadas, os comandos executados e permite abrir os arquivos modificados na aba de edição.

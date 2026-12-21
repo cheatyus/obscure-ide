@@ -100,8 +100,3 @@ Ao relatar um problema, inclua a versão do Obscure, a versão do Windows, o idi
 A branch `main` acompanha a versão estável. As tags antigas permanecem acessíveis; os ZIPs portáteis ficam em **Releases**, não no histórico do código. Consulte o [histórico Git](docs/HISTORICO-GIT.md) para saber como as primeiras versões foram importadas.
 
 Código do projeto sob [licença MIT](LICENSE). Os avisos do Code - OSS, das fontes e dos temas reaproveitados ficam em `code-oss/`, `notices/` e `ui/public/notices/`.
-
-
-## Revisão 0.6.8-r5
-
-Compositor do chat redesenhado: painel integrado, menus compactos acima da caixa, seletores de modelo e agente e respostas em Markdown. Modos de acesso exibidos como prévia visual, sem execução de comandos. A versão dentro do aplicativo continua 0.6.8.
