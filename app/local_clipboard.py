@@ -65,3 +65,59 @@ def clipboard_text() -> str:
             kernel32.GlobalUnlock(handle)
     finally:
         user32.CloseClipboard()
+
+
+def write_clipboard_text(text: str) -> bool:
+    if os.name != "nt":
+        raise RuntimeError("A gravação nativa da área de transferência é exclusiva do Windows.")
+    if not isinstance(text, str):
+        raise ValueError("Conteúdo inválido para copiar.")
+    raw = (text + "\0").encode("utf-16-le")
+    if len(raw) > MAX_BYTES:
+        raise ValueError("O texto da área de transferência excede o limite de 2 MiB.")
+    user32, kernel32 = ctypes.WinDLL("user32"), ctypes.WinDLL("kernel32")
+    user32.OpenClipboard.argtypes = [wintypes.HWND]
+    user32.OpenClipboard.restype = wintypes.BOOL
+    user32.CloseClipboard.argtypes = []
+    user32.CloseClipboard.restype = wintypes.BOOL
+    user32.EmptyClipboard.argtypes = []
+    user32.EmptyClipboard.restype = wintypes.BOOL
+    user32.SetClipboardData.argtypes = [wintypes.UINT, wintypes.HANDLE]
+    user32.SetClipboardData.restype = wintypes.HANDLE
+    kernel32.GlobalAlloc.argtypes = [wintypes.UINT, ctypes.c_size_t]
+    kernel32.GlobalAlloc.restype = wintypes.HGLOBAL
+    kernel32.GlobalLock.argtypes = [wintypes.HGLOBAL]
+    kernel32.GlobalLock.restype = ctypes.c_void_p
+    kernel32.GlobalUnlock.argtypes = [wintypes.HGLOBAL]
+    kernel32.GlobalUnlock.restype = wintypes.BOOL
+    kernel32.GlobalFree.argtypes = [wintypes.HGLOBAL]
+    kernel32.GlobalFree.restype = wintypes.HGLOBAL
+
+    gmem_moveable = 0x0002
+    handle = kernel32.GlobalAlloc(gmem_moveable, len(raw))
+    if not handle:
+        raise RuntimeError("Não foi possível alocar memória para copiar.")
+    ptr = kernel32.GlobalLock(handle)
+    if not ptr:
+        kernel32.GlobalFree(handle)
+        raise RuntimeError("Não foi possível gravar na área de transferência.")
+    try:
+        ctypes.memmove(ptr, raw, len(raw))
+    finally:
+        kernel32.GlobalUnlock(handle)
+
+    for _ in range(5):
+        if user32.OpenClipboard(None):
+            break
+        time.sleep(.012)
+    else:
+        kernel32.GlobalFree(handle)
+        raise RuntimeError("A área de transferência está ocupada. Tente copiar novamente.")
+    try:
+        user32.EmptyClipboard()
+        if not user32.SetClipboardData(CF_UNICODETEXT, handle):
+            kernel32.GlobalFree(handle)
+            raise RuntimeError("Não foi possível gravar na área de transferência.")
+        return True
+    finally:
+        user32.CloseClipboard()

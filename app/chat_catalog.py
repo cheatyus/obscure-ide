@@ -13,7 +13,7 @@ import stat
 from threading import RLock
 
 MAX_ITEMS = 512
-MAX_TEXT_BYTES = 64 * 1024
+MAX_TEXT_BYTES = 256 * 1024
 _MAX_METADATA_BYTES = 4096
 _MAX_ENTRIES = 8192
 _MAX_DIRECTORIES = 2048
@@ -26,7 +26,7 @@ _GENERIC_FILES = {"readme.md", "changelog.md", "contributing.md", "license.md"}
 _MESSAGES = {
     "invalid_kind": "Choose Skills or Agents.",
     "not_found": "This catalog item is unavailable. Refresh the list.",
-    "invalid_text": "The selected item must be nonempty UTF-8 text, up to 64 KiB.",
+    "invalid_text": "The selected item must be nonempty UTF-8 text, up to 256 KiB.",
 }
 
 
@@ -181,7 +181,7 @@ def _scalar(value):
     return value
 
 
-def _metadata(prefix, fallback):
+def _metadata(prefix, fallback, *, allow_heading=True):
     # Interpret only two benign display fields, not YAML objects, scripts or hooks.
     lines = prefix.decode("utf-8-sig", errors="ignore").splitlines()
     fields = {}
@@ -203,7 +203,7 @@ def _metadata(prefix, fallback):
                     fields[field] += " " + line.strip()
                 else:
                     field = None
-    elif lines and lines[0].startswith("# "):
+    elif allow_heading and lines and lines[0].startswith("# "):
         fields["name"] = lines[0][2:]
     label = _text_line(fields.get("name", ""), 80) or _text_line(fallback, 80)
     return label or "Untitled", _text_line(fields.get("description", ""), 240)
@@ -228,10 +228,10 @@ class _Item:
 
 
 def _item(kind, relative, prefix):
-    stem = relative.stem
-    if stem.casefold() in {"skill", "agent"} and len(relative.parts) > 1:
-        stem = relative.parent.name
-    label, description = _metadata(prefix, stem)
+    raw_stem = relative.stem
+    generic_entry = raw_stem.casefold() in {"skill", "agent"}
+    stem = relative.parent.name if generic_entry and len(relative.parts) > 1 else raw_stem
+    label, description = _metadata(prefix, stem, allow_heading=generic_entry)
     name = relative.as_posix()
     if os.name == "nt":  # Windows preserves case, but renaming case alone is the same item.
         name = name.casefold()

@@ -20,8 +20,9 @@ from agent_chat_services import AgentChatServices
 from host_locale import DEFAULT_LOCALE, QUIT_CONFIRMATION, error_text, for_dialog, normalize_locale, profile_locale, translate
 from preferences import Preferences
 from win_chrome import WinChrome
+from win_notifications import ensure_windows_identity, notify_completion
 
-VERSION = "0.6.8"
+VERSION = "0.6.9"
 ROOT = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parents[1]))
 
 
@@ -140,6 +141,27 @@ class Dialogs:
         threading.Thread(target=self.window.destroy, daemon=True).start()
         return True
 
+    def notify_os(self, title, body, kind="info", *, show_banner=True, play_sound=True):
+        if os.name != "nt" or self.window is None or not hasattr(self.window, "native"):
+            return False
+        clean_title = " ".join(str(title or "Obscure").split())[:80] or "Obscure"
+        clean_body = " ".join(str(body or "").split())[:240]
+        if not clean_body:
+            return False
+        hwnd = None
+        try:
+            hwnd = int(self.window.native.Handle.ToInt64())
+        except Exception:
+            hwnd = None
+        return notify_completion(
+            hwnd=hwnd,
+            title=clean_title,
+            body=clean_body,
+            kind=kind,
+            show_banner=bool(show_banner),
+            play_sound=bool(play_sound),
+        )
+
 
 class ChromeApi(AgentChatServices, WorkbenchServices, Api):
     def __init__(self, native, gate, profile_name=None):
@@ -150,6 +172,22 @@ class ChromeApi(AgentChatServices, WorkbenchServices, Api):
     def _close_services(self):
         self._close_agent_chat()
         super()._close_services()
+
+    def desktop_notify(self, title="Obscure", body="", kind="info", show_banner=True, play_sound=True):
+        def send():
+            clean_title = " ".join(str(title or "Obscure").split())[:80] or "Obscure"
+            clean_body = " ".join(str(body or "").split())[:240]
+            clean_kind = kind if kind in ("error", "attention") else "info"
+            if bool(show_banner) and bool(play_sound):
+                return self._native.dialogs.notify_os(clean_title, clean_body, clean_kind)
+            return self._native.dialogs.notify_os(
+                clean_title,
+                clean_body,
+                clean_kind,
+                show_banner=bool(show_banner),
+                play_sound=bool(play_sound),
+            )
+        return self._reply(send)
 
     def begin_title_drag(self):
         def start():
@@ -205,7 +243,7 @@ def wire_guard(window, ready, dialogs):
 
         view.NavigationStarting += on_navigate
         try:
-            view.AllowExternalDrop = False
+            view.AllowExternalDrop = True
         except Exception:
             # The external-drop setting may be unavailable before initialization;
             # NavigationStarting above still blocks any non-app destination.
@@ -282,6 +320,8 @@ def main(argv=None):
 
 def launch(opt):
     import webview
+    if os.name == "nt" and not opt.self_check:
+        ensure_windows_identity()
     webview.settings["ALLOW_DOWNLOADS"] = False
     webview.settings["ALLOW_FILE_URLS"] = False
     webview.settings["OPEN_EXTERNAL_LINKS_IN_BROWSER"] = False

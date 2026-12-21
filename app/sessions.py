@@ -583,6 +583,23 @@ class _Session:
                     "running": exit_code is None, "exit_code": exit_code,
                     "dropped": after < first - 1, "ports": ports}
 
+    def tail_text(self, max_chars=8000):
+        with self.lock:
+            exit_code = self.exit_code if self.ended_readers == 2 else None
+            raw = "".join(row.get("text", "") for row in self.chunks)
+            if len(raw) > max_chars:
+                raw = raw[-max_chars:]
+            return {
+                "id": self.id,
+                "label": self.label,
+                "profile": self.profile,
+                "kind": self.kind,
+                "cwd": str(self.cwd),
+                "running": exit_code is None,
+                "exit_code": exit_code,
+                "output": raw,
+            }
+
     def interrupt(self):
         if not self.conpty or self.process.poll() is not None or self.stop_event.is_set():
             return {"interrupted": False}
@@ -953,6 +970,11 @@ class LocalSessions:
 
     def poll(self, key, after=0):
         return self._get(key, allow_retired=True).poll(after)
+
+    def list_terminal_snapshots(self, max_chars=8000):
+        with self._lock:
+            sessions = list(self._sessions.values())[-8:]
+        return [session.tail_text(max_chars=max_chars) for session in reversed(sessions)]
 
     def stop(self, key):
         return self._get(key).stop()

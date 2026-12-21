@@ -20,9 +20,9 @@ _MAX_MODEL_BYTES = 1 << 20
 _MAX_RESPONSE_BYTES = 2 << 20
 _MAX_EVENT_BYTES = 64 << 10
 _MAX_OUTPUT_BYTES = 512 << 10
-_MAX_REQUEST_BYTES = 256 << 10
+_MAX_REQUEST_BYTES = 2048 << 10
 _MAX_TURNS = 64
-_MAX_TEXT = 64 << 10
+_MAX_TEXT = 1024 << 10
 _MAX_MODELS = 512
 _BASE_ERROR = "Informe uma URL base HTTPS ou HTTP no loopback local, sem chaves, parâmetros ou credenciais."
 _MODEL_ERROR = "Informe um identificador de modelo válido."
@@ -390,9 +390,11 @@ class CompatibleChat:
 
         return self._call("GET", "/models", None, "application/json", end, cancel, parse)
 
-    def stream(self, history, model: str | None, emit, cancel=None) -> None:
-        """Send plain chat messages, publishing only assistant text deltas."""
+    def stream(self, history, model: str | None, emit, cancel=None, *, workspace_handler=None) -> None:
+        """Send chat messages, optionally executing workspace/PC tools when authorized."""
         _check_cancel(cancel)
+        if workspace_handler is not None:
+            return self._stream_workspace(history, model, emit, cancel, workspace_handler)
         body = _payload(history, model)
         end = monotonic() + _STREAM_TIMEOUT
         size = 0
@@ -410,11 +412,27 @@ class CompatibleChat:
                 raise CompatibleChatError("limited")
             emit(text)
 
+        def emit_thinking_from(payload: dict):
+            think = getattr(emit, "thinking", None)
+            if not callable(think) or not isinstance(payload, dict):
+                return
+            choices = payload.get("choices")
+            if not isinstance(choices, list) or not choices or not isinstance(choices[0], dict):
+                return
+            msg = choices[0].get("delta") or choices[0].get("message")
+            if isinstance(msg, dict):
+                for key in ("reasoning_content", "reasoning"):
+                    val = msg.get(key)
+                    if isinstance(val, str) and val:
+                        think(val)
+
         def consume(response):
             mime = response.getheader("Content-Type", "").split(";", 1)[0].strip().casefold()
             blocks = _blocks(response, _MAX_RESPONSE_BYTES, end, cancel)
             if mime in ("application/json", "application/problem+json"):
-                text, _ = _parts(_json(b"".join(blocks)), streaming=False)
+                parsed = _json(b"".join(blocks))
+                emit_thinking_from(parsed)
+                text, _ = _parts(parsed, streaming=False)
                 publish(text)
             elif mime == "text/event-stream":
                 finished = False
@@ -424,7 +442,9 @@ class CompatibleChat:
                         finished = True
                         break
                     if event:
-                        text, ended = _parts(_json(event), streaming=True)
+                        parsed = _json(event)
+                        emit_thinking_from(parsed)
+                        text, ended = _parts(parsed, streaming=True)
                         publish(text)
                         if ended:
                             finished = True
@@ -438,3 +458,140 @@ class CompatibleChat:
                 raise CompatibleChatError("empty")
 
         self._call("POST", "/chat/completions", body, "text/event-stream, application/json", end, cancel, consume)
+
+    def _stream_workspace(self, history, model: str | None, emit, cancel, handler) -> None:
+        from chat_workspace_tools import MAX_REQUESTS, MAX_SECONDS, NAMESPACE, flat_function_tools, sanitize_tool_result, validate_tool_args
+        allow_pc = bool(getattr(handler, "allow_pc", False))
+        base = json.loads(_payload(history, model).decode("utf-8"))
+        messages = list(base["messages"])
+        tools = flat_function_tools()
+        end = monotonic() + max(_STREAM_TIMEOUT, MAX_SECONDS)
+        size = 0
+
+        def publish(text):
+            nonlocal size
+            if not text:
+                return
+            _check_cancel(cancel)
+            size += len(text.encode("utf-8"))
+            if size > _MAX_OUTPUT_BYTES:
+                raise CompatibleChatError("limited")
+            emit(text)
+
+        for round_index in range(MAX_REQUESTS):
+            _check_cancel(cancel)
+            req = {"model": base["model"], "messages": messages, "stream": True}
+            if round_index < MAX_REQUESTS - 1:
+                req["tools"] = tools
+                req["tool_choice"] = "auto"
+            body = json.dumps(req, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+            if len(body) > 1024 * 1024:
+                raise CompatibleChatError("history")
+            round_text = []
+            calls_by_index: dict[int, dict] = {}
+            finish_reason = None
+
+            def consume(response):
+                nonlocal finish_reason
+                mime = response.getheader("Content-Type", "").split(";", 1)[0].strip().casefold()
+                blocks = _blocks(response, _MAX_RESPONSE_BYTES, end, cancel)
+                if mime in ("application/json", "application/problem+json"):
+                    payload = _json(b"".join(blocks))
+                    choices = payload.get("choices") or []
+                    if not isinstance(choices, list) or not choices or not isinstance(choices[0], dict):
+                        raise CompatibleChatError("response")
+                    msg = choices[0].get("message") or {}
+                    finish_reason = choices[0].get("finish_reason") or "stop"
+                    think = getattr(emit, "thinking", None)
+                    if callable(think):
+                        for rkey in ("reasoning_content", "reasoning"):
+                            if isinstance(msg.get(rkey), str) and msg[rkey]:
+                                think(msg[rkey])
+                    if isinstance(msg.get("content"), str) and msg["content"]:
+                        round_text.append(msg["content"])
+                        publish(msg["content"])
+                    for idx, tc in enumerate(msg.get("tool_calls") or []):
+                        if isinstance(tc, dict):
+                            fn = tc.get("function") or {}
+                            calls_by_index[idx] = {
+                                "id": tc.get("id") or f"call_{idx}",
+                                "type": "function",
+                                "function": {"name": fn.get("name", ""), "arguments": fn.get("arguments", "")},
+                            }
+                elif mime == "text/event-stream":
+                    finished = False
+                    for event in _events(blocks):
+                        _check_cancel(cancel)
+                        if event.strip() == b"[DONE]":
+                            finished = True
+                            break
+                        if not event:
+                            continue
+                        payload = _json(event)
+                        choices = payload.get("choices")
+                        if not isinstance(choices, list):
+                            raise CompatibleChatError("response")
+                        if not choices:
+                            continue
+                        choice = choices[0]
+                        delta = choice.get("delta") or {}
+                        think = getattr(emit, "thinking", None)
+                        if callable(think):
+                            for rkey in ("reasoning_content", "reasoning"):
+                                if isinstance(delta.get(rkey), str) and delta[rkey]:
+                                    think(delta[rkey])
+                        if isinstance(delta.get("content"), str) and delta["content"]:
+                            round_text.append(delta["content"])
+                            publish(delta["content"])
+                        for tc in delta.get("tool_calls") or []:
+                            if not isinstance(tc, dict):
+                                continue
+                            idx = tc.get("index", 0)
+                            slot = calls_by_index.setdefault(
+                                idx,
+                                {"id": "", "type": "function", "function": {"name": "", "arguments": ""}},
+                            )
+                            if isinstance(tc.get("id"), str) and tc["id"]:
+                                slot["id"] = tc["id"]
+                            fn = tc.get("function") or {}
+                            if isinstance(fn.get("name"), str) and fn["name"]:
+                                slot["function"]["name"] += fn["name"]
+                            if isinstance(fn.get("arguments"), str) and fn["arguments"]:
+                                slot["function"]["arguments"] += fn["arguments"]
+                        if isinstance(choice.get("finish_reason"), str) and choice["finish_reason"]:
+                            finish_reason = choice["finish_reason"]
+                            finished = True
+                    if not finished:
+                        raise CompatibleChatError("incomplete")
+                else:
+                    raise CompatibleChatError("response")
+
+            self._call("POST", "/chat/completions", body, "text/event-stream, application/json", end, cancel, consume)
+            ordered_calls = [calls_by_index[k] for k in sorted(calls_by_index)]
+            if not ordered_calls:
+                if not size and not round_text:
+                    raise CompatibleChatError("empty")
+                return
+            messages.append({
+                "role": "assistant",
+                "content": "".join(round_text) or None,
+                "tool_calls": ordered_calls,
+            })
+            prefix = f"{NAMESPACE}__"
+            for tc in ordered_calls:
+                fn_name = tc["function"]["name"]
+                if not isinstance(fn_name, str) or not fn_name.startswith(prefix):
+                    raise CompatibleChatError("response")
+                action = fn_name[len(prefix):]
+                try:
+                    raw_args = json.loads(tc["function"]["arguments"] or "{}")
+                    args = validate_tool_args(action, raw_args, allow_pc=allow_pc)
+                except ValueError:
+                    raise CompatibleChatError("response") from None
+                clean = sanitize_tool_result(action, handler(action, args))
+                messages.append({
+                    "role": "tool",
+                    "tool_call_id": tc["id"],
+                    "content": json.dumps(clean, ensure_ascii=False, separators=(",", ":")),
+                })
+        raise CompatibleChatError("service")

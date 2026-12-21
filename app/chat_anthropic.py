@@ -65,6 +65,7 @@ _EVENT_ERRORS = {
     "timeout_error": "timeout",
 }
 _TEXT_EVENTS = {"content_block_start", "content_block_delta", "message_stop", "error"}
+_TOOL_EVENTS = _TEXT_EVENTS | {"content_block_stop", "message_delta"}
 
 
 class AnthropicChatError(RuntimeError):
@@ -140,7 +141,8 @@ def _json_object(raw: bytes) -> dict:
     return decoded
 
 
-def _events(response: _Response, cancel: Event, deadline: float) -> Iterator[tuple[str, dict]]:
+def _events(response: _Response, cancel: Event, deadline: float, allowed: set[str] | None = None) -> Iterator[tuple[str, dict]]:
+    valid_events = allowed or _TEXT_EVENTS
     event, parts, event_bytes, stream_bytes = "", [], 0, 0
     while True:
         _check(cancel, deadline)
@@ -154,12 +156,12 @@ def _events(response: _Response, cancel: Event, deadline: float) -> Iterator[tup
             raise AnthropicChatError("response_too_large")
         line = line.rstrip(b"\r\n")
         if not line:
-            if parts and (not event or event in _TEXT_EVENTS):
+            if parts and (not event or event in valid_events):
                 payload = _json_object(b"\n".join(parts))
                 kind = payload.get("type")
                 if not isinstance(kind, str) or (event and event != kind):
                     raise AnthropicChatError("invalid_response")
-                if kind in _TEXT_EVENTS:
+                if kind in valid_events:
                     yield kind, payload
             event, parts, event_bytes = "", [], 0
         elif line.startswith(b"event:"):
@@ -282,6 +284,8 @@ class AnthropicAdapter:
         model: str | None,
         emit: Callable[[str], None],
         cancel: Event,
+        *,
+        workspace_handler=None,
     ) -> None:
         _check(cancel)
         if not _model_id(model):
@@ -290,6 +294,8 @@ class AnthropicAdapter:
         messages = _request_messages(history)
         if key in model or any(key in item["content"] for item in messages):
             raise AnthropicChatError("invalid_request")
+        if workspace_handler is not None:
+            return self._stream_workspace(key, model, messages, emit, cancel, workspace_handler)
         body = json.dumps({
             "model": model, "messages": messages, "stream": True, "max_tokens": _MAX_OUTPUT_TOKENS,
         }, ensure_ascii=False).encode("utf-8")
@@ -297,6 +303,7 @@ class AnthropicAdapter:
             raise AnthropicChatError("invalid_request")
         deadline = monotonic() + _STREAM_TIMEOUT
         output, pending = 0, ""
+        think = getattr(emit, "thinking", None)
         with self._request("POST", "/v1/messages", key, cancel, deadline, body=body,
                            accept="text/event-stream") as response:
             for kind, payload in _events(response, cancel, deadline):
@@ -313,6 +320,11 @@ class AnthropicAdapter:
                         raise AnthropicChatError("empty_response")
                     return
                 block = payload.get("content_block" if kind == "content_block_start" else "delta")
+                if isinstance(block, dict) and block.get("type") == "thinking_delta" and callable(think):
+                    tchunk = block.get("thinking")
+                    if isinstance(tchunk, str) and tchunk:
+                        think(tchunk.replace(key, "[redacted]"))
+                    continue
                 block_type = "text" if kind == "content_block_start" else "text_delta"
                 if not isinstance(block, dict) or block.get("type") != block_type:
                     continue  # No tools, attachments, or private thinking.
@@ -337,3 +349,137 @@ class AnthropicAdapter:
                 _check(cancel, deadline)
                 if ready:
                     emit(ready)
+
+    def _stream_workspace(self, key: str, model: str, messages: list[dict], emit: Callable[[str], None], cancel: Event, handler) -> None:
+        from chat_workspace_tools import MAX_REQUESTS, MAX_SECONDS, NAMESPACE, _ACTIONS, _FIELD_DESCRIPTION, sanitize_tool_result, validate_tool_args
+        allow_pc = bool(getattr(handler, "allow_pc", False))
+        tools = [
+            {
+                "name": f"{NAMESPACE}__{action}",
+                "description": description,
+                "input_schema": {
+                    "type": "object",
+                    "additionalProperties": False,
+                    "required": list(fields),
+                    "properties": {k: {"type": "string", "description": _FIELD_DESCRIPTION[k]} for k in fields},
+                },
+            }
+            for action, (description, fields) in _ACTIONS.items()
+        ]
+        convo: list[dict] = list(messages)
+        deadline = monotonic() + max(_STREAM_TIMEOUT, MAX_SECONDS)
+        output_chars = 0
+        for round_index in range(MAX_REQUESTS):
+            _check(cancel, deadline)
+            req_obj = {"model": model, "messages": convo, "stream": True, "max_tokens": _MAX_OUTPUT_TOKENS}
+            if round_index < MAX_REQUESTS - 1:
+                req_obj["tools"] = tools
+            body = json.dumps(req_obj, ensure_ascii=False).encode("utf-8")
+            if len(body) > 1024 * 1024:
+                raise AnthropicChatError("invalid_request")
+            blocks: dict[int, dict] = {}
+            stop_reason = None
+            pending = ""
+            with self._request("POST", "/v1/messages", key, cancel, deadline, body=body,
+                               accept="text/event-stream") as response:
+                for kind, payload in _events(response, cancel, deadline, _TOOL_EVENTS):
+                    if kind == "error":
+                        error = payload.get("error")
+                        tag = error.get("type") if isinstance(error, dict) else None
+                        code = _EVENT_ERRORS.get(tag, "service_error") if isinstance(tag, str) else "service_error"
+                        raise AnthropicChatError(code)
+                    if kind == "content_block_start":
+                        idx = payload.get("index")
+                        blk = payload.get("content_block")
+                        if isinstance(idx, int) and isinstance(blk, dict):
+                            if blk.get("type") == "text":
+                                blocks[idx] = {"type": "text", "text": blk.get("text", "")}
+                            elif blk.get("type") == "thinking":
+                                blocks[idx] = {"type": "thinking", "thinking": blk.get("thinking", "")}
+                            elif blk.get("type") == "tool_use":
+                                blocks[idx] = {
+                                    "type": "tool_use",
+                                    "id": blk.get("id", ""),
+                                    "name": blk.get("name", ""),
+                                    "raw_input": "",
+                                    "input": blk.get("input") if isinstance(blk.get("input"), dict) else {},
+                                }
+                    elif kind == "content_block_delta":
+                        idx = payload.get("index")
+                        delta_obj = payload.get("delta")
+                        if isinstance(idx, int) and isinstance(delta_obj, dict) and idx in blocks:
+                            if delta_obj.get("type") == "thinking_delta":
+                                tchunk = delta_obj.get("thinking", "")
+                                if isinstance(tchunk, str) and tchunk:
+                                    think = getattr(emit, "thinking", None)
+                                    if callable(think):
+                                        think(tchunk.replace(key, "[redacted]"))
+                            elif delta_obj.get("type") == "text_delta":
+                                txt = delta_obj.get("text", "")
+                                if isinstance(txt, str) and txt:
+                                    output_chars += len(txt)
+                                    if output_chars > _MAX_OUTPUT_CHARS:
+                                        raise AnthropicChatError("response_too_large")
+                                    blocks[idx]["text"] += txt
+                                    ready = (pending + txt).replace(key, "[redacted]")
+                                    minimum = max(0, len(ready) - len(key) + 1)
+                                    start = ready.rfind(key[0], minimum)
+                                    while start >= 0 and not key.startswith(ready[start:]):
+                                        start = ready.rfind(key[0], minimum, start)
+                                    pending, ready = (ready[start:], ready[:start]) if start >= 0 else ("", ready)
+                                    if ready:
+                                        emit(ready)
+                            elif delta_obj.get("type") == "input_json_delta":
+                                part = delta_obj.get("partial_json", "")
+                                if isinstance(part, str):
+                                    blocks[idx]["raw_input"] += part
+                    elif kind == "message_delta":
+                        delta_obj = payload.get("delta")
+                        if isinstance(delta_obj, dict) and isinstance(delta_obj.get("stop_reason"), str):
+                            stop_reason = delta_obj["stop_reason"]
+                    elif kind == "message_stop":
+                        if pending:
+                            emit(pending)
+                        break
+            assistant_content = []
+            tool_uses = []
+            for idx in sorted(blocks):
+                blk = blocks[idx]
+                if blk["type"] == "text" and blk["text"]:
+                    assistant_content.append({"type": "text", "text": blk["text"]})
+                elif blk["type"] == "tool_use":
+                    parsed = blk["input"]
+                    if blk["raw_input"]:
+                        try:
+                            parsed = json.loads(blk["raw_input"])
+                        except ValueError:
+                            raise AnthropicChatError("invalid_response") from None
+                    if not isinstance(parsed, dict):
+                        raise AnthropicChatError("invalid_response")
+                    item = {"type": "tool_use", "id": blk["id"], "name": blk["name"], "input": parsed}
+                    assistant_content.append(item)
+                    tool_uses.append(item)
+            if not tool_uses or stop_reason != "tool_use":
+                if output_chars == 0 and not assistant_content:
+                    raise AnthropicChatError("empty_response")
+                return
+            tool_results = []
+            prefix = f"{NAMESPACE}__"
+            for call in tool_uses:
+                name = call["name"]
+                if not isinstance(name, str) or not name.startswith(prefix):
+                    raise AnthropicChatError("invalid_response")
+                action = name[len(prefix):]
+                try:
+                    args = validate_tool_args(action, call["input"], allow_pc=allow_pc)
+                except ValueError:
+                    raise AnthropicChatError("invalid_response") from None
+                clean = sanitize_tool_result(action, handler(action, args))
+                tool_results.append({
+                    "type": "tool_result",
+                    "tool_use_id": call["id"],
+                    "content": json.dumps(clean, ensure_ascii=False, separators=(",", ":")),
+                })
+            convo.append({"role": "assistant", "content": assistant_content})
+            convo.append({"role": "user", "content": tool_results})
+        raise AnthropicChatError("service_error")

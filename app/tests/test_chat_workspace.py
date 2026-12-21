@@ -194,3 +194,35 @@ class ChatWorkspaceTest(unittest.TestCase):
         self.assertEqual(self.file.read_bytes(),b"\xef\xbb\xbfnew\r\nsame\r\n")
         self.broker.undo(identifier)
         self.assertEqual(self.file.read_bytes(),b"\xef\xbb\xbfold\r\nsame\r\n")
+
+
+    @unittest.skipUnless(os.name=="nt","Native Windows writes only.")
+    def test_nested_create_delete_and_run_command_modes(self):
+        nested = self.broker.request("turbo","create","nested/dir/hello.py",text="print('ok')\n")
+        self.assertEqual(nested["status"],"complete")
+        self.assertEqual((self.root/"nested"/"dir"/"hello.py").read_text(),"print('ok')\n")
+
+        cmd_req = self.broker.request("turbo","run_command",command="Write-Output 'hello-cmd'")
+        self.assertEqual(cmd_req["status"],"approval_required")
+        self.assertEqual(self.broker.preview(cmd_req["approval_id"])["command"],"Write-Output 'hello-cmd'")
+        cmd_res = self.broker.approve(cmd_req["approval_id"])["result"]
+        self.assertEqual(cmd_res["exit_code"],0)
+        self.assertIn("hello-cmd",cmd_res["stdout"])
+
+        self.error("mode",self.broker.request,"full_access","list","")
+
+        pc_broker = ChatWorkspace(self.root, allow_pc=True)
+        self.addCleanup(pc_broker.close)
+        ext_file = self.outside / "package.json"
+        created = pc_broker.request("full_access","create",str(ext_file),text='{"name":"ok"}\n')
+        self.assertEqual(created["status"],"complete")
+        self.assertEqual(ext_file.read_text(),'{"name":"ok"}\n')
+        updated = pc_broker.request("full_access","update",str(ext_file),text='{"name":"updated"}\n',expected_hash="")
+        self.assertEqual(updated["status"],"complete")
+        self.assertEqual(ext_file.read_text(),'{"name":"updated"}\n')
+        ran = pc_broker.request("full_access","run_command",command="Write-Output 'full-ok'",cwd=str(self.outside))
+        self.assertEqual(ran["status"],"complete")
+        self.assertIn("full-ok",ran["result"]["stdout"])
+        deleted = pc_broker.request("full_access","delete",str(ext_file))
+        self.assertEqual(deleted["status"],"complete")
+        self.assertFalse(ext_file.exists())

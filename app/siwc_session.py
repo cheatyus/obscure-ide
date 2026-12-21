@@ -67,6 +67,41 @@ def _clear_credentials(record, retain_identity=False):
         record.pop("id_token", None)
 
 
+def _has_any_credential(record):
+    return any(key in record for key in ("access_token", "refresh_token", "id_token"))
+
+
+def _email_prefix(label):
+    if not isinstance(label, str) or " (" not in label:
+        return None
+    head = label.rsplit(" (", 1)[0].strip().casefold()
+    return head or None
+
+
+def _prune_orphan_disconnected(state):
+    rows = state.get("accounts")
+    if not isinstance(rows, dict) or len(rows) < 2:
+        return
+    active = state.get("active")
+    connected_emails = {
+        _email_prefix(rec.get("label"))
+        for rec in rows.values()
+        if "access_token" in rec and _email_prefix(rec.get("label")) is not None
+    }
+    connected_subs = {
+        rec.get("subject")
+        for rec in rows.values()
+        if "access_token" in rec and isinstance(rec.get("subject"), str) and rec.get("subject")
+    }
+    stale = [
+        key for key, rec in rows.items()
+        if key != active and not _has_any_credential(rec)
+        and (rec.get("subject") in connected_subs or _email_prefix(rec.get("label")) in connected_emails)
+    ]
+    for key in stale:
+        rows.pop(key, None)
+
+
 class PlanSessions:
     """Each store transaction must hold a cross-process lock and atomically encrypt.
 
@@ -81,6 +116,7 @@ class PlanSessions:
         self._open_browser = open_browser
         self._catalog_lock = threading.Lock()
         self._catalog = None
+        self._usage_by_account = {}
 
     def _forget_catalog(self):
         with self._catalog_lock:
@@ -88,6 +124,7 @@ class PlanSessions:
 
     def status(self):
         with self._store.transaction() as state:
+            _prune_orphan_disconnected(state)
             active = state.get("active")
             rows = state.get("accounts", {})
             with self._catalog_lock:
@@ -132,6 +169,7 @@ class PlanSessions:
                    "id_token": response["id_token"]}
         if cancel.is_set():
             raise SignInError("cancelled")
+        stale_revokes = []
         with self._store.transaction() as state:
             rows = state.setdefault("accounts", {})
             current = rows.get(client_id)
@@ -141,9 +179,31 @@ class PlanSessions:
                 raise SignInError("account_changed")
             email = validated.get("email")
             nickname = email if isinstance(email, str) and len(email) <= 120 else "ChatGPT"
+            new_prefix = nickname.strip().casefold() if isinstance(nickname, str) and nickname.strip() else None
+            if account_id is None:
+                dup_ids = [
+                    old_id for old_id, old_rec in rows.items()
+                    if old_id != client_id and (
+                        old_rec.get("subject") == private["subject"]
+                        or (not _has_any_credential(old_rec)
+                            and new_prefix is not None
+                            and _email_prefix(old_rec.get("label")) == new_prefix)
+                    )
+                ]
+                for old_id in dup_ids:
+                    old_rec = rows.pop(old_id, None)
+                    self._usage_by_account.pop(old_id, None)
+                    if isinstance(old_rec, dict) and old_rec.get("refresh_token"):
+                        stale_revokes.append((old_rec["client_id"], old_rec["refresh_token"]))
             private["label"] = previous.get("label") or f"{nickname} ({client_id[-6:]})"
             rows[client_id] = private
             state["active"] = client_id
+            _prune_orphan_disconnected(state)
+        for old_client, old_refresh in stale_revokes:
+            try:
+                self._transport.revoke(old_client, old_refresh)
+            except SignInError:
+                pass
         self._forget_catalog()
         return self.status()
 
@@ -186,8 +246,9 @@ class PlanSessions:
     def disconnect(self, account_id=None):
         confirmed = True
         with self._store.transaction() as state:
+            rows = state.setdefault("accounts", {})
             account_id = account_id or state.get("active")
-            record = state.get("accounts", {}).get(account_id)
+            record = rows.get(account_id)
             if record is not None:
                 refresh = record.get("refresh_token")
                 if refresh:
@@ -200,8 +261,10 @@ class PlanSessions:
                         if confirmed:
                             break
                 _clear_credentials(record)
+                rows.pop(account_id, None)
+                self._usage_by_account.pop(account_id, None)
                 if state.get("active") == account_id:
-                    state["active"] = None
+                    state["active"] = next((k for k, v in rows.items() if "access_token" in v), None)
         self._forget_catalog()
         return {"revoked": confirmed, **self.status()}
 
@@ -248,17 +311,22 @@ class PlanSessions:
             self._validate_catalog(_catalog_binding(*self._bearer(account_id, refresh=False)),
                                    model, reasoning_effort, service_tier)
 
+    def validate_catalog_model(self, model, account_id=None, *, reasoning_effort=None):
+        """Check the account's exact text model without requiring tool capability."""
+        self._validate_catalog(_catalog_binding(*self._bearer(account_id, refresh=False)),
+                               model, reasoning_effort, None)
+
     def validate_workspace(self, model, account_id=None):
         self._validate_catalog(_catalog_binding(*self._bearer(account_id, refresh=False)),
                                model, None, None, workspace_tools=True)
 
     def stream(self, model, history, emit, cancel, account_id=None, *, reasoning_effort=None, service_tier=None,
-               workspace_handler=None):
+               workspace_handler=None, deep_research=False, catalog_required=False):
         if cancel.is_set():
             raise SignInError("cancelled")
         active, bearer = self._bearer(account_id)
         options = {}
-        if reasoning_effort is not None or service_tier is not None:
+        if catalog_required or reasoning_effort is not None or service_tier is not None:
             # Recheck at the actual network boundary: a prepared request can
             # outlive the catalog, an account selection or an OAuth refresh.
             self._validate_catalog(_catalog_binding(active, bearer), model, reasoning_effort, service_tier)
@@ -280,4 +348,43 @@ class PlanSessions:
 
             guard()
             options.update(workspace_handler=workspace_handler, workspace_guard=guard)
-        return self._transport.stream(bearer, model, history, emit, cancel, **options)
+        if deep_research:
+            if workspace_handler is not None or not account_id:
+                raise SignInError("research_unavailable")
+            self._validate_catalog(_catalog_binding(active, bearer), model, reasoning_effort, service_tier)
+            options["deep_research"] = True
+        try:
+            return self._transport.stream(bearer, model, history, emit, cancel, **options)
+        finally:
+            rl = getattr(self._transport, "_last_rate_limits", None)
+            if isinstance(rl, dict) and rl.get("windows"):
+                self._transport._last_rate_limits = None
+                self._usage_by_account[active] = {**rl, "updatedAt": int(time.time())}
+
+    def usage(self, account_id=None):
+        state = self.status()
+        active = account_id or state.get("active")
+        connected = any(a["id"] == active and a["connected"] for a in state["accounts"])
+        if not connected:
+            return {"supported": False, "provider": "chatgpt-plan", "planType": None,
+                    "groups": [], "windows": [], "reason": "disconnected"}
+        cached = self._usage_by_account.get(active)
+        if cached and cached.get("windows"):
+            windows = list(cached["windows"])
+            return {
+                "supported": True,
+                "provider": "chatgpt-plan",
+                "planType": cached.get("planType"),
+                "groups": [{"name": "ChatGPT · plano", "models": [], "buckets": windows}],
+                "windows": windows,
+                "updatedAt": cached.get("updatedAt"),
+            }
+        return {
+            "supported": False,
+            "provider": "chatgpt-plan",
+            "planType": None,
+            "groups": [],
+            "windows": [],
+            "reason": "api_unavailable",
+            "note": "A OpenAI não libera consulta automática de consumo 5h/semanal pelo OAuth Sign in with ChatGPT (wham/usage retorna 401 e /v1/responses não envia cabeçalhos de cota). Acompanhe em chatgpt.com/settings/usage.",
+        }

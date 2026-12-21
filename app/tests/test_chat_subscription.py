@@ -25,7 +25,9 @@ class ChatSubscriptionTest(unittest.TestCase):
         config.read.return_value = {"providers": []}
         chat = ChatHub(config=config, adapters={}, subscription=adapter)
         by_id = {row["id"]:row for row in chat.providers()}
-        self.assertFalse(by_id["openai"]["available"])
+        self.assertNotIn("openai", by_id)
+        self.assertNotIn("anthropic", by_id)
+        self.assertNotIn("claude-code", by_id)
         self.assertTrue(by_id["chatgpt-plan"]["available"])
         s.connect.assert_not_called()
         s.models.assert_not_called()
@@ -94,6 +96,23 @@ class ChatSubscriptionTest(unittest.TestCase):
         worker.join(timeout=2)
         self.assertFalse(worker.is_alive())
         self.assertFalse(adapter.status()["connecting"])
+
+    def test_stream_error_codes_and_timeout_map_to_specific_messages(self):
+        from agent_chat import public_error
+
+        sessions = Mock()
+        for code in ("output_limit", "bad_input", "provider_reply_too_large", "provider_reply_invalid", "response_incomplete"):
+            sessions.status.side_effect = SignInError(code)
+            adapter = SubscriptionAdapter(sessions)
+            with self.assertRaises(SubscriptionError) as cm:
+                adapter.status()
+            self.assertNotIn("Confira modelo, acesso e conexão.", public_error(cm.exception))
+        sessions.status.side_effect = TimeoutError("socket stall")
+        adapter = SubscriptionAdapter(sessions)
+        with self.assertRaises(SubscriptionError) as cm:
+            adapter.status()
+        self.assertEqual(cm.exception.code, "timeout")
+        self.assertEqual(public_error(cm.exception), "O provedor demorou para responder.")
 
 
 if __name__ == "__main__":

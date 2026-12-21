@@ -66,3 +66,76 @@ class WorkspaceRunTests(unittest.TestCase):
         job.join(2)
         self.assertEqual(reports,["interrupted"])
         self.assertFalse((self.root/"revoked.txt").exists())
+
+    def test_full_access_run_executes_command_and_tracks_receipt(self):
+        pc_broker=ChatWorkspace(self.root, allow_pc=True)
+        self.addCleanup(pc_broker.close)
+        run=WorkspaceRun(pc_broker,"full_access",lambda:self.live)
+        handler=run.attach(self.stop)
+        self.assertTrue(handler.allow_pc)
+        res=handler("run_command",{"command":"Write-Output 'run-receipt'","cwd":""})
+        self.assertEqual(res["status"],"complete")
+        self.assertIn("run-receipt",res["result"]["stdout"])
+        snap=run.snapshot()
+        self.assertEqual(len(snap["commands"]),1)
+        self.assertEqual(snap["commands"][0]["exit_code"],0)
+        self.assertTrue(any(act["kind"]=="run" and act["status"]=="done" for act in snap["activities"]))
+
+    def test_change_receipts_include_diff_preview_and_script_side_effects(self):
+        pc_broker=ChatWorkspace(self.root, allow_pc=True)
+        self.addCleanup(pc_broker.close)
+        run=WorkspaceRun(pc_broker,"full_access",lambda:self.live)
+        handler=run.attach(self.stop)
+        handler("create",{"path":"app.py","text":"print(1)\n"})
+        handler("run_command",{"command":"python -c \"open('generated.py','w').write('a = 1\\nb = 2\\n')\"","cwd":""})
+        snap=run.snapshot()
+        by_path={row["path"]:row for row in snap["changes"]}
+        self.assertEqual(by_path["app.py"]["action"],"create")
+        self.assertIn("+print(1)",by_path["app.py"]["diff"])
+        self.assertIn("generated.py",by_path)
+        self.assertEqual(by_path["generated.py"]["added"],2)
+        self.assertEqual(by_path["generated.py"]["after"],"a = 1\nb = 2\n")
+
+    def test_list_folder_details_terminal_and_problems_tools(self):
+        (self.root/"sub").mkdir()
+        (self.root/"sub"/"inside.py").write_text("x = 1\ny = 2\n",encoding="utf-8")
+        broker=ChatWorkspace(self.root)
+        self.addCleanup(broker.close)
+        run=WorkspaceRun(
+            broker,"automatic",lambda:self.live,
+            terminal_reader=lambda:[{"id":"term-1","label":"PowerShell","running":True,"output":"Traceback error\n"}],
+            problems_reader=lambda:[{"severity":"error","file":"sub/inside.py","line":4,"message":"SyntaxError"}],
+        )
+        handler=run.attach(self.stop)
+        listed=handler("list",{"path":"sub"})
+        self.assertEqual(listed["status"],"complete")
+        read_res=handler("read",{"path":"sub/inside.py"})
+        self.assertEqual(read_res["status"],"complete")
+        term=handler("read_terminal",{})
+        self.assertEqual(term["status"],"complete")
+        self.assertEqual(term["result"]["sessions"][0]["label"],"PowerShell")
+        probs=handler("read_problems",{})
+        self.assertEqual(probs["status"],"complete")
+        self.assertEqual(probs["result"]["problems"][0]["message"],"SyntaxError")
+        snap=run.snapshot()
+        by_kind={act["kind"]:act for act in snap["activities"]}
+        self.assertEqual(by_kind["list"]["target"],"sub/")
+        self.assertIn("inside.py",by_kind["list"]["items"])
+        self.assertEqual(by_kind["read"]["line_start"],1)
+        self.assertEqual(by_kind["read"]["line_end"],2)
+        self.assertIn("x = 1",by_kind["read"]["text"])
+        self.assertEqual(by_kind["analyze"]["target"],"Aba Problemas")
+        self.assertEqual(by_kind["run"]["target"],"Aba Terminal")
+
+    def test_external_path_normalizes_leading_windows_drive_slash_without_duplicate(self):
+        run=self.run_for("full_access")
+        run.begin_external_tracking()
+        target=self.root/"norm_test.py"
+        target.write_text("print('hi')\n",encoding="utf-8")
+        acp_prefixed="/"+target.as_posix()
+        run.record_external_change(acp_prefixed,before=None,after="print('hi')\n",action="create")
+        run.record_activity("step-r1",kind="read",title="Read norm_test.py",target=acp_prefixed,status="done")
+        run.sync_external_changes()
+        snap=run.snapshot()
+        self.assertEqual([c["path"] for c in snap["changes"]],["norm_test.py"])
+        self.assertEqual(snap["activities"][-1]["target"],"norm_test.py")

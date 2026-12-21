@@ -107,18 +107,51 @@ class PlanSessionsTest(unittest.TestCase):
         with self.store.transaction() as state:
             self.assertEqual(state["accounts"]["oaiapp_a"]["refresh_token"],"new-refresh")
 
-    def test_revocation_failure_still_clears_local_credentials(self):
+    def test_revocation_failure_still_removes_local_account(self):
         self.connect("oaiapp_a")
         self.transport.revoke.return_value = False
         with patch("app.siwc_session.time.sleep"):
             status = self.sessions.disconnect()
         self.assertFalse(status["revoked"])
         self.assertEqual(self.transport.revoke.call_count,3)
+        self.assertEqual(status["accounts"], [])
+        self.assertIsNone(status["active"])
         with self.store.transaction() as state:
-            record = state["accounts"]["oaiapp_a"]
-            self.assertEqual(record["subject"],"oaiapp_a")
-            self.assertNotIn("refresh_token",record)
+            self.assertNotIn("oaiapp_a", state["accounts"])
             self.assertIsNone(state["active"])
+
+    def test_same_subject_sign_in_replaces_prior_registration_without_duplicates(self):
+        self.browser.return_value = ({"client_id": "oaiapp_first"}, "nonce")
+        self.identity.return_value = {"sub": "user-123", "email": "user@example.test"}
+        self.transport.exchange.return_value = {
+            "access_token": "protected-access-first", "refresh_token": "protected-refresh-first",
+            "id_token": "protected-id-first", "scope": SCOPE + " resource.invoke",
+            "token_type": "Bearer", "expires_in": 3600,
+        }
+        first = self.sessions.connect(None, threading.Event())
+        self.assertEqual([x["id"] for x in first["accounts"]], ["oaiapp_first"])
+        self.browser.return_value = ({"client_id": "oaiapp_second"}, "nonce")
+        self.identity.return_value = {"sub": "user-123", "email": "user@example.test"}
+        self.transport.exchange.return_value = {
+            "access_token": "protected-access-second", "refresh_token": "protected-refresh-second",
+            "id_token": "protected-id-second", "scope": SCOPE + " resource.invoke",
+            "token_type": "Bearer", "expires_in": 3600,
+        }
+        second = self.sessions.connect(None, threading.Event())
+        self.assertEqual([x["id"] for x in second["accounts"]], ["oaiapp_second"])
+        self.assertEqual(second["active"], "oaiapp_second")
+        self.transport.revoke.assert_called_once_with("oaiapp_first", "protected-refresh-first")
+
+    def test_status_prunes_disconnected_duplicate_ghost_when_email_reconnected(self):
+        self.connect("oaiapp_old")
+        with self.store.transaction() as state:
+            for key in ("refresh_token", "access_token", "scopes", "expiry", "earliest_refresh_at", "id_token"):
+                state["accounts"]["oaiapp_old"].pop(key, None)
+            state["active"] = None
+        self.connect("oaiapp_new")
+        status = self.sessions.status()
+        self.assertEqual([x["id"] for x in status["accounts"]], ["oaiapp_new"])
+        self.assertEqual(status["active"], "oaiapp_new")
 
     def test_options_apply_only_to_selected_account_and_loaded_exact_model(self):
         self.connect("oaiapp_a")
@@ -149,6 +182,30 @@ class PlanSessionsTest(unittest.TestCase):
         self.assertEqual(self.transport.stream.call_count,1)
         self.sessions.stream("fixture", [], sink, event, "oaiapp_b")
         self.assertEqual(self.transport.stream.call_args.kwargs,{})
+
+    def test_required_catalog_admits_text_only_default_and_rechecks_before_network(self):
+        self.connect("oaiapp_a")
+        self.transport.models.return_value=[{"id":"text-only","label":"Text-only","supportsWorkspaceTools":False}]
+        self.sessions.models("oaiapp_a")
+        self.sessions.validate_catalog_model("text-only","oaiapp_a")
+        with self.assertRaisesRegex(SignInError,"workspace_tools_unavailable"):
+            self.sessions.validate_workspace("text-only","oaiapp_a")
+        stop,sink=threading.Event(),Mock()
+        self.sessions.stream("text-only",[],sink,stop,"oaiapp_a",catalog_required=True)
+        self.transport.stream.assert_called_once_with("protected-access-fixture","text-only",[],sink,stop)
+        self.transport.stream.reset_mock()
+        with self.assertRaisesRegex(SignInError,"model_not_in_catalog"):
+            self.sessions.stream("model-not-listed",[],sink,stop,"oaiapp_a",catalog_required=True)
+        # Simulate token rotation after preparation; never reuse the stale listing
+        # to send an otherwise unspecified-effort direct inference request.
+        with self.store.transaction() as state:
+            record=state["accounts"]["oaiapp_a"]
+            record["expiry"]=1
+        self.transport.refresh.return_value={"access_token":"rotated","refresh_token":"rotated-refresh",
+                                             "token_type":"Bearer","expires_in":3600}
+        with self.assertRaisesRegex(SignInError,"model_catalog_stale"):
+            self.sessions.stream("text-only",[],sink,stop,"oaiapp_a",catalog_required=True)
+        self.transport.stream.assert_not_called()
 
     def test_option_refresh_failure_expiry_and_token_change_fail_closed(self):
         self.connect("oaiapp_a")
@@ -181,6 +238,15 @@ class PlanSessionsTest(unittest.TestCase):
             state["active"] = "broken"
             raise ValueError()
         self.assertIsNone(self.sessions.status()["active"])
+
+    def test_usage_reports_api_unavailable_without_rate_limit_headers(self):
+        disconn = self.sessions.usage()
+        self.assertFalse(disconn["supported"])
+        self.assertEqual(disconn["reason"], "disconnected")
+        self.connect("oaiapp_a")
+        unavail = self.sessions.usage()
+        self.assertFalse(unavail["supported"])
+        self.assertEqual(unavail["reason"], "api_unavailable")
 
 
 if __name__ == "__main__":

@@ -1,10 +1,10 @@
-"""User-scoped, bounded workspace broker for chat. Never executes project code."""
+"""User-scoped or explicitly authorized full-access workspace/PC broker for chat."""
 from __future__ import annotations
 
 from collections import OrderedDict
 from contextlib import ExitStack, contextmanager
 from dataclasses import dataclass
-from difflib import SequenceMatcher
+from difflib import SequenceMatcher, unified_diff
 from hashlib import sha256
 from itertools import islice
 import os
@@ -12,6 +12,7 @@ from pathlib import Path
 import re
 import secrets
 import stat
+import subprocess
 import sys
 from threading import RLock
 import time
@@ -20,18 +21,24 @@ import unicodedata
 from chat_catalog import _WindowsAccess, _access, _pin_directory
 
 MAX_BYTES = 64 * 1024
+MAX_PC_BYTES = 256 * 1024
+READ_PAGE_BYTES = 24 * 1024
 MAX_LINES = 2500
 MAX_LIST = 100
+MAX_PC_LIST = 250
 _MAX_SCAN = 750
-_MAX_PENDING = 16
-_MAX_CHANGES = 24
-_MAX_READS = 24
+_MAX_PENDING = 64
+_MAX_CHANGES = 200
+_MAX_READS = 128
+_MAX_CMD_CHARS = 16 * 1024
+_MAX_CMD_OUTPUT = 32 * 1024
+_CMD_TIMEOUT = 60
 _TTL = 10 * 60
 _REPARSE = getattr(stat, "FILE_ATTRIBUTE_REPARSE_POINT", 0x400)
 _HIDDEN_SYSTEM = 0x2 | 0x4
-_MODES = frozenset(("request", "automatic", "turbo"))
-_ACTIONS = frozenset(("list", "read", "create", "update", "windows_version"))
-_MUTATIONS = frozenset(("create", "update"))
+_MODES = frozenset(("request", "automatic", "turbo", "full_access"))
+_ACTIONS = frozenset(("list", "read", "create", "update", "delete", "run_command", "windows_version"))
+_MUTATIONS = frozenset(("create", "update", "delete"))
 _SUFFIXES = frozenset("""
 .py .pyi .js .mjs .cjs .jsx .ts .tsx .rs .go .java .kt .kts .cs .vb .c .cc .cpp .cxx
 .h .hpp .hxx .lua .rb .php .swift .css .scss .less .html .htm .vue .svelte .md .mdx
@@ -59,13 +66,13 @@ _PRIVATE_TEXT = re.compile(
 )
 _HEX = re.compile(r"[a-f0-9]{64}\Z")
 _ERRORS = {
-    "action": "Operação fora das capacidades do agente. Não há shell arbitrário nem execução de scripts.",
+    "action": "Operação fora das capacidades do agente.",
     "mode": "O modo do agente não foi autorizado.",
     "path": "Use um caminho relativo de texto dentro da pasta de trabalho aberta.",
     "private": "Este caminho ou conteúdo foi bloqueado pela proteção de arquivos sensíveis.",
     "workspace": "A pasta de trabalho mudou, foi fechada ou não está disponível.",
     "unavailable": "Arquivo ou pasta não disponível para este agente.",
-    "size": "Somente arquivos de texto UTF-8 de até 64 KiB e 2.500 linhas.",
+    "size": "Somente arquivos de texto UTF-8 dentro do limite permitido.",
     "busy": "O agente atingiu o limite de alterações nesta sessão.",
     "not_read": "Leia a versão atual do arquivo antes de propor uma edição.",
     "changed": "O arquivo mudou desde a leitura ou aprovação. Nada foi substituído.",
@@ -73,6 +80,7 @@ _ERRORS = {
     "expired": "Esta revisão não está mais disponível.",
     "unsupported": "Esta operação não está disponível nesta instalação.",
     "rollback": "A gravação falhou e não foi possível restaurar o conteúdo. Confira o arquivo antes de continuar.",
+    "command": "Comando inválido ou tempo limite excedido.",
 }
 
 
@@ -137,24 +145,29 @@ def _text_name(name, *, write=False):
         _fail("path")
 
 
-def _decode(raw):
-    if len(raw) > MAX_BYTES:
+def _decode(raw, *, allow_pc: bool = False):
+    limit = MAX_PC_BYTES if allow_pc else MAX_BYTES
+    if len(raw) > limit:
         _fail("size")
     try:
         value = raw.decode("utf-8-sig")
     except UnicodeError:
         _fail("size")
-    if (value.count("\n") + value.replace("\r\n", "").count("\r")
-        + (bool(value) and not value.endswith(("\n", "\r"))) > MAX_LINES
-            or any(ord(c) < 32 and c not in "\n\r\t" or 127 <= ord(c) <= 159 for c in value)):
+    if not allow_pc:
+        if (value.count("\n") + value.replace("\r\n", "").count("\r")
+            + (bool(value) and not value.endswith(("\n", "\r"))) > MAX_LINES
+                or any(ord(c) < 32 and c not in "\n\r\t" or 127 <= ord(c) <= 159 for c in value)):
+            _fail("size")
+        if _PRIVATE_TEXT.search(value):
+            _fail("private")
+    elif "\x00" in value:
         _fail("size")
-    if _PRIVATE_TEXT.search(value):
-        _fail("private")
     return value
 
 
-def _encode(text, original=b""):
-    if not isinstance(text, str) or len(text) > MAX_BYTES:
+def _encode(text, original=b"", *, allow_pc: bool = False):
+    limit = MAX_PC_BYTES if allow_pc else MAX_BYTES
+    if not isinstance(text, str) or len(text) > limit:
         _fail("size")
     if b"\r\n" in original and b"\n" not in original.replace(b"\r\n", b"") and "\r" not in text:
         text = text.replace("\n", "\r\n")
@@ -164,7 +177,7 @@ def _encode(text, original=b""):
         _fail("size")
     if original.startswith(b"\xef\xbb\xbf") and not raw.startswith(b"\xef\xbb\xbf"):
         raw = b"\xef\xbb\xbf" + raw
-    _decode(raw)
+    _decode(raw, allow_pc=allow_pc)
     return raw
 
 
@@ -197,16 +210,93 @@ class _Pending:
     before: _Snapshot | None
     after: bytes | None
     deadline: float
+    pc_path: Path | None = None
+    read_offset: int | None = None
+    command: str | None = None
+    cwd_path: Path | None = None
+    shell: str | None = None
+    allow_pc: bool = False
+
+
+_MAX_PREVIEW_CHARS = 24 * 1024
+_MAX_PREVIEW_LINES = 280
+_MAX_DIFF_LINES = 240
+
+
+def _decode_preview_text(raw: bytes) -> tuple[str | None, bool]:
+    if not raw:
+        return "", False
+    if b"\x00" in raw:
+        return None, False
+    truncated = len(raw) > _MAX_PREVIEW_CHARS * 2
+    sample = raw[: _MAX_PREVIEW_CHARS * 2]
+    try:
+        text = sample.decode("utf-8-sig", errors="replace").replace("\r\n", "\n").replace("\r", "\n")
+    except UnicodeError:
+        return None, False
+    lines = text.splitlines()
+    if len(lines) > _MAX_PREVIEW_LINES:
+        text = "\n".join(lines[:_MAX_PREVIEW_LINES])
+        truncated = True
+    if len(text) > _MAX_PREVIEW_CHARS:
+        text = text[:_MAX_PREVIEW_CHARS]
+        truncated = True
+    return text, truncated
+
+
+def diff_preview(before: bytes, after: bytes, label: str = "file") -> dict:
+    if not before and after:
+        action = "create"
+    elif before and not after:
+        action = "delete"
+    else:
+        action = "update"
+    old_text, old_cut = _decode_preview_text(before)
+    new_text, new_cut = _decode_preview_text(after)
+    if old_text is None or new_text is None:
+        return {
+            "action": action,
+            "before": None,
+            "after": None,
+            "diff": [],
+            "binary": True,
+            "truncated": old_cut or new_cut,
+        }
+    old_lines = old_text.splitlines()
+    new_lines = new_text.splitlines()
+    raw_diff = list(unified_diff(
+        old_lines, new_lines,
+        fromfile=f"a/{label}" if before else "/dev/null",
+        tofile=f"b/{label}" if after else "/dev/null",
+        n=3, lineterm="",
+    ))
+    diff_cut = len(raw_diff) > _MAX_DIFF_LINES
+    return {
+        "action": action,
+        "before": old_text,
+        "after": new_text,
+        "diff": raw_diff[:_MAX_DIFF_LINES],
+        "truncated": old_cut or new_cut or diff_cut,
+    }
 
 
 @dataclass(frozen=True)
 class _Change:
     pending: _Pending
-    written: _Snapshot
+    written: _Snapshot | None
 
     def summary(self):
         before = self.pending.before.raw if self.pending.before else b""
-        return _summary(self.pending.parts, before, self.written.raw)
+        after = self.written.raw if self.written else b""
+        label = str(self.pending.pc_path) if self.pending.pc_path is not None else "/".join(self.pending.parts)
+        added, removed = _diff(before, after)
+        return {"path": label, "added": added, "removed": removed}
+
+    def preview(self):
+        before = self.pending.before.raw if self.pending.before else b""
+        after = self.written.raw if self.written else b""
+        label = str(self.pending.pc_path) if self.pending.pc_path is not None else "/".join(self.pending.parts)
+        return diff_preview(before, after, label)
 
 
 def _summary(parts, before, after):
@@ -281,26 +371,26 @@ class _NativeWrites(_WindowsAccess):
 
 
 class ChatWorkspace:
-    """One trusted, explicitly opened workspace; discard when its editor closes.
+    """Workspace or explicit full-access PC broker for chat tools."""
 
-    The desktop must supply mode and approval calls. Model tools only call
-    request() using that mode and must not receive approval handles or previews.
-    """
-
-    def __init__(self, root: Path):
+    def __init__(self, root: Path, *, allow_pc: bool = False):
         path = Path(root)
-        home = Path.home()
-        private_roots = [home, home.parent]
-        private_roots.extend(home / name for name in ("Desktop", "Documents", "Downloads", "Pictures"))
-        temp_root = home / "AppData" / "Local" / "Temp"
-        below_temp = os.name == "nt" and path != temp_root and path.is_relative_to(temp_root)
-        components = path.relative_to(temp_root).parts if below_temp else path.parts[1:]
-        if (not path.is_absolute() or path == Path(path.anchor) or path in private_roots
-                or any(part in (".", "..") or _normalized_name(part) in _PRIVATE_DIRS
-                       or part.startswith(".") for part in components)):
-            _fail("workspace")
-        if os.name == "nt" and (len(path.drive) != 2 or not path.drive[0].isascii()
-                                or not path.drive[0].isalpha() or path.drive[1] != ":"):
+        self._allow_pc = bool(allow_pc)
+        if not self._allow_pc:
+            home = Path.home()
+            private_roots = [home, home.parent]
+            private_roots.extend(home / name for name in ("Desktop", "Documents", "Downloads", "Pictures"))
+            temp_root = home / "AppData" / "Local" / "Temp"
+            below_temp = os.name == "nt" and path != temp_root and path.is_relative_to(temp_root)
+            components = path.relative_to(temp_root).parts if below_temp else path.parts[1:]
+            if (not path.is_absolute() or path == Path(path.anchor) or path in private_roots
+                    or any(part in (".", "..") or _normalized_name(part) in _PRIVATE_DIRS
+                           or part.startswith(".") for part in components)):
+                _fail("workspace")
+            if os.name == "nt" and (len(path.drive) != 2 or not path.drive[0].isascii()
+                                    or not path.drive[0].isalpha() or path.drive[1] != ":"):
+                _fail("workspace")
+        elif not path.is_absolute() or not path.is_dir():
             _fail("workspace")
         self._root = path
         self._driver = _NativeWrites() if os.name == "nt" else _access()
@@ -309,6 +399,7 @@ class ChatWorkspace:
         self._pending: dict[str, _Pending] = {}
         self._reads: OrderedDict[str, _Snapshot] = OrderedDict()
         self._changes: dict[str, _Change] = {}
+        self._commands: list[dict] = []
         try:
             with ExitStack() as stack:
                 self._root_key = self._directory_identity(_pin_directory(stack, self._driver, path))
@@ -321,6 +412,7 @@ class ChatWorkspace:
             self._reads.clear()
             self._pending.clear()
             self._changes.clear()
+            self._commands.clear()
 
     def _live(self):
         if self._closed:
@@ -333,7 +425,7 @@ class ChatWorkspace:
         return _identity(os.fstat(handle))
 
     @contextmanager
-    def _directory(self, parts):
+    def _directory(self, parts, *, create_missing: bool = False):
         self._live()
         with ExitStack() as stack:
             current = self._root
@@ -345,6 +437,8 @@ class ChatWorkspace:
                 _fail("workspace")
             for part in parts:
                 current = current / part
+                if create_missing and not os.path.lexists(current):
+                    os.mkdir(current, mode=0o755)
                 handle = stack.enter_context(self._driver.directory(current, handle))
                 if os.name == "nt" and self._driver.info_for(handle).attributes & _HIDDEN_SYSTEM:
                     _fail("private")
@@ -370,6 +464,58 @@ class ChatWorkspace:
             with self._driver.file(parent / parts[-1], held) as (handle, _size):
                 return self._snapshot(handle)
 
+    @staticmethod
+    def _page(raw, offset, total, name, digest=None):
+        cut = min(len(raw), READ_PAGE_BYTES)
+        data = raw[:cut]
+        encoding = "utf-8-sig" if offset == 0 else "utf-8"
+        try:
+            text = data.decode(encoding)
+        except UnicodeDecodeError as exc:
+            if exc.reason!="unexpected end of data" or offset+cut>=total or exc.start==0:
+                _fail("size")
+            cut=exc.start
+            text=data[:cut].decode(encoding)
+        if any(ord(c)<32 and c not in "\r\n\t" for c in text):
+            _fail("size")
+        end=offset+cut
+        out={"path":name,"text":text,"offset":offset,"total_bytes":total,
+             "next_offset":str(end) if end<total else None}
+        if digest is not None:
+            out["sha256"]=digest
+        return out
+
+    def _read_page(self, parts, offset):
+        name="/".join(parts)
+        with self._directory(parts[:-1]) as (parent, held):
+            with self._driver.file(parent / parts[-1], held) as (handle, _size):
+                info=os.fstat(handle.fileno())
+                if (not stat.S_ISREG(info.st_mode) or info.st_nlink!=1
+                        or _flags(info)&(_REPARSE|_HIDDEN_SYSTEM)):
+                    _fail("private")
+                if offset > info.st_size:
+                    _fail("changed")
+                digest=None
+                if info.st_size<=MAX_BYTES:
+                    try:
+                        opened=self._snapshot(handle)
+                    except ChatWorkspaceError as exc:
+                        if exc.code!="size":
+                            raise
+                    else:
+                        self._remember(parts, opened)
+                        digest=opened.digest
+                # Inspect both sides so a secret crossing a page boundary is not returned.
+                scan_start=max(0,offset-4096)
+                handle.seek(scan_start)
+                if _PRIVATE_TEXT.search(handle.read(offset-scan_start+READ_PAGE_BYTES+4096).decode("utf-8",errors="ignore")):
+                    _fail("private")
+                handle.seek(offset)
+                raw=handle.read(READ_PAGE_BYTES)
+                if _version(info)!=_version(os.fstat(handle.fileno())) or len(raw)!=min(READ_PAGE_BYTES,info.st_size-offset):
+                    _fail("changed")
+                return self._page(raw,offset,info.st_size,name,digest)
+
     def _list(self, parts):
         rows = []
         truncated = False
@@ -381,8 +527,6 @@ class ChatWorkspace:
                         break
                     try:
                         _safe_name(entry.name)
-                        # Windows DirEntry.stat omits file identity/link count.
-                        # Ancestor handles stay pinned while lstat inspects the entry.
                         info = ((directory / entry.name).lstat() if os.name == "nt"
                                 else os.stat(entry.name, dir_fd=held, follow_symlinks=False))
                         if _flags(info) & (_REPARSE | _HIDDEN_SYSTEM):
@@ -421,13 +565,182 @@ class ChatWorkspace:
             if self._pending[key].deadline <= now:
                 del self._pending[key]
 
-    def request(self, mode, action, path="", *, text=None, expected_hash=None):
+    def _resolve_pc_path(self, raw, *, allow_empty: bool = False):
+        if not isinstance(raw, str) or "\x00" in raw or len(raw) > 1024:
+            _fail("path")
+        cleaned = raw.strip()
+        if not cleaned:
+            if allow_empty:
+                return self._root
+            _fail("path")
+        candidate = Path(cleaned).expanduser()
+        if not candidate.is_absolute():
+            candidate = self._root / candidate
+        try:
+            return candidate.resolve(strict=False)
+        except OSError:
+            _fail("path")
+
+    def _pc_snapshot(self, target: Path):
+        if not target.is_file():
+            _fail("unavailable")
+        raw = target.read_bytes()
+        _decode(raw, allow_pc=True)
+        st = target.stat()
+        return _Snapshot(raw, (st.st_dev, st.st_ino), _fingerprint(raw))
+
+    def _pc_list(self, target: Path):
+        if not target.is_dir():
+            _fail("unavailable")
+        rows = []
+        truncated = False
+        with os.scandir(target) as it:
+            for entry in it:
+                kind = "directory" if entry.is_dir(follow_symlinks=False) else "file" if entry.is_file(follow_symlinks=False) else None
+                if kind is None:
+                    continue
+                if len(rows) >= MAX_PC_LIST:
+                    truncated = True
+                    break
+                rows.append({"name": entry.name, "path": str(target / entry.name), "kind": kind})
+        rows.sort(key=lambda row: (row["kind"] != "directory", row["name"].casefold()))
+        return {"path": str(target), "entries": rows, "truncated": truncated}
+
+    @staticmethod
+    def _decode_console(raw: bytes) -> str:
+        if not raw:
+            return ""
+        try:
+            text = raw.decode("utf-8")
+        except UnicodeDecodeError:
+            encoding = "mbcs" if os.name == "nt" else "utf-8"
+            text = raw.decode(encoding, errors="replace")
+        if len(text) > _MAX_CMD_OUTPUT:
+            return text[:_MAX_CMD_OUTPUT] + "\n...[truncated]"
+        return text
+
+    def _run_command(self, pending: _Pending):
+        command = pending.command or ""
+        cwd = pending.cwd_path or self._root
+        if not cwd.is_dir():
+            _fail("unavailable")
+        if os.name == "nt":
+            if pending.shell == "cmd":
+                argv = ["cmd.exe", "/D", "/Q", "/C", command]
+            else:
+                argv = ["powershell.exe", "-NoLogo", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", command]
+            flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+        else:
+            argv = ["/bin/sh", "-lc", command]
+            flags = 0
+        try:
+            proc = subprocess.run(
+                argv,
+                cwd=str(cwd),
+                stdin=subprocess.DEVNULL,
+                capture_output=True,
+                timeout=_CMD_TIMEOUT,
+                creationflags=flags,
+            )
+        except subprocess.TimeoutExpired:
+            _fail("command")
+        except OSError:
+            _fail("unavailable")
+        stdout = self._decode_console(proc.stdout)
+        stderr = self._decode_console(proc.stderr)
+        entry = {
+            "id": secrets.token_urlsafe(12),
+            "command": command,
+            "cwd": str(cwd),
+            "exit_code": proc.returncode,
+            "stdout": stdout,
+            "stderr": stderr,
+        }
+        self._commands.append(entry)
+        return entry
+
+    def commands(self):
+        with self._lock:
+            self._live()
+            return list(self._commands)
+
+    def request(self, mode, action, path="", *, text=None, expected_hash=None, command=None, cwd="", shell=None, read_offset=None):
         with self._lock:
             self._live()
             if not isinstance(mode, str) or mode not in _MODES:
                 _fail("mode")
+            if mode == "full_access" and not self._allow_pc:
+                _fail("mode")
             if not isinstance(action, str) or action not in _ACTIONS:
                 _fail("action")
+            full = mode == "full_access"
+            if read_offset is not None and (action!="read" or type(read_offset) is not int or not 0<=read_offset<10**15):
+                _fail("action")
+            if action == "run_command":
+                if (path or text is not None or expected_hash is not None
+                        or not isinstance(command, str) or not command.strip()
+                        or "\x00" in command or len(command) > _MAX_CMD_CHARS):
+                    _fail("action")
+                if shell not in (None, "powershell", "cmd"):
+                    _fail("action")
+                if full:
+                    cwd_path = self._resolve_pc_path(cwd or "", allow_empty=True)
+                    if not cwd_path.is_dir():
+                        _fail("unavailable")
+                    cwd_parts = ()
+                else:
+                    cwd_parts = _parts(cwd or "", allow_empty=True)
+                    with self._directory(cwd_parts) as (resolved_cwd, _held):
+                        cwd_path = resolved_cwd
+                pending = _Pending(action, cwd_parts, None, None, time.monotonic() + _TTL,
+                                   pc_path=cwd_path if full else None, command=command, cwd_path=cwd_path,
+                                   shell=shell or "powershell", allow_pc=full)
+                if full:
+                    return self._execute(pending)
+                self._purge()
+                if len(self._pending) >= _MAX_PENDING:
+                    _fail("busy")
+                key = secrets.token_urlsafe(18)
+                self._pending[key] = pending
+                return {"status": "approval_required", "operation": action, "approval_id": key,
+                        "result": {"path": str(cwd_path), "command": command, "cwd": str(cwd_path)}}
+            if command is not None or (cwd not in ("", None)) or shell is not None:
+                _fail("action")
+            if full:
+                if action == "windows_version":
+                    if path or text is not None or expected_hash is not None:
+                        _fail("action")
+                    pending = _Pending(action, (), None, None, time.monotonic() + _TTL, allow_pc=True)
+                    return self._execute(pending)
+                if action not in _MUTATIONS and (text is not None or expected_hash is not None):
+                    _fail("action")
+                target = self._resolve_pc_path(path, allow_empty=(action == "list"))
+                old = after = None
+                if action == "update":
+                    if not target.is_file():
+                        _fail("unavailable")
+                    old = self._pc_snapshot(target)
+                    if expected_hash and (not isinstance(expected_hash, str) or _HEX.fullmatch(expected_hash) is None or old.digest != expected_hash):
+                        _fail("not_read")
+                    after = _encode(text, old.raw, allow_pc=True)
+                elif action == "create":
+                    if expected_hash is not None:
+                        _fail("action")
+                    if target.exists():
+                        _fail("exists")
+                    after = _encode(text, allow_pc=True)
+                elif action == "delete":
+                    if text is not None or expected_hash is not None:
+                        _fail("action")
+                    if not target.is_file():
+                        _fail("unavailable")
+                    try:
+                        old = self._pc_snapshot(target)
+                    except ChatWorkspaceError:
+                        old = None
+                pending = _Pending(action, (), old, after, time.monotonic() + _TTL, pc_path=target, allow_pc=True, read_offset=read_offset)
+                return self._execute(pending)
+
             parts = _parts(path, allow_empty=action in ("list", "windows_version"))
             if (action == "windows_version" and parts or action not in _MUTATIONS and
                     (text is not None or expected_hash is not None)):
@@ -447,8 +760,12 @@ class ChatWorkspace:
                 if expected_hash is not None:
                     _fail("action")
                 after = _encode(text)
-            pending = _Pending(action, parts, old, after, time.monotonic() + _TTL)
-            if mode == "request" or action == "update" or mode == "automatic" and action == "create":
+            elif action == "delete":
+                if text is not None or expected_hash is not None:
+                    _fail("action")
+                old = self._read(parts)
+            pending = _Pending(action, parts, old, after, time.monotonic() + _TTL, read_offset=read_offset)
+            if mode == "request" or action in ("update", "delete") or mode == "automatic" and action == "create":
                 self._purge()
                 if len(self._pending) >= _MAX_PENDING:
                     _fail("busy")
@@ -457,7 +774,9 @@ class ChatWorkspace:
                 result = {"path": "/".join(parts)}
                 if after is not None:
                     result = _summary(parts, old.raw if old else b"", after)
-                return {"status":"approval_required", "operation":action, "approval_id":key, "result":result}
+                elif action == "delete" and old is not None:
+                    result = _summary(parts, old.raw, b"")
+                return {"status": "approval_required", "operation": action, "approval_id": key, "result": result}
             return self._execute(pending)
 
     def preview(self, approval_id):
@@ -465,11 +784,18 @@ class ChatWorkspace:
         with self._lock:
             self._live()
             pending = self._proposal(approval_id)
-            row = {"approval_id":approval_id,"operation":pending.action,"path":"/".join(pending.parts)}
+            row = {"approval_id": approval_id, "operation": pending.action, "path": "/".join(pending.parts)}
+            if pending.action == "run_command":
+                row.update(path=str(pending.cwd_path or self._root), command=pending.command or "",
+                           cwd=str(pending.cwd_path or self._root), shell=pending.shell or "powershell")
+                return row
             if pending.after is not None:
                 before = pending.before.raw if pending.before else b""
                 row.update(_summary(pending.parts, before, pending.after),
                            before=_decode(before), after=_decode(pending.after))
+            elif pending.action == "delete" and pending.before is not None:
+                row.update(_summary(pending.parts, pending.before.raw, b""),
+                           before=_decode(pending.before.raw), after="")
             return row
 
     def _proposal(self, approval_id):
@@ -494,22 +820,71 @@ class ChatWorkspace:
     def _execute(self, pending):
         action, parts = pending.action, pending.parts
         try:
-            if action == "list":
+            if action == "run_command":
+                result = self._run_command(pending)
+            elif pending.allow_pc and action == "list":
+                result = self._pc_list(pending.pc_path or self._root)
+            elif pending.allow_pc and action == "read":
+                target = pending.pc_path
+                offset=pending.read_offset
+                if offset is not None and target.is_relative_to(self._root):
+                    parts=_parts(target.relative_to(self._root).as_posix())
+                    _text_name(parts[-1])
+                    result=self._read_page(parts,offset)
+                    result["path"]=str(target)
+                else:
+                    opened = self._pc_snapshot(target)
+                    if offset is None:
+                        result = {"path": str(target), "text": _decode(opened.raw, allow_pc=True), "sha256": opened.digest}
+                    else:
+                        if offset>len(opened.raw):
+                            _fail("changed")
+                        result=self._page(opened.raw[offset:offset+READ_PAGE_BYTES],offset,len(opened.raw),str(target),opened.digest)
+            elif action == "list":
                 result = self._list(parts)
             elif action == "read":
-                opened = self._read(parts)
-                self._remember(parts, opened)
-                result = {"path": "/".join(parts), "text":_decode(opened.raw), "sha256":opened.digest}
+                if pending.read_offset is not None:
+                    result=self._read_page(parts,pending.read_offset)
+                else:
+                    opened = self._read(parts)
+                    self._remember(parts, opened)
+                    result = {"path": "/".join(parts), "text": _decode(opened.raw), "sha256": opened.digest}
             elif action == "windows_version":
                 if os.name != "nt" or not hasattr(sys, "getwindowsversion"):
                     _fail("unsupported")
-                # Read one fixed system fact. No process, command line, or shell.
-                result = {"version":".".join(map(str, sys.getwindowsversion().platform_version))}
+                result = {"version": ".".join(map(str, sys.getwindowsversion().platform_version))}
+            elif pending.allow_pc:
+                result = self._apply_pc(pending)
             else:
                 result = self._apply(pending)
         except (OSError, RuntimeError):
             _fail("changed" if action in _MUTATIONS else "unavailable")
-        return {"status":"complete", "operation":action, "result":result}
+        return {"status": "complete", "operation": action, "result": result}
+
+    def _apply_pc(self, pending):
+        if len(self._changes) >= _MAX_CHANGES:
+            _fail("busy")
+        action = pending.action
+        target = pending.pc_path
+        before = pending.before
+        new = pending.after
+        if action == "delete":
+            if not target.is_file():
+                _fail("unavailable")
+            target.unlink()
+            identifier = secrets.token_urlsafe(18)
+            row = self._changes[identifier] = _Change(pending, None)
+            return dict(row.summary(), changed=True, id=identifier)
+        if before and new == before.raw:
+            return dict(_Change(pending, before).summary(), changed=False, sha256=before.digest)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        if action == "create" and target.exists():
+            _fail("exists")
+        target.write_bytes(new)
+        written = self._pc_snapshot(target)
+        identifier = secrets.token_urlsafe(18)
+        row = self._changes[identifier] = _Change(pending, written)
+        return dict(row.summary(), changed=True, id=identifier, sha256=written.digest)
 
     @staticmethod
     def _write(handle, data):
@@ -526,12 +901,22 @@ class ChatWorkspace:
         action, parts = pending.action, pending.parts
         new = pending.after
         before = pending.before
+        if action == "delete":
+            with self._directory(parts[:-1]) as (parent, _held):
+                with self._driver.exclusive(parent / parts[-1], remove=True) as (handle, raw_handle):
+                    if before is not None and self._snapshot(handle) != before:
+                        _fail("changed")
+                    self._driver.delete_owned(raw_handle)
+            identifier = secrets.token_urlsafe(18)
+            row = self._changes[identifier] = _Change(pending, None)
+            self._reads.pop(self._key(parts), None)
+            return dict(row.summary(), changed=True, id=identifier)
         if before and new == before.raw:
             if self._read(parts) != before:
                 _fail("changed")
             return dict(_summary(parts, before.raw, new), changed=False, sha256=before.digest)
         create = action == "create"
-        with self._directory(parts[:-1]) as (parent, _held):
+        with self._directory(parts[:-1], create_missing=create) as (parent, _held):
             with self._driver.exclusive(parent / parts[-1], create=create) as (handle, raw_handle):
                 if before is not None and self._snapshot(handle) != before:
                     _fail("changed")
@@ -559,6 +944,14 @@ class ChatWorkspace:
             self._live()
             return [dict(change.summary(), id=identifier) for identifier, change in self._changes.items()]
 
+    def change_details(self):
+        with self._lock:
+            self._live()
+            return [
+                dict(change.summary(), id=identifier, **change.preview())
+                for identifier, change in self._changes.items()
+            ]
+
     def _change(self, change_id):
         if not isinstance(change_id, str) or change_id not in self._changes:
             _fail("expired")
@@ -568,8 +961,14 @@ class ChatWorkspace:
         with self._lock:
             self._live()
             change = self._change(change_id)
+            if change.pending.pc_path is not None:
+                if change.written is None or not change.pending.pc_path.is_file():
+                    _fail("changed")
+                if self._pc_snapshot(change.pending.pc_path) != change.written:
+                    _fail("changed")
+                return change.pending.pc_path
             try:
-                if self._read(change.pending.parts) != change.written:
+                if change.written is None or self._read(change.pending.parts) != change.written:
                     _fail("changed")
             except OSError:
                 _fail("changed")
@@ -582,28 +981,49 @@ class ChatWorkspace:
             change = self._change(change_id)
             before = change.pending.before
             parts = change.pending.parts
+            if change.pending.pc_path is not None:
+                target = change.pending.pc_path
+                if change.written is None:
+                    if before is not None and not target.exists():
+                        target.parent.mkdir(parents=True, exist_ok=True)
+                        target.write_bytes(before.raw)
+                else:
+                    if not target.is_file() or self._pc_snapshot(target) != change.written:
+                        _fail("changed")
+                    if before is None:
+                        target.unlink()
+                    else:
+                        target.write_bytes(before.raw)
+                del self._changes[change_id]
+                return {"status": "complete", "operation": "undo", "result": {"path": str(target)}}
             try:
                 with self._directory(parts[:-1]) as (parent, _held):
-                    with self._driver.exclusive(parent / parts[-1], remove=before is None) as (handle, raw_handle):
-                        if self._snapshot(handle) != change.written:
-                            _fail("changed")
+                    if change.written is None:
                         if before is None:
-                            self._driver.delete_owned(raw_handle)
-                        else:
-                            try:
-                                self._write(handle, before.raw)
-                                if self._snapshot(handle) != before:
-                                    raise OSError("undo verification failed")
-                            except (OSError, ChatWorkspaceError):
-                                try:
-                                    self._write(handle, change.written.raw)
-                                except OSError:
-                                    _fail("rollback")
+                            _fail("changed")
+                        with self._driver.exclusive(parent / parts[-1], create=True) as (handle, _raw):
+                            self._write(handle, before.raw)
+                    else:
+                        with self._driver.exclusive(parent / parts[-1], remove=before is None) as (handle, raw_handle):
+                            if self._snapshot(handle) != change.written:
                                 _fail("changed")
+                            if before is None:
+                                self._driver.delete_owned(raw_handle)
+                            else:
+                                try:
+                                    self._write(handle, before.raw)
+                                    if self._snapshot(handle) != before:
+                                        raise OSError("undo verification failed")
+                                except (OSError, ChatWorkspaceError):
+                                    try:
+                                        self._write(handle, change.written.raw)
+                                    except OSError:
+                                        _fail("rollback")
+                                    _fail("changed")
             except OSError:
                 _fail("changed")
             del self._changes[change_id]
             self._reads.pop(self._key(parts), None)
             if before:
                 self._remember(parts, before)
-            return {"status":"complete", "operation":"undo", "result":{"path":"/".join(parts)}}
+            return {"status": "complete", "operation": "undo", "result": {"path": "/".join(parts)}}

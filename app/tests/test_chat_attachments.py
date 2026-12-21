@@ -107,12 +107,20 @@ class ChatAttachmentTests(unittest.TestCase):
         self.assertEqual(len(rows), 2)
         self.problem("bytes", self.pick, small)
         self.items.clear()
-        self.problem("count", self.pick, small, small, small, small)
-        smalls = [self.make(f"small{i}.md", b"x") for i in range(3)]
-        self.assertEqual(len(self.pick(*smalls)), 3)
+        self.problem("count", self.pick, *(small for _ in range(6)))
+        smalls = [self.make(f"small{i}.md", b"x") for i in range(5)]
+        self.assertEqual(len(self.pick(*smalls)), 5)
         with patch("chat_attachments.open_regular_readonly") as reader:
             self.problem("count", self.pick, small)
             reader.assert_not_called()
+
+    def test_dropped_memory_attachments_enforce_same_rules(self):
+        rows = self.items.stage_memory([{"name": "note.ts", "text": "export const ok = 1;\n"}])
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(rows[0]["name"], "note.ts")
+        self.problem("private", self.items.stage_memory, [{"name": ".env", "text": "SECRET=1"}])
+        self.problem("format", self.items.stage_memory, [{"name": "photo.png", "text": "fake"}])
+        self.problem("path", self.items.stage_memory, [{"name": "dir/note.ts", "text": "bad"}])
 
     def test_file_changed_mid_snapshot_has_no_slot_or_raw_path(self):
         picked = self.make("picked.txt", b"original")

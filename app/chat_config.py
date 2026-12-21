@@ -12,10 +12,10 @@ import tempfile
 
 from workspace import linklike
 
-CAP = 384 * 1024
+CAP = 2 * 1024 * 1024
 MAX_PROVIDERS = 24
 MAX_SKILLS = 24
-MAX_SKILL_BYTES = 8192
+MAX_SKILL_BYTES = 64 * 1024
 RECORD_ID = re.compile(r"(?:api|skill)-[0-9a-f]{24}\Z")
 
 
@@ -38,7 +38,15 @@ def _not_link(path):
 
 
 def _default():
-    return {"version": 1, "providers": [], "skills": [], "mcp": {"openai-docs": False}}
+    return {
+        "version": 1,
+        "providers": [],
+        "skills": [],
+        "mcp": {"openai-docs": False},
+        "antigravity": {"connected": False},
+        "codex": {"connected": False},
+        "voice": {"engine": "antigravity", "mode": "conversation", "speak": True, "bargeIn": False},
+    }
 
 
 def _provider(row):
@@ -62,20 +70,39 @@ def _skill(row):
     label = safe_name(row.get("label"))
     text = row.get("text")
     if not isinstance(text,str) or not text.strip() or "\0" in text or len(text.encode("utf-8"))>MAX_SKILL_BYTES:
-        raise ValueError("O SKILL.md precisa ser texto UTF-8 de até 8 KiB.")
+        raise ValueError("O SKILL.md precisa ser texto UTF-8 de até 64 KiB.")
     return {"id":row["id"],"label":label,"text":text}
 
 
 def _valid(value):
     if not isinstance(value, dict) or value.get("version") != 1:
         raise ValueError("Formato de configuração do chat não reconhecido.")
-    entries, skills, mcp = (value.get(k) for k in ("providers","skills","mcp"))
-    if not isinstance(entries,list) or len(entries)>MAX_PROVIDERS or not isinstance(skills,list) or len(skills)>MAX_SKILLS or not isinstance(mcp,dict):
+    entries, skills, mcp = (value.get(k) for k in ("providers", "skills", "mcp"))
+    ag = value.get("antigravity", {})
+    codex = value.get("codex", {})
+    voice = value.get("voice", {})
+    if not isinstance(entries, list) or len(entries) > MAX_PROVIDERS or not isinstance(skills, list) or len(skills) > MAX_SKILLS or not isinstance(mcp, dict) or not isinstance(ag, dict) or not isinstance(codex, dict) or not isinstance(voice, dict):
         raise ValueError("A configuração do chat excede os limites.")
     p, s = [_provider(row) for row in entries], [_skill(row) for row in skills]
     if len({i["id"] for i in p+s})!=len(p+s):
         raise ValueError("Há IDs repetidos na configuração do chat.")
-    return {"version":1,"providers":p,"skills":s,"mcp":{"openai-docs":mcp.get("openai-docs") is True}}
+    v_engine = voice.get("engine", "antigravity")
+    if v_engine not in ("antigravity", "codex"):
+        v_engine = "antigravity"
+    v_mode = voice.get("mode", "conversation")
+    if v_mode not in ("conversation", "dictation"):
+        v_mode = "conversation"
+    v_speak = voice.get("speak", True) is True
+    v_barge = voice.get("bargeIn", False) is True
+    return {
+        "version": 1,
+        "providers": p,
+        "skills": s,
+        "mcp": {"openai-docs": mcp.get("openai-docs") is True},
+        "antigravity": {"connected": ag.get("connected") is True},
+        "codex": {"connected": codex.get("connected") is True},
+        "voice": {"engine": v_engine, "mode": v_mode, "speak": v_speak, "bargeIn": v_barge},
+    }
 
 
 class ChatConfig:
@@ -193,6 +220,51 @@ class ChatConfig:
         def edit(value):
             value["mcp"]["openai-docs"]=enabled
             return {"enabled":enabled}
+        return self._update(edit)
+
+    def set_antigravity_connected(self, connected: bool):
+        if type(connected) is not bool:
+            raise ValueError("Valor de configuração inválido.")
+        def edit(value):
+            value.setdefault("antigravity", {})["connected"] = connected
+            return {"connected": connected}
+        return self._update(edit)
+
+    def set_codex_connected(self, connected: bool):
+        if type(connected) is not bool:
+            raise ValueError("Valor de configuração inválido.")
+        def edit(value):
+            value.setdefault("codex", {})["connected"] = connected
+            return {"connected": connected}
+        return self._update(edit)
+
+    def set_voice_settings(
+        self,
+        *,
+        engine: str | None = None,
+        mode: str | None = None,
+        speak: bool | None = None,
+        barge_in: bool | None = None,
+    ):
+        if engine is not None and engine not in ("antigravity", "codex"):
+            raise ValueError("Valor de configuração inválido.")
+        if mode is not None and mode not in ("conversation", "dictation"):
+            raise ValueError("Valor de configuração inválido.")
+        if speak is not None and type(speak) is not bool:
+            raise ValueError("Valor de configuração inválido.")
+        if barge_in is not None and type(barge_in) is not bool:
+            raise ValueError("Valor de configuração inválido.")
+        def edit(value):
+            cur = value.setdefault("voice", {"engine": "antigravity", "mode": "conversation", "speak": True, "bargeIn": False})
+            if engine is not None:
+                cur["engine"] = engine
+            if mode is not None:
+                cur["mode"] = mode
+            if speak is not None:
+                cur["speak"] = speak
+            if barge_in is not None:
+                cur["bargeIn"] = barge_in
+            return dict(cur)
         return self._update(edit)
 
 

@@ -17,13 +17,13 @@ _MODELS = "/v1/models"
 _RESPONSES = "/v1/responses"
 _TIMEOUT = 18
 _MODELS_DEADLINE = 25
-_CHAT_DEADLINE = 120
+_CHAT_DEADLINE = 300
 _MAX_LIST = 1024 * 1024
 _MAX_EVENT = 256 * 1024
 _MAX_HISTORY = 64 * 1024
 _MAX_MESSAGES = 64
-_MAX_OUTPUT = 64 * 1024
-_OUTPUT_TOKENS = 3000
+_MAX_OUTPUT = 512 * 1024
+_OUTPUT_TOKENS = 16384
 _TOKEN = re.compile(r"[A-Za-z0-9._-]{8,512}\Z")
 _MODEL = re.compile(r"(?:gpt-(?:[456](?:[.-][a-z0-9][a-z0-9.-]*)?|4o(?:-[a-z0-9.-]+)?)|o[1-9](?:-[a-z0-9.-]+)?)\Z")
 _NOT_TEXT = {"audio", "image", "live", "realtime", "tts", "transcribe", "transcription", "embedding", "search",
@@ -217,7 +217,7 @@ class OpenAIAdapter:
         except _Cancelled:
             return []
 
-    def stream(self, history, model, emit, cancel):
+    def stream(self, history, model, emit, cancel, *, workspace_handler=None):
         try:
             _checked(cancel)
             messages = _messages(history)
@@ -227,14 +227,122 @@ class OpenAIAdapter:
                 model = next((choice for choice in _ECONOMICAL if choice in names), None)
             if not _eligible_id(model):
                 raise LocalizedValueError("Selecione um modelo de texto disponível na API da OpenAI.")
+            if workspace_handler is not None:
+                from chat_workspace_tools import stream_workspace, workspace_tools
+                from siwc_oidc import SignInError
+
+                def request_round(items, allow_tools, check):
+                    check()
+                    payload = {
+                        "model": model, "input": items, "stream": True, "store": False,
+                        "max_output_tokens": _OUTPUT_TOKENS,
+                        "tools": workspace_tools(),
+                        "parallel_tool_calls": False,
+                        "tool_choice": "auto" if allow_tools else "none",
+                    }
+                    collected = []
+                    total = 0
+                    think = getattr(emit, "thinking", None)
+                    saw_reasoning_delta = False
+
+                    def emit_reasoning_item(item: dict) -> None:
+                        if not callable(think) or saw_reasoning_delta or item.get("type") != "reasoning":
+                            return
+                        parts = []
+                        for field_name in ("summary", "content"):
+                            entries = item.get(field_name)
+                            if isinstance(entries, list):
+                                for entry in entries:
+                                    if isinstance(entry, dict) and isinstance(entry.get("text"), str) and entry["text"]:
+                                        parts.append(entry["text"])
+                        if parts:
+                            think("\n\n".join(parts) + "\n")
+
+                    with self._response(_RESPONSES, cancel, payload=payload) as response:
+                        _expect_type(response, "text/event-stream")
+                        for event in _events(response, cancel):
+                            check()
+                            kind = event.get("type")
+                            if kind in ("response.reasoning_summary_text.delta", "response.reasoning_text.delta",
+                                        "response.reasoning.delta", "response.reasoning_summary.delta"):
+                                delta = event.get("delta")
+                                if callable(think) and isinstance(delta, str) and delta:
+                                    saw_reasoning_delta = True
+                                    think(delta)
+                            elif kind == "response.reasoning_summary_part.done":
+                                if callable(think):
+                                    if saw_reasoning_delta:
+                                        think("\n\n")
+                                    else:
+                                        part = event.get("part")
+                                        if isinstance(part, dict) and isinstance(part.get("text"), str) and part["text"]:
+                                            think(part["text"] + "\n\n")
+                            elif kind in ("response.reasoning_summary_text.done", "response.reasoning_text.done"):
+                                if callable(think) and not saw_reasoning_delta:
+                                    txt = event.get("text")
+                                    if isinstance(txt, str) and txt:
+                                        think(txt + "\n\n")
+                            elif kind in ("response.output_text.delta", "response.refusal.delta"):
+                                delta = event.get("delta")
+                                if not isinstance(delta, str):
+                                    raise LocalizedValueError(_BAD_RESPONSE)
+                                total += len(delta.encode("utf-8"))
+                                if total > _MAX_OUTPUT:
+                                    raise LocalizedValueError("A saída excede o limite do chat da OpenAI.")
+                                if delta:
+                                    emit(delta)
+                            elif kind == "response.output_item.done":
+                                item = event.get("item")
+                                if isinstance(item, dict):
+                                    collected.append(item)
+                                    emit_reasoning_item(item)
+                            elif kind == "response.completed":
+                                result = event.get("response")
+                                if not isinstance(result, dict) or not isinstance(result.get("output"), list):
+                                    raise LocalizedValueError(_BAD_RESPONSE)
+                                return result["output"] or collected
+                            elif kind in ("response.failed", "response.incomplete", "error"):
+                                raise LocalizedValueError("A API da OpenAI não concluiu a solicitação.")
+                        raise LocalizedValueError(_BAD_RESPONSE)
+
+                try:
+                    return stream_workspace(
+                        messages, request_round, cancel, workspace_handler,
+                        allow_pc=bool(getattr(workspace_handler, "allow_pc", False)),
+                    )
+                except SignInError as exc:
+                    if str(exc) == "cancelled":
+                        raise _Cancelled() from None
+                    raise LocalizedValueError("A API da OpenAI não concluiu a operação do workspace.") from None
             payload = {"model": model, "input": messages, "stream": True, "store": False,
                        "max_output_tokens": _OUTPUT_TOKENS, "tools": []}
             total = 0
+            think = getattr(emit, "thinking", None)
+            saw_reasoning_delta = False
             with self._response(_RESPONSES, cancel, payload=payload) as response:
                 _expect_type(response, "text/event-stream")
                 for event in _events(response, cancel):
                     kind = event.get("type")
-                    if kind in ("response.output_text.delta", "response.refusal.delta"):
+                    if kind in ("response.reasoning_summary_text.delta", "response.reasoning_text.delta",
+                                "response.reasoning.delta", "response.reasoning_summary.delta"):
+                        delta = event.get("delta")
+                        if callable(think) and isinstance(delta, str) and delta:
+                            saw_reasoning_delta = True
+                            think(delta)
+                    elif kind == "response.reasoning_summary_part.done":
+                        if callable(think):
+                            if saw_reasoning_delta:
+                                think("\n\n")
+                            else:
+                                part = event.get("part")
+                                if isinstance(part, dict) and isinstance(part.get("text"), str) and part["text"]:
+                                    think(part["text"] + "\n\n")
+                    elif kind in ("response.reasoning_summary_text.done", "response.reasoning_text.done"):
+                        if callable(think) and not saw_reasoning_delta:
+                            txt = event.get("text")
+                            if isinstance(txt, str) and txt:
+                                think(txt + "\n\n")
+                    elif kind in ("response.output_text.delta", "response.refusal.delta"):
                         delta = event.get("delta")
                         if not isinstance(delta, str):
                             raise LocalizedValueError(_BAD_RESPONSE)
